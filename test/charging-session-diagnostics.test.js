@@ -35,6 +35,24 @@ function fixture() {
     observe: (view, at = now) => readCompleteReport(observer, observer.observe([view], at).chargers[0].current) };
 }
 
+test('a provisional forecast does not hide measured charging during an installed hold', () => {
+  const { observe } = fixture(), view = charger();
+  const startAt = now + 30 * MINUTE;
+  Object.assign(view.control, { phase: 'paused', released: false, pauseConfirmed: true,
+    execution: { periods: [{ startAt, endAt: null }], finalStartAt: startAt } });
+  Object.assign(view.plan, { reason: 'insufficient-time', feasible: false, provisional: true });
+  view.values.charging.value = false; view.values.powerKw.value = 0;
+  const held = observe(view);
+  assert.equal(held.current.expectation, 'hold');
+  assert.equal(held.current.instructionBasis, 'installed-execution');
+  assert.equal(held.current.pauseConfirmed, true);
+
+  view.values.charging.value = true; view.values.powerKw.value = 10.8;
+  observe(refresh(view, now + 3 * MINUTE), now + 3 * MINUTE);
+  const drawing = observe(refresh(view, now + 6 * MINUTE), now + 6 * MINUTE);
+  assert(drawing.findings.some(row => row.code === 'charging-during-hold' && row.resolvedAt === null));
+});
+
 test('RPC requests resolve the retained report even when native and canonical session tokens differ', () => {
   const { observer, observe } = fixture(), view = charger(); view.id = 'charger2';
   const report = observe(view), native = { connected: true, connectedAt: now, sessionId: 'fixture-different-native-session' };

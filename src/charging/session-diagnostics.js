@@ -326,7 +326,7 @@ function observation(view, now) {
   const open = applicable.some(row => row.startAt <= now && (row.endAt === null || row.endAt > now))
     || finalStartAt !== null && now >= finalStartAt;
   const expectation = view.request?.pause ? 'hold' : manual ? 'manual' : activeId ? 'identification' : !controlled ? 'observe'
-    : control.released === true || view.request?.chargeNow === true || view.plan?.provisional === true ? 'allow'
+    : control.released === true || view.request?.chargeNow === true || !installed.length && view.plan?.provisional === true ? 'allow'
       : applicable.length ? open ? 'allow' : 'hold' : 'unknown';
   const pending = Boolean(control.pending || control.confirmed === false && !confirmedSessionPause
     || ['unconfirmed', 'pause-unconfirmed', 'uncertain', 'ownership-uncertain'].includes(control.phase));

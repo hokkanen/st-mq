@@ -11,7 +11,8 @@ export function chargingPlannerInput(options) {
       ...fields(charger, ['id', 'label', 'requiredGridKwh', 'referenceGridKwh', 'deadlineAt', 'allocationTargetAt']),
       sessionCost: fields(charger.sessionCost, ['recordedGridKwh']),
       settings: fields(charger.settings, ['enabled']),
-      capabilities: fields(charger.capabilities, ['scheduling', 'currentControl', 'externalLoadBalancing', 'maxSchedulePeriods', 'localClockSchedule']),
+      capabilities: fields(charger.capabilities, ['scheduling', 'currentControl', 'externalLoadBalancing', 'maxSchedulePeriods',
+        'localClockSchedule', 'minimumPauseMs']),
       configuration: fields(charger.configuration, ['maximumCurrentA', 'limiterEnabled', 'fallbackCurrentA']),
       request: { ...fields(charger.request, ['chargeNow']), pause: Boolean(charger.request?.pause),
         ...(charger.request?.flexibility?.activeDefer ? { flexibility: { activeDefer:

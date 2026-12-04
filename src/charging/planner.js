@@ -2,12 +2,14 @@ import { allocationTable } from './allocation-table.js';
 import { priorityCache } from './allocation-priority.js';
 import { refinePeriods } from './search-refinement.js';
 import { relaxedChargingFlow } from './flow-bound.js';
-import { delayedScheduleFor } from './easee.js';
+import { delayedScheduleFor, EASEE_MIN_PAUSE_MS } from './easee.js';
 import { TIME_ZONE } from '../domain/prices.js';
 import { vehicleCurrentConstraint } from './tesla-current-request.js';
 
 const HOUR = 3_600_000, EPS = 1e-7, MIN_CURRENT_A = 6;
 const MIN_PERIOD_MS = 15 * 60_000, MIN_PAUSE_MS = 10 * 60_000;
+const nativeMinimumPause = ({ capabilities }) => capabilities.minimumPauseMs
+  ?? (capabilities.localClockSchedule ? EASEE_MIN_PAUSE_MS : 0);
 const STABLE_PERIOD_MS = 2 * 60_000, STABLE_COST_CENTS = 0.1;
 const finite = Number.isFinite;
 const unique = values => [...new Set(values)];
@@ -68,31 +70,32 @@ const simulationBoundaries = new WeakMap();
 const nativeStarts = new WeakMap();
 
 function nativePeriodsAvailable(job, starts, periods) {
-  const limit = job.charger.capabilities.maxSchedulePeriods;
+  const { maxSchedulePeriods: limit, localClockSchedule } = job.charger.capabilities;
   if (!job.fixedPeriods && Number.isInteger(limit) && limit > 0 && periods?.[job.charger.id]?.length > limit) return false;
-  if (!job.charger.capabilities.localClockSchedule || job.fixedPeriods || job.preservePermission) return true;
-  let cache = nativeStarts.get(job);
-  if (!cache) { cache = new Map(); nativeStarts.set(job, cache); }
+  const minimumPause = nativeMinimumPause(job.charger);
+  if ((!localClockSchedule && !minimumPause) || job.fixedPeriods || job.preservePermission) return true;
   let pauseAt = job.now;
   for (const period of periods?.[job.charger.id] ?? [{ startAt: starts[job.charger.id], endAt: null }]) {
     if (period.startAt > pauseAt) {
-      // Cloud installs the next delay only after the preceding period ends.
-      // Its dispatch guard needs ten minutes still remaining: an exact
-      // minimum gap cannot survive any positive read or storage latency.
-      // This excludes new candidates; frozen/adopted programs stay separate.
-      if (pauseAt > job.now && period.startAt - pauseAt <= MIN_PAUSE_MS) return false;
-      const key = `${pauseAt}:${period.startAt}`;
-      let available = cache.get(key);
-      if (available === undefined) {
-        try {
-          // This is the adapter's existing date/DST representation check.
-          // The dummy minimum pilot never becomes an electrical command.
-          delayedScheduleFor({ startAt: period.startAt, timezone: TIME_ZONE, maximumAmps: MIN_CURRENT_A }, pauseAt);
-          available = true;
-        } catch { available = false; }
-        if (cache.size < 4096) cache.set(key, available);
+      // The native minimum must still hold after positive dispatch latency.
+      // Already-adopted periods are assessed on their original clocks above.
+      if (period.startAt - pauseAt <= minimumPause) return false;
+      if (localClockSchedule) {
+        let cache = nativeStarts.get(job);
+        if (!cache) { cache = new Map(); nativeStarts.set(job, cache); }
+        const key = `${pauseAt}:${period.startAt}`;
+        let available = cache.get(key);
+        if (available === undefined) {
+          try {
+            // This is the adapter's existing date/DST representation check.
+            // The dummy minimum pilot never becomes an electrical command.
+            delayedScheduleFor({ startAt: period.startAt, timezone: TIME_ZONE, maximumAmps: MIN_CURRENT_A }, pauseAt);
+            available = true;
+          } catch { available = false; }
+          if (cache.size < 4096) cache.set(key, available);
+        }
+        if (!available) return false;
       }
-      if (!available) return false;
     }
     if (period.endAt === null) break;
     pauseAt = Math.max(pauseAt, period.endAt);
@@ -1146,9 +1149,15 @@ function planChargersAtDeadlines({ now, chargers = [], prices = [], household = 
           ? distribution.currents[job.charger.id] * job.electric.voltageV * job.electric.phases.count / 1000 : 0 };
       });
       const earliest = Math.max(now, value(job.charger, 'vehicleNotBefore') ?? now);
-      const candidates = unique([earliest, ...backwardStarts(solo, job.charger.requiredGridKwh), ...sharedStarts]
+      const minimumPause = nativeMinimumPause(job.charger);
+      const firstNativeStart = minimumPause ? (Math.floor((now + minimumPause) / 1000) + 1) * 1000 : earliest;
+      const candidates = unique([earliest, firstNativeStart, ...backwardStarts(solo, job.charger.requiredGridKwh), ...sharedStarts]
         .filter(at => at >= earliest && at < job.targetAt && (forecastOnly || intervals.some(row => row.start <= at && row.end > at)))
         .map(at => Math.max(earliest, Math.floor(at / 1000) * 1000)));
+      // An imminent vehicle timer can keep its own restriction while the
+      // charger is permitted now. The simulator still honors that timer.
+      if (minimumPause && earliest > now && earliest <= now + minimumPause
+        && intervals.some(row => row.start <= earliest && row.end > earliest)) candidates.push(now);
       const soloJobs = [job];
       const ranked = candidates.map(at => {
         const periods = { [job.charger.id]: committedCandidate(job, [{ startAt: at, endAt: null }]) };

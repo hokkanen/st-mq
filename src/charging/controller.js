@@ -1,8 +1,8 @@
 import { resolveChargingDeadline } from './settings.js';
 import { TIME_ZONE } from '../domain/prices.js';
-import { delayedScheduleFor, easeeScheduleTakeoverSupported, easeeSessionPauseSupported, easeeTakeoverFingerprint, effectiveScheduleFingerprint, manualScheduleWindow, nextLocalOccurrence, scheduleFingerprint } from './easee.js';
+import { EASEE_MIN_PAUSE_MS as MIN_PRICE_PAUSE_MS, delayedScheduleFor, easeeScheduleTakeoverSupported, easeeSessionPauseSupported, easeeTakeoverFingerprint, effectiveScheduleFingerprint, manualScheduleWindow, nextLocalOccurrence, scheduleFingerprint } from './easee.js';
 import { createHash, randomUUID } from 'node:crypto';
-import { chargingPlanInputsUnavailable, chargingServiceRelease } from './plan-inputs.js';
+import { chargingModeledShortfall, chargingPlanInputsUnavailable, chargingServiceRelease, continuingChargingServiceRelease } from './plan-inputs.js';
 import { admittedChargingDeadlineRevision } from './flexibility.js';
 import { validateAdmittedSourceTime } from '../domain/time-evidence.js';
 import { createControlAttempt } from '../storage/control-attempt.js';
@@ -80,7 +80,6 @@ const nativeStopAt = snapshot => Math.max(snapshot.enabled === false ? snapshot.
 const activeFingerprint = effectiveScheduleFingerprint;
 const STOP_REASON = 'The charger reports paused or disabled. A stop instruction is preventing automatic scheduling.';
 const RELEASE_REASON = 'Charging is released and may continue beyond the minimum and deadline.';
-const MIN_PRICE_PAUSE_MS = 10 * 60_000;
 const MAX_IDENTIFICATION_PAUSE_MS = 5 * 60_000;
 const identificationFields = ['purpose', 'identificationId', 'identificationConnectedAt'];
 const validSession = value => value == null || typeof value === 'object' && !Array.isArray(value)
@@ -464,10 +463,10 @@ export function createChargingController({ adapter, initialState = null, saveSta
   }
   function priceRevisionExecution(plan, now) {
     const prior = state.execution, revision = plan?.priceRevision, revised = executionFor(plan);
+    const serviceRelease = chargingServiceRelease(plan, now);
     if (!prior || !revision || !revised || !revised.planId || revised.planId === prior.planId
       || revision.previousPlanId !== prior.planId || !isTime(revision.at) || revision.at > now
-      || revision.at < prior.periods[0].startAt
-      || !chargingServiceRelease(plan, now) && (plan.feasible !== true || plan.provisional === true)
+      || !serviceRelease && (revision.at < prior.periods[0].startAt || plan.feasible !== true || plan.provisional === true)
       || !Number.isFinite(plan.requiredGridKwh) || plan.requiredGridKwh <= 0
       || !isTime(plan.deadlineAt) || plan.deadlineAt <= now
       || !admittedChargingDeadlineRevision(plan, prior.deadlineAt, desired.deadlineRequest, state.session?.connectedAt)
@@ -916,17 +915,17 @@ export function createChargingController({ adapter, initialState = null, saveSta
       }
       let plan = typeof getPlan === 'function' ? await getPlan(copy(snapshot)) : desired.plan;
       now = clock();
-      if (chargingPlanInputsUnavailable(plan) && !state.provisional) {
+      const priceExecution = priceRevisionExecution(plan, now);
+      if (!priceExecution && (chargingModeledShortfall(plan) || chargingPlanInputsUnavailable(plan)) && !state.provisional) {
         // Reuse only this connection's adopted program. It keeps its original
-        // transitions while missing prices/electrical readings recover; those
-        // missing inputs are not a new instruction to release a native pause.
+        // transitions until an executable replacement is admitted.
         if (state.execution) plan = { ...copy(state.execution), startAt: state.execution.periods[0].startAt };
         else if (ownsCurrent() && state.owned.purpose !== 'identification'
           && state.owned.confirmedAt >= state.session.connectedAt)
           plan = { id: state.owned.planId, startAt: state.owned.startAt };
       }
-      const priceExecution = priceRevisionExecution(plan, now);
-      if (plan?.priceRevision && !priceExecution) plan = null;
+      if (plan?.priceRevision && !priceExecution
+        && !(snapshot.schedule.enabled === 'none' && continuingChargingServiceRelease(plan, now, state))) plan = null;
       if (state.released && !state.provisional && !priceExecution) {
         // Take over a pre-existing stopping schedule without interrupting a
         // charge already underway. Only its restriction is removed.

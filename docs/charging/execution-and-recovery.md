@@ -448,9 +448,11 @@ transition. A command dispatched while charging and every identification pause
 still require power evidence after the command; an existing stop cannot establish
 a causal vehicle response.
 
-A proposed OCPP replacement inside the minimum new-pause duration leaves the
-accepted program and its original release time in place. Fresh native readback
-must still confirm that pause; a pending replacement, changed session or contrary
+Easee planning excludes new cloud and OCPP pauses that cannot meet the
+ten-minute dispatch minimum. Both transports recheck that minimum before a
+write. A replacement that becomes too short leaves the accepted program and
+its original release time in place when fresh native evidence still supports
+the installed pause. A pending replacement, changed session or contrary
 readback cannot borrow the previous confirmation.
 
 ## Missing feeds and controller outages
@@ -480,7 +482,9 @@ revision of the current accepted program may remove its avoidable economic
 pause even if continuous charging cannot fully recover ready-by. Such an
 infeasible replacement must be a single immediate open release, with the same
 equipment, physical session, request and admitted deadline checks as an ordinary
-revision. It grants no permission over a native instruction, user Pause,
+revision. A shortfall assessment preserves the applicable accepted periods
+and their hold in the session report until the periods end or a replacement is confirmed.
+The release grants no permission over a native instruction, user Pause,
 readiness failure or electrical limit. Missing planning evidence cannot use this
 exception. Keep provisional release and its remaining target risk separate from
 a confirmed feasible program. An unknown charger current alone uses the

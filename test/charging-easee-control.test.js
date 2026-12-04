@@ -266,10 +266,21 @@ test('missing inputs keep every transition of an adopted Easee program', async (
   await h.controller.close();
 });
 
-test('a modeled deadline shortfall can release the confirmed Easee delay', async () => {
-  const h = harness(); await h.update(); h.restart();
-  const released = await h.update({ plan: { id: 'shortfall', startAt: h.now,
-    reason: 'insufficient-time', feasible: false, provisional: true, periods: [{ startAt: h.now, endAt: null }] } });
+test('a modeled shortfall forecast retains the Easee delay until a scoped service release is admitted', async () => {
+  const h = harness(), startAt = NOW + 30 * 60_000, deadlineAt = NOW + 3600_000;
+  const plan = { id: 'accepted', startAt, deadlineAt, periods: [{ startAt, endAt: null }] };
+  await h.update({ plan }); h.restart(); h.now += 21 * 60_000;
+  const shortfall = { ...plan, reason: 'insufficient-time', feasible: false, provisional: true, requiredGridKwh: 10 };
+  const open = { ...shortfall, id: 'unscoped-release', startAt: h.now, periods: [{ startAt: h.now, endAt: null }] };
+  for (const next of [shortfall, open, { ...plan, id: 'short-replacement', startAt: h.now + 8 * 60_000,
+    periods: [{ startAt: h.now + 8 * 60_000, endAt: null }] }]) {
+    const retained = await h.update({ plan: next });
+    assert.equal(retained.owned?.startAt, startAt);
+    assert.equal(retained.execution?.planId, plan.id);
+    assert.equal(h.writes.length, 1);
+  }
+  const released = await h.update({ plan: { ...open, id: 'service-release',
+    priceRevision: { previousPlanId: plan.id, at: h.now } } });
   assert.equal(released.phase, 'provisional');
   assert.equal(h.schedules.enabled, 'none');
   assert.equal(h.writes.length, 2);

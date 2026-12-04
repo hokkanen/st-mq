@@ -58,6 +58,19 @@ test('an initial future cloud start remains separate from intermediate pause rep
   approx(result.plans.charger1.costCents, 55.2);
 });
 
+for (const [cloud, minutes] of [[true, 8], [false, 7]])
+  test(`worker planning skips a ${minutes}-minute new Easee ${cloud ? 'cloud' : 'OCPP'} pause`, async t => {
+    const input = fixture([100, 10, 10], { cloud });
+    input.chargers[0].capabilities.minimumPauseMs = MIN_PAUSE;
+    input.prices[0].end = input.prices[1].start = NOW + minutes * 60_000;
+    const planner = createChargingPlannerService();
+    t.after(() => planner.close());
+    const { plans: { charger1: plan } } = await planner.request(input);
+    assert.equal(plan.feasible, true);
+    assert.ok(plan.startAt >= NOW + MIN_PAUSE, new Date(plan.startAt).toISOString());
+    approx(plan.costCents, 55.2);
+  });
+
 test('cloud planning finds the cheapest valid split instead of forcing a continuous period', () => {
   const input = fixture([5, 100, 6, 6]);
   const witnessPeriods = [{ startAt: NOW, endAt: NOW + QUARTER }, { startAt: NOW + 3 * QUARTER, endAt: null }];

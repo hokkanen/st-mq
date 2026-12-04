@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Store } from '../src/storage/store.js';
 import { ChargingRuntime } from '../src/charging/runtime.js';
 import { planChargers } from '../src/charging/planner.js';
+import { chargingPlanValidUntil } from '../src/charging/planner-input.js';
 import { advanceIdentification } from '../src/charging/identification.js';
 import { easeeChargerTelemetry, normalizeScheduleState, scheduleFingerprint } from '../src/charging/easee.js';
 
@@ -27,6 +28,7 @@ function controlledPlanner() {
       const result = planChargers(call.options);
       result.solver.testRequest = index;
       call.resolve(result);
+      return result;
     },
     close() { for (const call of calls) if (!call.done) { call.done = true; call.resolve(null); } },
   };
@@ -468,16 +470,28 @@ for (const change of ['request', 'session', 'authority', 'native instruction']) 
 for (const change of ['history selection', 'schedule boundary']) {
   test(`changed ${change} rejects the completed search and requests fresh planning`, async t => {
     const f = await fixture(t);
-    if (change === 'schedule boundary') f.runtime.prices = [{ start: AT, end: AT + 20_000, price: 20 },
-      { start: AT + 20_000, end: AT + 24 * HOUR, price: 1 }];
+    const boundary = AT + 11 * 60_000, afterBoundary = boundary + 11_000;
+    if (change === 'schedule boundary') f.runtime.prices = [{ start: AT, end: boundary, price: 20 },
+      { start: boundary, end: AT + 24 * HOUR, price: 1 }];
     const work = f.runtime.updatePlan();
     await waitForCalls(f.planner, 1);
     if (change === 'history selection') f.store.db.prepare('UPDATE history_selection SET generation=generation+1 WHERE id=1').run();
-    else f.setNow(AT + 31_000);
-    f.planner.complete(0); await waitForCalls(f.planner, 2);
+    else {
+      f.setNow(afterBoundary);
+      for (const { control } of Object.values(f.controllers)) {
+        const { snapshot } = control;
+        Object.assign(snapshot, { readAt: afterBoundary, modeAt: afterBoundary, reasonAt: afterBoundary });
+        snapshot.supply.observedAt = afterBoundary;
+        snapshot.supply.observationTimes.voltage = [afterBoundary, afterBoundary, afterBoundary];
+      }
+    }
+    const original = f.planner.complete(0);
+    if (change === 'schedule boundary')
+      assert.equal(chargingPlanValidUntil(f.planner.calls[0].options, original), boundary);
+    await waitForCalls(f.planner, 2);
     assert.equal(f.runtime.coordination, null);
     f.planner.complete(1); await work;
     assert.equal(f.runtime.coordination.solver.testRequest, 1);
-    assert.equal(f.runtime.coordination.at, change === 'schedule boundary' ? AT + 31_000 : AT);
+    assert.equal(f.runtime.coordination.at, change === 'schedule boundary' ? afterBoundary : AT);
   });
 }

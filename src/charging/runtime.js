@@ -955,8 +955,10 @@ export class ChargingRuntime {
     if (probe?.endedAt === null && now < probe.returnStartAt)
       return { normalCharging: false, probeReturnAt: probe.returnStartAt };
     const plan = item.plan;
-    if (plan?.feasible === false || plan?.provisional === true) return { normalCharging: true };
-    const periods = control?.execution?.periods?.length ? control.execution.periods : plan?.periods;
+    const adopted = control?.execution?.periods?.length ? control.execution.periods : null;
+    if ((!adopted || control.provisional) && (plan?.feasible === false || plan?.provisional === true))
+      return { normalCharging: true };
+    const periods = adopted ?? plan?.periods;
     if (periods?.some(row => row.startAt <= now && (row.endAt === null || row.endAt > now))) return { normalCharging: true };
     const next = periods?.find(row => row.startAt > now)?.startAt
       ?? (plan?.startAt > now ? plan.startAt : control?.owned?.purpose !== 'identification' && control?.owned?.startAt > now ? control.owned.startAt : null);
@@ -3047,7 +3049,7 @@ export class ChargingRuntime {
             || deadlineChanged && next.feasible === true && !next.provisional) {
             item.plan = { ...next, id: randomUUID(), priceSnapshot: priceSnapshot(this.prices), decisionPriceSnapshot: currentPrices,
               replanReadyBy: item.plan.replanReadyBy,
-              priceRevision: activePeriod(control, now)
+              priceRevision: activePeriod(control, now) || serviceCorrection && chargingServiceRelease(next, now)
                 ? { previousPlanId: execution.planId, at: now, previousTargetAt: fixed.plan.targetAt,
                   ...(view.deadlineAt !== execution.deadlineAt ? { deadlineRequest: deadlineRequest(item) } : {}) }
                 : undefined,

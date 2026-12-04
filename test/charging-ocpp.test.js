@@ -509,17 +509,55 @@ test('missing inputs retain every native execution transition without replacing 
   await f.controller.close();
 });
 
-test('a modeled shortfall still releases the adopted native pause', async () => {
+test('a scoped modeled shortfall can release the adopted native pause before its first open period', async () => {
   const f = fixture();
-  await f.controller.update({ enabled: true, plan: plan(START + 30 * MINUTE) });
+  const deadlineAt = START + 60 * MINUTE;
+  const original = plan(START + 30 * MINUTE, { deadlineAt });
+  await f.controller.update({ enabled: true, plan: original });
+  f.advance(MINUTE);
   const released = await f.controller.update({ enabled: true, plan: {
-    ...plan(START), reason: 'insufficient-time', feasible: false, provisional: true,
+    ...plan(f.now), id: 'service-release', deadlineAt, requiredGridKwh: 10,
+    reason: 'insufficient-time', feasible: false, provisional: true,
+    priceRevision: { previousPlanId: original.id, at: f.now },
   } });
   assert.equal(released.phase, 'provisional');
   assert.equal(released.owned, null);
   assert.equal(writes(f).at(-1).action, 'ClearChargingProfile');
+  f.advance(MINUTE);
+  assert.equal((await f.controller.update()).phase, 'provisional');
+  assert.equal(writes(f).length, 2);
   await f.controller.close();
 });
+
+for (const minutesRemaining of [8, 7])
+  test(`a shortfall forecast and a ${minutesRemaining}-minute replacement retain the installed OCPP pause`, async t => {
+    const first = fixture(); t.after(() => first.controller.close());
+    const startAt = START + 40 * MINUTE;
+    const original = plan(START, { deadlineAt: START + 90 * MINUTE, periods: [
+      { startAt: START, endAt: START + 20 * MINUTE }, { startAt, endAt: null },
+    ] });
+    await first.controller.update({ enabled: true, plan: original });
+    first.advance(20 * MINUTE);
+    assert.equal((await first.controller.update()).pauseConfirmed, true);
+    const saved = structuredClone(first.stored);
+    const f = fixture({ initialState: saved }); t.after(() => f.controller.close());
+    for (const [id, profile] of first.profiles) f.profiles.set(id, structuredClone(profile));
+    f.advance(40 * MINUTE - (minutesRemaining + 1) * MINUTE);
+    const shortfall = { ...original, reason: 'insufficient-time', feasible: false, provisional: true };
+    const replacement = plan(f.now + minutesRemaining * MINUTE, { id: 'short-replacement' });
+    for (const candidate of [shortfall, { ...shortfall, ...plan(f.now), feasible: false, provisional: true }, replacement]) {
+      const state = await f.controller.update({ enabled: true, plan: candidate });
+      assert.equal(state.pauseConfirmed, true);
+      assert.deepEqual(state.execution, saved.execution);
+      assert.equal(state.owned.startAt, startAt);
+      assert.deepEqual(writes(f), []);
+    }
+    f.advance((minutesRemaining + 1) * MINUTE);
+    const released = await f.controller.update();
+    assert.equal(released.phase, 'released');
+    assert.equal(released.execution.planId, original.id);
+    assert.deepEqual(writes(f).map(call => call.action), ['ClearChargingProfile']);
+  });
 
 test('the retired resume control field is rejected before native mutation', () => {
   const f = fixture();
@@ -1209,6 +1247,31 @@ test('an unsendable pause replacement cannot hide contrary native readback', asy
   assert.equal(view.pauseConfirmed, false); assert.equal(view.ownsInstruction, false);
   assert.equal(writes(f).length, 1);
 });
+
+for (const delay of ['saving', 'queued'])
+  test(`an OCPP replacement that becomes too short while ${delay} leaves the original profile in place`, async t => {
+    const f = fixture(); t.after(() => f.controller.close());
+    await f.controller.update({ enabled: true, plan: plan(START + 40 * MINUTE) });
+    const accepted = structuredClone(f.stored), profiles = structuredClone(f.profiles);
+    f.advance(20 * MINUTE);
+    if (delay === 'saving') f.saveHook(state => {
+      if (state.pending?.action === 'install') { f.saveHook(null); f.advance(2000); }
+    });
+    else f.intercept((action, _payload, options, result) => {
+      if (action !== 'SetChargingProfile') return result();
+      f.advance(2000);
+      assert.equal(options.beforeSend(), false);
+      throw Object.assign(Error('Dispatch refused'), { code: 'ocpp-request-revoked' });
+    });
+    const replacement = plan(f.now + 10 * MINUTE + 1000, { id: 'late-replacement' });
+    const state = await f.controller.update({ enabled: true, plan: replacement });
+    assert.equal(state.pauseConfirmed, true);
+    assert.equal(state.pending, null);
+    assert.deepEqual(state.owned, accepted.owned);
+    assert.deepEqual(state.execution, accepted.execution);
+    assert.deepEqual(f.profiles, profiles);
+    assert.equal(writes(f).some(call => call.action === 'ClearChargingProfile'), false);
+  });
 
 test('restart reconfirms the accepted pause before retaining it over a short replacement', async t => {
   const first = fixture();

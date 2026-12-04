@@ -1,14 +1,14 @@
 import { createHash, randomInt } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { chargingPlanInputsUnavailable, chargingServiceRelease } from './plan-inputs.js';
+import { chargingModeledShortfall, chargingPlanInputsUnavailable, chargingServiceRelease, continuingChargingServiceRelease } from './plan-inputs.js';
 import { admittedChargingDeadlineRevision } from './flexibility.js';
 import { resolveChargingDeadline } from './settings.js';
 import { TIME_ZONE } from '../domain/prices.js';
-import { easeeScheduleTakeoverSupported, effectiveScheduleFingerprint, manualScheduleWindow, nextLocalOccurrence, normalizeScheduleState } from './easee.js';
+import { EASEE_MIN_PAUSE_MS as MIN_PAUSE_MS, easeeScheduleTakeoverSupported, effectiveScheduleFingerprint, manualScheduleWindow, nextLocalOccurrence, normalizeScheduleState } from './easee.js';
 import { validateAdmittedSourceTime } from '../domain/time-evidence.js';
 import { createControlAttempt } from '../storage/control-attempt.js';
 
-const KIND = 'ocpp-tx-pause', MAX_PAUSE_MS = 48 * 3600_000, MIN_PAUSE_MS = 10 * 60_000;
+const KIND = 'ocpp-tx-pause', MAX_PAUSE_MS = 48 * 3600_000;
 const MAX_ATTEMPTS = 3, MAX_AGE_MS = 60_000;
 const MAX_IDENTIFICATION_PAUSE_MS = 5 * 60_000;
 const STATUSES = ['Available', 'Preparing', 'Charging', 'SuspendedEV', 'SuspendedEVSE', 'Finishing', 'Reserved', 'Unavailable', 'Faulted'];
@@ -168,7 +168,7 @@ export function createOcppScheduleAdapter({ request, readSnapshot, isCurrent = (
   if (!scopeValid(scope) || typeof request !== 'function' || typeof readSnapshot !== 'function') throw fail('invalid-ocpp-adapter');
   const adapter = {
     scope, ownershipNamespace: 'ocpp', supportsTakeover: typeof takeoverNative === 'function', controlAttempt,
-    capabilities: { scheduling: true, currentControl: false, externalLoadBalancing: true },
+    capabilities: { scheduling: true, currentControl: false, externalLoadBalancing: true, minimumPauseMs: MIN_PAUSE_MS },
     ...(typeof readCurrentSupply === 'function' ? { readCurrentSupply } : {}),
     ...(typeof requestMeterReadback === 'function' ? { requestMeterReadback(snapshot, { signal, guard = () => false } = {}) {
       return requestMeterReadback({ signal, guard: () => canControl() && guard() && isCurrent(snapshot) });
@@ -186,25 +186,39 @@ export function createOcppScheduleAdapter({ request, readSnapshot, isCurrent = (
     },
     async install(instruction, snapshot, { signal, guard = () => true, beforeWrite = () => {}, takeover = false, attempt } = {}) {
       if (!validInstruction(instruction)) throw fail('invalid-plan');
+      const tooShort = () => instruction.purpose === undefined && instruction.startAt - clock() < MIN_PAUSE_MS;
+      const unsentPause = () => Object.assign(fail('invalid-plan'), { unsentShortPause: true });
       const allowed = () => canControl() && guard() && isCurrent(snapshot) && snapshot.transactionConfirmed
         && snapshot.transactionId === instruction.transactionId
         && (instruction.purpose === 'session-pause'
           || instruction.startAt - clock() >= (instruction.purpose === 'identification' ? 1000 : MIN_PAUSE_MS));
-      if (!allowed()) throw fail('control-revoked');
+      if (!allowed()) throw tooShort() ? unsentPause() : fail('control-revoked');
       const before = await adapter.read({ signal });
-      if (!allowed() || !before.online || !fresh(before.readAt, clock())
+      if (!allowed()) throw tooShort() ? unsentPause() : fail('control-revoked');
+      if (!before.online || !fresh(before.readAt, clock())
         || before.connectionId !== snapshot.connectionId || !before.transactionConfirmed
         || before.transactionId !== instruction.transactionId || before.pluggedIn !== true
         || ['Unavailable', 'Faulted', 'Reserved'].includes(before.connectorStatus)
         || before.appControl?.faulted || before.appControl?.authorizationBlocked
         || instructionChanged(snapshot, before)) throw fail('control-revoked');
       await beforeWrite(before);
-      const beforeSend = () => allowed() && isCurrent(before, { unchangedStatus: true });
-      if (!beforeSend()) throw fail('control-revoked');
+      const sendAllowed = () => allowed() && isCurrent(before, { unchangedStatus: true });
+      if (!sendAllowed()) throw tooShort() ? unsentPause() : fail('control-revoked');
       // A natural stop while queued cannot become our identity response. This
       // extra guard runs only before send: a successful command is expected to
       // change Charging to SuspendedEVSE before its acknowledgement can arrive.
-      const reply = await request('SetChargingProfile', clone(instruction.payload), { signal, guard: allowed, beforeSend, attempt });
+      let permittedToSend = false;
+      const beforeSend = () => {
+        const permitted = sendAllowed();
+        permittedToSend ||= permitted;
+        return permitted;
+      };
+      let reply;
+      try { reply = await request('SetChargingProfile', clone(instruction.payload), { signal, guard: allowed, beforeSend, attempt }); }
+      catch (error) {
+        if (!permittedToSend && error?.code === 'ocpp-request-revoked' && tooShort()) throw unsentPause();
+        throw error;
+      }
       if (reply?.status !== 'Accepted') throw fail('profile-rejected');
     },
     async takeover(snapshot, { signal, guard = () => false, beforeWrite = () => {} } = {}) {
@@ -326,10 +340,10 @@ function executionFor(plan) {
 }
 function revisedExecution(plan, prior, now, deadlineRequest, connectedAt) {
   const revision = plan?.priceRevision, next = executionFor(plan);
+  const serviceRelease = chargingServiceRelease(plan, now);
   if (!prior || !revision || !next || !next.planId || next.planId === prior.planId
     || revision.previousPlanId !== prior.planId || !time(revision.at) || revision.at > now
-    || revision.at < prior.periods[0].startAt
-    || !chargingServiceRelease(plan, now) && (plan.feasible !== true || plan.provisional === true)
+    || !serviceRelease && (revision.at < prior.periods[0].startAt || plan.feasible !== true || plan.provisional === true)
     || !Number.isFinite(plan.requiredGridKwh) || plan.requiredGridKwh <= 0
     || !time(next.deadlineAt) || next.deadlineAt <= now
     || !admittedChargingDeadlineRevision(plan, prior.deadlineAt, deadlineRequest, connectedAt)
@@ -578,13 +592,19 @@ export function createOcppChargingController({ adapter, initialState = null, sav
   }
   const canWrite = current => !closed && current === generation && canControl();
   function retainExecution(plan) {
-    if (!chargingPlanInputsUnavailable(plan) || state.provisional) return plan;
+    const now = clock();
+    if (continuingChargingServiceRelease(plan, now, state)) return { ...plan, priceRevision: undefined };
+    const unadmittedShortfall = chargingModeledShortfall(plan)
+      && !revisedExecution(plan, state.execution, now, desired.deadlineRequest, state.session?.connectedAt);
+    if (!unadmittedShortfall && (!chargingPlanInputsUnavailable(plan) || state.provisional)) return plan;
+    // Both native Start permission and profile reconciliation use this plan.
+    // A risk assessment of the accepted periods cannot authorize a release.
     const pending = state.pending?.action === 'install' ? state.pending : null;
     if (pending && !['identification', 'session-pause'].includes(pending.instruction.purpose)
       && pending.instruction.transactionId === state.session?.transactionId
       && pending.instruction.requestedAt >= state.session.connectedAt)
       return { ...clone(pending.execution), startAt: pending.instruction.startAt };
-    if (state.execution) return { ...clone(state.execution), startAt: state.execution.periods[0].startAt };
+    if (state.execution && !state.provisional) return { ...clone(state.execution), startAt: state.execution.periods[0].startAt };
     const owned = state.owned;
     if (owned && !['identification', 'session-pause'].includes(owned.purpose) && owned.transactionId === state.session?.transactionId
       && owned.requestedAt >= state.session.connectedAt)
@@ -948,7 +968,7 @@ export function createOcppChargingController({ adapter, initialState = null, sav
     return display(pauseConfirmed ? 'paused' : 'pause-unconfirmed', pauseConfirmed
       ? 'Paused until unplugging. Charge now or Use automatic can resume charging.' : missingPauseEvidence());
   }
-  async function reconcile(current) {
+  async function reconcile(current, retainedPlan = null) {
     const note = reason => adapter.recordStartAdmission?.({ checkedAt: clock(), allowed: null, reason });
     if (closed || current !== generation) { note('superseded-before-read'); return status(); }
     note('reconciliation-started');
@@ -1088,8 +1108,8 @@ export function createOcppChargingController({ adapter, initialState = null, sav
       // cannot wait for an independent economic search to finish.
       const independentPermission = identification !== null || chargeNowActive() || desired.enabled !== true;
       note('reading-plan');
-      const startPlan = retainExecution(!independentPermission && typeof getPlan === 'function'
-        ? await readPlan(signal) : desired.plan);
+      const startPlan = retainExecution(independentPermission ? desired.plan
+        : retainedPlan ?? (typeof getPlan === 'function' ? await readPlan(signal) : desired.plan));
       retainedStartAdmission = permitStart(startPlan, current) === true;
       if (waitForIdentificationAdmission())
         return display('identifying', 'Vehicle identification is waiting for the received vehicle report to be saved.');
@@ -1206,9 +1226,21 @@ export function createOcppChargingController({ adapter, initialState = null, sav
         const next = { ...ocppPauseInstruction({ profileId, transactionId: snapshot.transactionId, startAt, now }),
           requestedAt: clock(), ...(identification ? { purpose: 'identification', identificationId: identification.id,
             identificationConnectedAt: identification.connectedAt, ...(identification.mode === 'probe' ? { mode: 'probe' } : {}) } : {}) };
+        const hadPending = state.pending !== null;
         const attempt = await prepareCommand({ nextProfileId: state.owned || state.pending ? state.nextProfileId : profileId + 1,
           pending: { action: 'install', instruction: next, execution, attempts: 0, nextAttemptAt: 0, accepted: false } });
-        if (!await dispatch(current, signal, attempt)) return display('unconfirmed', 'Native pause installation is pending.');
+        try {
+          if (!await dispatch(current, signal, attempt)) return display('unconfirmed', 'Native pause installation is pending.');
+        } catch (error) {
+          // Only a new preparation proved unsent may be dropped. A prior
+          // attempt can still have changed the shared native profile ID.
+          if (error?.unsentShortPause !== true || hadPending || !canWrite(current)
+            || state.pending?.instruction.fingerprint !== next.fingerprint) throw error;
+          await commit({ pending: null });
+          if (!retainedPlan && state.owned && state.execution)
+            return reconcile(current, { ...clone(state.execution), startAt: state.execution.periods[0].startAt });
+          throw error;
+        }
       } else {
         const composite = await adapter.composite(snapshot, startAt + 60_000, { signal, guard: () => canWrite(current) });
         if (!coversZero(composite, Math.max(clock(), composite.startAt), startAt)) {

@@ -130,6 +130,7 @@ test('cloud date representability reaches worker inputs through real runtime vie
     const view = chargerView(runtime), worker = chargingPlannerInput({ now: initialNow, chargers: [view] }).chargers[0];
     assert.equal(view.capabilities.localClockSchedule === true, transport === 'cloud');
     assert.equal(worker.capabilities.localClockSchedule === true, transport === 'cloud');
+    assert.equal(worker.capabilities.minimumPauseMs, 10 * 60_000);
   }
 });
 
@@ -798,6 +799,32 @@ test('new cheaper prices can pause the final automatic period before its target 
   assert.equal(after.control.phase, 'pause-unconfirmed');
   assert.equal(after.control.owned.startAt, initialNow + 3 * HOUR);
   assert.equal(adapter.calls.filter(call => call.kind === 'install').length, 1);
+});
+
+test('a joint service correction can release an installed delay before its first open period', async t => {
+  const f = fixture(preferences, {}, { charger1: true }), runtime = f.create(), adapter = fakeAdapter(f.clock);
+  t.after(() => runtime.close());
+  await runtime.setAdapter('charger1', adapter);
+  runtime.tick({ prices: priceOutlook([50, 50, 5, 5]) });
+  await runtime.reconcile(); await runtime.planningFlight;
+  const before = chargerView(runtime);
+  assert.ok(before.control.owned.startAt >= initialNow + 2 * HOUR);
+  assert.equal(before.control.execution.planId, before.plan.id);
+
+  f.setNow(initialNow + HOUR);
+  adapter.setLimits({ circuitA: [6, 6, 6], chargerA: 6, equalizerAvailableA: [6, 6, 6] });
+  await runtime.reconcile(); await runtime.planningFlight;
+  const after = chargerView(runtime);
+  assert.equal(after.control.phase, 'provisional');
+  assert.equal(after.control.owned, null);
+  assert.equal(after.control.execution, null);
+  assert.equal(after.plan.reason, 'insufficient-time');
+  assert.equal(after.plan.feasible, false);
+  f.setNow(f.clock() + 60_000);
+  adapter.setObservation({ mode: 3, powerKw: 4.14 });
+  await runtime.reconcile(); await runtime.planningFlight;
+  assert.equal(chargerView(runtime).control.phase, 'provisional');
+  assert.deepEqual(adapter.calls.filter(call => call.kind !== 'read').map(call => call.kind), ['install', 'clear']);
 });
 
 test('the speculative replan hurdle follows forecast energy in either alternative, not unused outlook prices', async t => {

@@ -8,6 +8,7 @@ import { createControlAttempt } from '../storage/control-attempt.js';
 const TYPES = ['delayed', 'daily', 'weekly', 'offPeak', 'tariff'];
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 export const CHARGING_OBSERVATION_IDS = [22, 23, 24, 31, 47, 48, 96, 100, 104, 109, 110, 111, 112, 113, 120, 183, 184, 185, 230, 231, 232, 250];
+export const EASEE_MIN_PAUSE_MS = 10 * 60_000;
 const clone = value => structuredClone(value);
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const numeric = value => typeof value === 'number' && Number.isFinite(value) ? value
@@ -281,6 +282,7 @@ export function easeeChargerTelemetry(snapshot = {}, { now = Date.now(), allowan
     ? instant(allowanceRows?.find(row => Number(row.id) === id)?.timestamp) : snapshot.observations?.[id]?.at ?? null }));
   return { ...snapshot, provider: 'easee', providerConnected: available,
     capabilities: { scheduling: true, currentControl: false, externalLoadBalancing, localClockSchedule: true,
+      minimumPauseMs: EASEE_MIN_PAUSE_MS,
       automatic: { capacityKwh: false, soc: false, minimumSoc: false, connected: true, currentA: true, schedule: true } },
     capacityKwh: signal(null), soc: signal(null), minimumSoc: signal(null),
     connected: signal(snapshot.pluggedIn, [100, 109]),
@@ -456,7 +458,7 @@ export function createEaseeScheduleAdapter({ request, readObservations, chargerI
       const write = async (stage, url, body, verify) => {
         const attempt = controlAttempt();
         try {
-        const dispatchAllowed = () => allowed() && (stage !== 'schedule' || !pause || pause.startAt - clock() >= 10 * 60_000);
+        const dispatchAllowed = () => allowed() && (stage !== 'schedule' || !pause || pause.startAt - clock() >= EASEE_MIN_PAUSE_MS);
         const before = await adapter.read({ signal, forceRest: true });
         if (!same(before)) throw failure('state-changed', 'The charger instruction changed during automatic handover.');
         if (!allowed() || !usable(before)) throw failure('control-revoked', 'Charging control authority changed.');
@@ -507,7 +509,7 @@ export function createEaseeScheduleAdapter({ request, readObservations, chargerI
       if (pause) {
         const priorKind = current.schedule.enabled;
         const delayed = delayedScheduleFor(pause, clock());
-        if (pause.startAt - clock() < 10 * 60_000) throw failure('start-passed', 'The planned pause is too short.');
+        if (pause.startAt - clock() < EASEE_MIN_PAUSE_MS) throw failure('start-passed', 'The planned pause is too short.');
         await write('schedule', `${base}/delayed`, { enabled: true, ...delayed }, (after, before) =>
           after.fingerprint === scheduleFingerprint({ ...before.schedule, enabled: 'delayed', delayed }) && after.enabled === before.enabled
           && after.observations?.[31]?.at === before.observations?.[31]?.at
@@ -565,8 +567,9 @@ export function createEaseeScheduleAdapter({ request, readObservations, chargerI
       if (!before.controlKnown || before.manualStop || before.authorizationBlocked || before.faulted)
         throw failure('access-denied', 'The charger is not available for an automatic schedule.');
       const delayed = delayedScheduleFor({ startAt, timezone, maximumAmps }, clock());
+      const minimumPauseMs = identification ? 1000 : EASEE_MIN_PAUSE_MS;
       const temporalGuard = () => {
-        if (!canMutate() || !canControl() || startAt - clock() < (identification ? 1000 : 10 * 60000)) return false;
+        if (!canMutate() || !canControl() || startAt - clock() < minimumPauseMs) return false;
         try { delayedScheduleFor({ startAt, timezone, maximumAmps }, clock()); return true; } catch { return false; }
       };
       const unsentStart = () => Object.assign(failure('start-passed', 'The delayed start expired before dispatch.'), { notDispatched: true });
@@ -575,7 +578,7 @@ export function createEaseeScheduleAdapter({ request, readObservations, chargerI
       // request. A failed save must leave the native charger untouched.
       attempt.storageWaiting(true);
       await beforeWrite(before);
-      if (canMutate() && canControl() && startAt - clock() < (identification ? 1000 : 10 * 60000)) attempt.expire();
+      if (canMutate() && canControl() && startAt - clock() < minimumPauseMs) attempt.expire();
       attempt.storageWaiting(false);
       if (!temporalGuard()) throw unsentStart();
       if (!canControl() || !canMutate()) throw failure('control-revoked', 'Charging control authority changed.');
