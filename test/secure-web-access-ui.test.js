@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { helperAuthorizationUrl, httpsAccessUrl, insecureWebWarning, pairingResetHttpsNotice, secureWebAccessView,
-  createSecureWebAccessPanel } from '../chart/secure-web-access.js';
+import { helperAuthorizationUrl, httpsAccessUrl, insecureWebWarning, pairingResetHttpsNotice,
+  secureWebAccessView as renderWebAccess, createSecureWebAccessPanel as createWebAccessPanel } from '../chart/secure-web-access.js';
 import { assertDashboardWrite } from '../chart/dashboard-access.js';
 import { assertWebRequest } from '../chart/web-access.js';
 
 const admin = { role: 'admin' }, family = { role: 'family' };
+const fixtureNow = Date.parse('2026-10-14T12:00:00Z');
+const secureWebAccessView = (state, options) => renderWebAccess(state, { now: fixtureNow, ...options });
+const createSecureWebAccessPanel = options => createWebAccessPanel({ now: () => fixtureNow, ...options });
 const ready = {
   version: 1,
   phase: 'ready', enabled: true, hostname: 'synthetic-access.example-tail.ts.net',
