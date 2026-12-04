@@ -275,14 +275,16 @@ test('a timed-out current read does not delay independent physical state or mete
   };
   f.advance(16000);
   // The RPC timeout is intentionally unref'ed in production. Keep this
-  // synthetic observation alive through its real timeout, without a retry.
-  const timeout = new Promise(resolve => setTimeout(resolve, 10100));
+  // fixture alive until that actual deadline, even if refresh starts late
+  // under load. A separate one-shot timer could expire before the RPC does.
+  const keepAlive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(keepAlive));
   const refresh = f.adapter.refresh();
   await physicalRead;
   assert.equal(f.adapter.normalize().connected.value, true, 'Work-state readback arrives before the unrelated timeout');
   assert.equal(f.adapter.normalize().powerKw.available, true);
   assert.equal(f.adapter.snapshot().controlReady, false);
-  await timeout; await refresh;
+  await refresh;
   assert.equal(f.adapter.snapshot().error, 'evse-read-timeout');
   const timeoutEvidence = f.adapter.snapshot().lastRpcTimeout;
   assert.equal(timeoutEvidence.method, 'Shelly.GetComponents'); assert.equal(timeoutEvidence.role, null);
