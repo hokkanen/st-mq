@@ -38,7 +38,7 @@ function fixture({ saved = null, enabled = true, commissioned = true, deviceMac 
     } });
   return { adapter, store, native, frame, deliver, publications, observations, writes, learning,
     get now() { return wall; }, get mono() { return mono; }, get saved() { return state; },
-    advance: ms => { mono += ms; wall += ms; }, authority: value => { authority = value; },
+    advance: (ms, wallMs = ms) => { mono += ms; wall += wallMs; }, authority: value => { authority = value; },
     async ready() { adapter.setConnected(true); await adapter.tick(); },
     manual: (channel, on, id = 'request_1', scope = adapter.status().commandScope) => adapter.manual({ channel, enabled: on, durationSeconds: 900, requestId: id, scope }) };
 }
@@ -102,6 +102,41 @@ test('native lease expiry ends control while bounded original GPIO observation s
   assert.equal(f.adapter.status().observedMode, 'off');
   assert.equal(f.adapter.status().observedAt, f.now);
   assert.equal(f.adapter.status().restorationPending, false);
+});
+
+test('floor learning reports confirmed expiry using the matching native lease and its original receipt', async t => {
+  for (const hostOffset of [-1, -3, 2]) {
+    const f = fixture(); t.after(() => f.adapter.close({ restore: false }));
+    await f.ready();
+    const owner = 'cycle-preheat', until = f.now + 60000;
+    await f.adapter.lease({ owner, until });
+    const deviceEnd = f.native.end_ms;
+    f.advance(60000, 60000 + hostOffset);
+    f.deliver(f.frame({ kind: 'state', id: '', op: 'state', active: false, mask: 0, gpio_mask: 0,
+      lease_until_ms: 0, reason: 'expired', now_ms: f.mono }));
+    assert.deepEqual(f.learning.at(-1), { mode: 'off', at: until + hostOffset,
+      validUntil: until + hostOffset + 90000,
+      leaseExpiry: { owner, until, receivedAt: until + hostOffset, deviceEnd, deviceMonotonicMs: f.mono } });
+  }
+});
+
+test('OFF reports with early expiry, an unmatched lease, or missing GPIO confirmation supply no lease-expiry evidence', async t => {
+  for (const kind of ['short-lease', 'early', 'wrong-lease', 'fault', 'host-release']) {
+    const f = fixture(); t.after(() => f.adapter.close({ restore: false }));
+    await f.ready();
+    await f.adapter.lease({ owner: 'cycle-preheat', until: f.now + 60000 });
+    const publishState = fields => f.deliver(f.frame({ kind: 'state', id: '', op: 'state', now_ms: f.mono, ...fields }));
+    if (kind === 'short-lease') {
+      f.advance(1);
+      publishState({ lease_until_ms: f.native.end_ms - 1000 });
+    }
+    f.advance(kind === 'early' ? 59997 : kind === 'short-lease' ? 60000 : 60001);
+    publishState({ active: false, mask: 0, gpio_mask: 0, lease_until_ms: 0, reason: kind === 'host-release' ? 'released' : 'expired',
+      ...(kind === 'wrong-lease' ? { treatment: f.native.treatment + 1 } : {}),
+      ...(kind === 'fault' ? { board_ok: false } : {}) });
+    assert.equal(f.learning.at(-1).mode, kind === 'fault' ? 'unknown' : 'off', kind);
+    assert.equal(f.learning.at(-1).leaseExpiry, undefined, kind);
+  }
 });
 
 test('held GPIO evidence keeps its original age, expires, and cannot answer a view before its receipt', async t => {
@@ -448,6 +483,39 @@ test('automatic renewal never extends the immutable device treatment end', async
   for (let i = 0; i < 10; i++) { f.advance(30000); await f.adapter.tick(); }
   const renew = f.publications.filter(row => row.body.op === 'renew');
   assert.equal(renew.length, 1); assert.equal(renew[0].body.end_ms, end); assert.equal(f.native.mask, 15);
+});
+
+test('natural expiry after automatic renewal uses the final native lease', async t => {
+  const f = fixture(); t.after(() => f.adapter.close({ restore: false }));
+  await f.ready();
+  const owner = 'renewed-preheat', until = f.now + 1800000;
+  await f.adapter.lease({ owner, until });
+  for (let i = 0; i < 59; i++) { f.advance(30000); await f.adapter.tick(); }
+  assert(f.native.seq > 1);
+  assert.equal(f.native.lease_until_ms, f.native.end_ms);
+  f.advance(30000, 29997);
+  f.deliver(f.frame({ kind: 'state', id: '', op: 'state', active: false, mask: 0, gpio_mask: 0,
+    lease_until_ms: 0, reason: 'expired', now_ms: f.mono }));
+  assert.deepEqual(f.learning.at(-1).leaseExpiry, { owner, until, receivedAt: until - 3,
+    deviceEnd: f.native.end_ms, deviceMonotonicMs: f.mono });
+});
+
+test('expiry uses the last admitted lease when a pending renewal loses the race', async t => {
+  const f = fixture({ transport: ({ body, standard, native, advance, respond }) => {
+    if (body.op !== 'renew') return standard(body);
+    advance(1000);
+    Object.assign(native, { active: false, mask: 0, gpio_mask: 0, lease_until_ms: 0,
+      reason: 'expired', now_ms: native.end_ms });
+    respond(body, { accepted: false, code: 'retired-treatment' });
+  } });
+  t.after(() => f.adapter.close({ restore: false }));
+  await f.ready();
+  const owner = 'expiring-preheat', until = f.now + 301000;
+  await f.adapter.lease({ owner, until });
+  for (let i = 0; i < 10; i++) { f.advance(30000); await f.adapter.tick(); }
+  assert(f.publications.some(row => row.body.op === 'renew'));
+  assert.deepEqual(f.learning.find(row => row.leaseExpiry)?.leaseExpiry, { owner, until, receivedAt: until,
+    deviceEnd: f.native.end_ms, deviceMonotonicMs: f.native.end_ms });
 });
 
 test('manual pooled preheat never renews its original device lease', async () => {

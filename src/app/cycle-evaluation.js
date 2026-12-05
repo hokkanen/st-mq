@@ -1,8 +1,9 @@
-import { advanceCycleEvaluation, trialCostScenarios } from '../control/planner.js';
+import { advanceCycleEvaluation, preheatLeaseOwner, trialCostScenarios } from '../control/planner.js';
 import { predictThermalStep, fireplaceEvidenceReady, advanceThermalBounds, MAX_THERMAL_INPUT_GAP_MS } from '../control/adaptive-learning.js';
 import { initialTemperatureCoverage, advanceTemperatureCoverage } from '../domain/temperature-coverage.js';
 import { fireplaceRate, fireplaceAffectsLearning } from '../domain/fireplace.js';
 import { H66_MAX_AGE_MS } from '../domain/reading-freshness.js';
+import { evidenceTime } from '../domain/time-evidence.js';
 
 const HOUR = 3600000, number = Number.isFinite;
 const RECOVERY_INTEGRAL_DROP = 60;
@@ -161,12 +162,24 @@ const recoveryTotals = (target, trajectory, observations) => {
   return target;
 };
 
+export function matchesFloorLeaseExpiry(cycle, expiry) {
+  const schedule = cycle.executionSchedule ?? cycle.plan.schedule;
+  return expiry && cycle.plan.schedule.floorOverride === true && schedule.floorOverride === true
+    && expiry.owner === preheatLeaseOwner(cycle.plan.executionOwner ?? cycle.id, schedule)
+    && expiry.until === schedule.preheatEnd
+    && evidenceTime(expiry.receivedAt) && expiry.receivedAt >= cycle.startedAt
+    && Number.isSafeInteger(expiry.deviceEnd) && expiry.deviceEnd > 0
+    && Number.isSafeInteger(expiry.deviceMonotonicMs) && expiry.deviceMonotonicMs >= expiry.deviceEnd;
+}
+
 /** All historical traversal stays here. Peak memory is one evidence page and
  * its predictor steps, independent of cycle length. No evidence is truncated. */
 export function assessCycle(store, { id, count, now, fireplaceEvents = [] }) {
   const cycle = store.cycleById({ id });
   if (!cycle || cycle.observationCount !== count || cycle.status !== 'active') throw new Error('Cycle assessment became stale');
   const a = cycle.actual, schedule = cycle.executionSchedule ?? cycle.plan.schedule;
+  const floorReleaseAt = matchesFloorLeaseExpiry(cycle, cycle.floorLeaseExpiry)
+    && cycle.floorLeaseExpiry.receivedAt < schedule.preheatEnd ? cycle.floorLeaseExpiry.receivedAt : null;
   const common = evaluationInputs(cycle, fireplaceEvents);
   let referenceState = null, calibrationState = null, predictedState = null;
   let reference, calibration, predicted = null, originalCoverage = !cycle.adjustments?.length;
@@ -191,11 +204,11 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [] }) {
     for (const row of rows) {
       phaseSet.add(row.phase);
       firePresent ||= fireplaceAffectsLearning({ fireplaceKgPerHour: fireplaceRate(fireplaceEvents,row.start,row.end) });
-      // The floor lease expires at its deadline while the heat pump may still
-      // be restoring ROOM before acknowledging its next phase. A confirmed
-      // release in that handoff is valid even with the old applied phase.
+      // The confirmed native expiry and the host plan use different clocks.
+      // Accept the recorded OFF interval during the handoff from that receipt.
       const floorConfirmed = row.phase === 'preheat'
-        ? row.floorOverrideMode === 'on' || row.start >= schedule.preheatEnd && row.floorOverrideMode === 'off'
+        ? row.floorOverrideMode === 'on' && (floorReleaseAt === null || row.end <= floorReleaseAt)
+          || row.floorOverrideMode === 'off' && row.start >= (floorReleaseAt ?? schedule.preheatEnd)
         : row.floorOverrideMode === 'off';
       if (cycle.plan.schedule.floorOverride && (row.treatmentKey !== cycle.treatmentKey
         || !floorConfirmed)) floorTreatmentComparable = false;

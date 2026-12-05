@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { floorWriterFixture } from './helpers/floor-writer-fixture.js';
+import { assessCycle } from '../src/app/cycle-evaluation.js';
 import { CycleTracker } from '../src/app/cycles.js';
 import { Engine } from '../src/app/engine.js';
 import { initialAdaptiveModel } from '../src/control/adaptive-learning.js';
+import { preheatLeaseOwner } from '../src/control/planner.js';
 import { committedLearningSample, recordLearningContext } from '../src/app/committed-learning.js';
 
 test('floor acquire bytes wait for the real worker obligation COMMIT', async t => {
@@ -29,33 +31,41 @@ test('native lease expiry preserves continuous recorded floor evidence and the c
     floorThermalPriors: { capacityKwhPerC: 2, exchangeKwPerC: .5, openAllocationFraction: .7, closedAllocationFraction: 0 } };
   const model = initialAdaptiveModel(config);
   const mode = () => Engine.prototype.floorOverrideMode.call({ preheatValveStatus: now => f.adapter.status(now) }, f.now);
-  await f.adapter.lease({ owner: 'recorded-cycle', until: start + 1000 });
-  await f.store.runWrite(() => recordLearningContext(f.store, 'mqtt', {
-    phase: 'preheat', roomBoostC: 2, floorOverrideMode: mode(), treatmentKey: 'room-boost-floor-v1',
-    regime: 'occupied', targetC: 21, dhwrActive: false,
-  }, start));
   const plan = { model, config, initialState: { indoorC: 21, reserveC: 21, slabC: 21 }, targetC: 21,
     maxDropC: 1, occupancy: { mode: 'occupied' }, reference: null, referenceLabel: 'continuous normal operation',
+    executionOwner: 'recorded-cycle',
     equipment: { supplyC: 35, brineC: 0, nativeAuxAllowed: false },
     intervals: [{ start, end: start + 3600000, outdoorC: 21, solarRadiationWm2: 0, price: 20 }],
     schedule: { preheatStart: start, preheatEnd: start + 1000, reductionStart: start + 1000,
       reductionEnd: start + 1500, roomBoostC: 2, floorOverride: true, treatmentKey: 'room-boost-floor-v1' } };
+  const owner = preheatLeaseOwner(plan.executionOwner, plan.schedule);
+  await f.adapter.lease({ owner, until: plan.schedule.preheatEnd });
+  await f.store.runWrite(() => recordLearningContext(f.store, 'mqtt', {
+    phase: 'preheat', roomBoostC: 2, floorOverrideMode: mode(), treatmentKey: 'room-boost-floor-v1',
+    regime: 'occupied', targetC: 21, dhwrActive: false,
+  }, start));
   const tracker = new CycleTracker({ store: f.store, input: 'mqtt', config });
   const physical = { indoorC: 21, outdoorC: 21, solarRadiationWm2: 0, supplyC: 35, brineC: 0,
     powerKw: 2, thermalCompressorDuty: 1, thermalAuxKw: 0, compressorDuty: 1, auxKw: 0,
     compressorPowerKw: 2, circulationKw: 0, energyBasis: 'estimated',
     auxRoute: 'space', compressorActivityObserved: true, auxiliaryObserved: true, auxiliaryRouteKnown: true };
-  await f.store.runWrite(() => tracker.start(plan, { ...physical, timestamp: start, phase: 'preheat' }, start));
-  f.advance(1000);
+  const { id } = await f.store.runWrite(() => tracker.start(plan, { ...physical, timestamp: start, phase: 'preheat' }, start));
+  f.advance(1000, 997);
   assert.equal(f.adapter.status().active, false);
   assert.equal(mode(), 'on', 'The original GPIO observation remains bounded and separate from expired authority');
+  const offAt = f.now, gate = f.holdCommit(), report = f.reportExpiry();
+  await gate.ready;
+  assert.equal(f.committedCycle(id).floorLeaseExpiry, undefined);
+  assert.equal(mode(), 'on');
+  gate.release();
+  await report;
+  assert.equal(mode(), 'off'); assert.equal(f.nativeMask, 0);
+  assert.equal(f.committedCycle(id).floorLeaseExpiry.receivedAt, offAt);
+  f.advance(4);
   await f.store.runWrite(() => recordLearningContext(f.store, 'mqtt', {
     phase: 'reduction', roomBoostC: 0, floorOverrideMode: mode(), treatmentKey: 'room-boost-floor-v1',
     regime: 'occupied', targetC: 21, dhwrActive: false,
   }, f.now));
-  f.advance(1); await f.adapter.tick();
-  const offAt = f.now;
-  assert.equal(mode(), 'off'); assert.equal(f.nativeMask, 0);
   f.advance(999);
   const committed = committedLearningSample({ store: f.store, input: 'mqtt', at: f.now, config });
   const segments = committed.inputSegments.filter(row => row.end > start).map(row => ({ ...physical,
@@ -73,6 +83,12 @@ test('native lease expiry preserves continuous recorded floor evidence and the c
   assert(intervals.every(row => row.floorOverrideMode !== 'unknown'));
   assert(intervals.some(row => row.floorOverrideMode === 'on' && row.end === offAt));
   assert(intervals.some(row => row.floorOverrideMode === 'off' && row.start === offAt));
+  const options = { id, count: cycle.observationCount, now: f.now };
+  const result = assessCycle(f.store, options);
+  assert.equal(result.assessment.basis, 'estimated-space-heating-execution-and-reference');
+  await f.restart();
+  assert.deepEqual(assessCycle(f.store, options), result);
+  assert.deepEqual([...f.store.cycleEvidence(id)], intervals);
 });
 
 test('a rejected worker obligation COMMIT cannot activate or retain provisional learning', async t => {

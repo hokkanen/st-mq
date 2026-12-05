@@ -572,10 +572,12 @@ water flow or delivered heat. Local expiry can release only the valve overrides:
 H66 ROOM has no device-side lease and relies on durable application restoration
 and retries after communication returns. All four ground-floor circuits form one
 treatment and one selected-slab state for learning.
-Cycle assessment accepts a confirmed OFF release at or after the effective
-preheat deadline while the heat pump is still acknowledging its next phase.
-An early release, unknown or partial floor state, or different treatment remains
-unassessed; the original phase and readback evidence is retained.
+Cycle assessment accepts confirmed OFF during the phase handoff at or after the
+effective preheat deadline. It also accepts OFF from a fresh native expiry report
+for the cycle's own lease when the preceding readback showed a lease scheduled
+through the full device-local treatment deadline. The cycle retains that evidence
+and its original receipt time. An early release, a missed renewal, unknown or
+partial floor state, or a different treatment can leave the cycle unassessed.
 
 Initial or learned estimates support ordinary economic action before new trials
 exist. Additional learning experiments require usable temperature/equipment

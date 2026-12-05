@@ -8,7 +8,7 @@ import { FLOOR_COMMAND_ERRORS } from '../domain/floor-command-errors.js';
 import { HeatingAutomation } from './automation.js';
 import { dhwrEligible } from '../control/dhwr.js';
 import { restoreAdaptiveCheckpoint } from '../control/adaptive-learning.js';
-import { phaseAt, revalidatePlan, learningReadiness, recoveryPolicy, trialCostExposure, preheatRoomRequest } from '../control/planner.js';
+import { phaseAt, revalidatePlan, learningReadiness, recoveryPolicy, trialCostExposure, preheatRoomRequest, preheatLeaseOwner } from '../control/planner.js';
 import { HeatingPlanning } from './heating-planning.js';
 import { LearningCheckpointCache } from './learning-checkpoint-cache.js';
 import { persistCoefficientBatch } from '../storage/coefficient-history.js';
@@ -859,7 +859,7 @@ export class Engine {
   preheatValveStatus(now = this.clock()) {
     return this.floorOverride?.status(now) ?? floorOverrideStatus(this.config.floorPreheat, floorOverrideObligation(this.store));
   }
-  recordFloorLearningMode({ mode, at, validUntil = null }) {
+  recordFloorLearningMode({ mode, at, validUntil = null, leaseExpiry = null }) {
     if (!['on', 'off', 'partial', 'unknown'].includes(mode) || !Number.isSafeInteger(at))
       throw new TypeError('Floor learning evidence requires a dated output mode.');
     const previous = latestLearningControlContext(this.store, this.config.input);
@@ -881,6 +881,7 @@ export class Engine {
     const result = recordLearningContext(this.store, this.config.input,
       { ...context, floorOverrideMode: late && !held ? 'unknown' : mode },
       late ? Math.max(now, previous?.at ?? now) : at, { config: this.control, seed: this.checkpoint });
+    if (!late && mode === 'off' && leaseExpiry?.receivedAt === at) this.cycles.recordFloorLeaseExpiry(leaseExpiry);
     if (at <= now) {
       const remember = () => { this.lastFloorLearningAt = Math.max(this.lastFloorLearningAt ?? -Infinity, at); };
       if (this.store.afterCommit) this.store.afterCommit(remember); else remember();
@@ -1863,7 +1864,7 @@ export class Engine {
     decision.roomSettingC = decision.phase === 'preheat' ? cycleSchedule.roomSettingC : null;
     decision.floorOverride = decision.phase === 'preheat' && cycleSchedule?.floorOverride === true;
     decision.roomBoostC = decision.phase === 'preheat' ? cycleSchedule.roomBoostC : 0;
-    if (decision.phase === 'preheat') decision.preheatOwner = `${decision.owner}:${cycleSchedule.preheatStart}:${cycleSchedule.preheatEnd}`;
+    if (decision.phase === 'preheat') decision.preheatOwner = preheatLeaseOwner(decision.owner, cycleSchedule);
     if (decision.phase === 'reduction') decision.recoveryAuxRestrictionAllowed = recoveryPolicy({now,reductionEnd:now,
       indoorC:sample.indoorC,targetC,indoorTrendCPerHour:sample.indoorTrendCPerHour,occupancy:settings.occupancy,
       equipment:this.plant?{...equipment,h66Available:true}:equipment,config:this.control}).recoveryCompressorOnly;
@@ -2195,7 +2196,7 @@ export class Engine {
       retained.roomSettingC = retained.phase === 'preheat' ? schedule.roomSettingC : null;
       retained.roomBoostC = retained.phase === 'preheat' ? schedule.roomBoostC : 0;
       retained.floorOverride = retained.phase === 'preheat' && schedule.floorOverride === true;
-      if (retained.phase === 'preheat') retained.preheatOwner = `${retained.owner}:${schedule.preheatStart}:${schedule.preheatEnd}`;
+      if (retained.phase === 'preheat') retained.preheatOwner = preheatLeaseOwner(retained.owner, schedule);
       retained.commands = retained.phase === 'reduction' ? ['reduction'] : ['normal'];
       if (equipment.alarmActive || equipment.operatingMode !== null && ![1, 2].includes(equipment.operatingMode)
         || equipment.externalChangeRevision > (plan.equipment?.externalChangeRevision ?? 0)) retained = null;

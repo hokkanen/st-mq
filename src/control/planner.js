@@ -26,6 +26,7 @@ const settledAgainst = (state, reference, sourceUncertaintyC) => number(sourceUn
 export const phaseAt = (schedule, now) => !schedule ? 'normal' : now >= schedule.preheatStart && now < schedule.preheatEnd ? 'preheat'
   : now >= schedule.reductionStart && now < schedule.reductionEnd ? 'reduction'
     : now >= schedule.reductionEnd ? 'recovery' : 'normal';
+export const preheatLeaseOwner = (owner, { preheatStart, preheatEnd }) => `${owner}:${preheatStart}:${preheatEnd}`;
 
 // An explicitly estimated input without a finite uncertainty cannot certify a
 // comfort bound. Ordinary measured inputs have no additional source allowance.

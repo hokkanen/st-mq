@@ -6,7 +6,10 @@ import { join } from 'node:path';
 import { Store } from '../src/storage/store.js';
 import { compactJournal } from '../src/storage/journal.js';
 import { CycleTracker } from '../src/app/cycles.js';
+import { Engine } from '../src/app/engine.js';
+import { recordLearningContext } from '../src/app/committed-learning.js';
 import { initialAdaptiveModel } from '../src/control/adaptive-learning.js';
+import { preheatLeaseOwner } from '../src/control/planner.js';
 import { LiveLearning } from '../src/app/live-learning.js';
 import { assessCycle, rebuildCycleWorking } from '../src/app/cycle-evaluation.js';
 
@@ -45,6 +48,36 @@ test('assessment accepts confirmed floor release at the lease deadline during th
   assert.equal(result.assessment.basis,'estimated-space-heating-execution-and-reference');
   assert.equal(result.assessment.profitCents,0,'Known zero remains an assessed result');
   assert.deepEqual([...store.cycleEvidence(id)],before,'Assessment preserves the original applied-phase and floor evidence');
+});
+
+test('assessment uses the recorded expiry of the current native lease during the handoff', t => {
+  for (const [offset, proof] of [[-1,'matching'],[-3,'matching'],[2,'matching'],[-3,'missing'],
+    [-3,'other-cycle'],[-3,'revised'],[-3,'back-on']]) {
+    const {store,tracker,plan} = fixture(t,{floor:true,preheatMinutes:1,reductionHours:.25});
+    const cycle = tracker.active(), { schedule } = plan, receivedAt = schedule.preheatEnd + offset;
+    const treatmentKey = schedule.treatmentKey;
+    const engine = { store, cycles:tracker, config:{input:'synthetic'}, control:{}, checkpoint:null, clock:()=>receivedAt };
+    const expiry = { owner: preheatLeaseOwner(proof === 'other-cycle' ? 'other-cycle' : cycle.id,schedule),
+      until:schedule.preheatEnd, receivedAt, deviceEnd:60000, deviceMonotonicMs:60000 };
+    const record = (at, phase, floorOverrideMode) =>
+      tracker.record(sample(at,{phase,floorOverrideMode,treatmentKey}),at);
+    recordLearningContext(store,'synthetic',{phase:'preheat', regime:'occupied', floorOverrideMode:'on', treatmentKey},START);
+    record(receivedAt,'preheat','on');
+    store.transaction(() => Engine.prototype.recordFloorLearningMode.call(engine,
+      { mode:'off', at:receivedAt, leaseExpiry:proof === 'missing' ? null : expiry }));
+    assert.deepEqual(tracker.active().floorLeaseExpiry,
+      ['matching','revised','back-on'].includes(proof) ? expiry : undefined);
+    if (proof === 'revised') tracker.revise({ ...schedule, preheatEnd:schedule.preheatEnd + 1000 }, receivedAt, 'test-revision');
+    if (proof === 'back-on') record(receivedAt + 1,'preheat','off');
+    record(schedule.preheatEnd + 2000,'preheat',proof === 'back-on' ? 'on' : 'off');
+    record(schedule.reductionEnd,'reduction','off');
+    const before = [...store.cycleEvidence(cycle.id)];
+    const result = assessCycle(store,{id:cycle.id,count:before.length,now:schedule.reductionEnd});
+    const expected = proof === 'matching' ? 'estimated-space-heating-execution-and-reference' : 'unassessed-floor-treatment-not-confirmed';
+    assert.equal(result.assessment.basis,expected,`${offset} ${proof}`);
+    assert.deepEqual([...store.cycleEvidence(cycle.id)],before);
+    assert(before.some(row => row.start === receivedAt && row.floorOverrideMode === 'off'));
+  }
 });
 
 test('floor handoff acceptance still refuses early release, unknown states, wrong treatments and reduction activation',t=>{

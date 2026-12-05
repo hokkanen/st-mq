@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { appendLearningRecord } from './committed-learning.js';
 import { evaluateCyclePair, phaseAt, trialCostScenarios } from '../control/planner.js';
-import { advanceReference, observedState, missingCycleThermalInput, rebuildCycleWorking, assessCycle,
+import { advanceReference, observedState, missingCycleThermalInput, rebuildCycleWorking, assessCycle, matchesFloorLeaseExpiry,
   initialTrialCostPrefix, advanceTrialCostPrefix, recoveryConfirmation } from './cycle-evaluation.js';
 import { fireplaceEpisodeAffected } from './fireplace-inputs.js';
 import { normalOperationHours } from '../control/heating-trials.js';
@@ -290,6 +290,12 @@ export class CycleTracker {
     cycle.adjustments = cycle.adjustments.slice(-16);
     this.save(cycle);
     this.store.event('heating-plan-adjusted', { id: cycle.id, reason, schedule, comparison }, now);
+  }
+  recordFloorLeaseExpiry(expiry) {
+    const cycle = this.active();
+    if (!cycle || !matchesFloorLeaseExpiry(cycle, expiry)) return;
+    cycle.floorLeaseExpiry = expiry;
+    this.save(cycle);
   }
   record(sample,now,options = {}) {
     return this.store.transaction(() => this.#recordSample(sample,now,options));

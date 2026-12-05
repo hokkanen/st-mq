@@ -152,9 +152,10 @@ export function createFloorOverride({ store, settings = floorOverrideConfigurati
     && monotonicClock() - snapshot.mono <= MAX_AGE
     && (!snapshot.frame.active || monotonicClock() < snapshot.expiryMono);
   const healthy = () => fresh() && snapshot.frame.connected && snapshot.frame.board_ok && snapshot.frame.gpio_match;
-  const matchesLease = (frame, out) => out && frame?.active && frame.generation === out.generation
-    && frame.owner === out.owner && frame.treatment === out.treatment && frame.mask === out.mask
-    && frame.seq === out.seq && frame.end_ms === out.deviceEnd;
+  const matchesTreatment = (frame, out) => out && frame && frame.generation === out.generation
+    && frame.owner === out.owner && frame.treatment === out.treatment && frame.end_ms === out.deviceEnd;
+  const matchesLease = (frame, out) => frame?.active && matchesTreatment(frame, out) && frame.seq === out.seq && frame.mask === out.mask;
+  const reportsExpiry = frame => frame?.reason === 'expired' && !frame.active;
   const owns = frame => matchesLease(frame, saved?.outstanding) || runtime?.renewing
     && saved?.outstanding?.phase === 'acquiring' && saved.outstanding.mask === runtime.renewing.mask
     && matchesLease(frame, runtime.renewing);
@@ -164,10 +165,10 @@ export function createFloorOverride({ store, settings = floorOverrideConfigurati
   const automaticWitness = frame => {
     const current = saved?.outstanding;
     if (currentIdentity(current) && current.kind === 'automatic' && matchesLease(frame, current))
-      return Object.fromEntries(['device','brokerDigest','generation','owner','treatment','seq','mask','deviceEnd']
-        .map(key => [key, current[key]]));
+      return { ...Object.fromEntries(['device','brokerDigest','generation','owner','treatment','seq','mask','deviceEnd']
+        .map(key => [key, current[key]])), leaseUntil: frame.lease_until_ms };
     const previous = observed?.epoch === epoch ? observed.witness : null;
-    return currentIdentity(previous) && matchesLease(frame, previous) ? previous : null;
+    return currentIdentity(previous) && matchesLease(frame, previous) ? { ...previous, leaseUntil: frame.lease_until_ms } : null;
   };
   const observedMode = frame => !frame || !frame.board_ok || !frame.gpio_match ? 'unknown'
     : frame.gpio_mask === 0 ? 'off' : frame.gpio_mask === 15 && automaticWitness(frame) ? 'on' : 'partial';
@@ -214,7 +215,17 @@ export function createFloorOverride({ store, settings = floorOverrideConfigurati
   };
   const emit = (frame, at, quality = [], lifetimeMs = MAX_AGE) => {
     const mode = observedMode(frame);
-    onLearningMode({ mode, at, validUntil: frame ? at + lifetimeMs : null });
+    const out = saved?.outstanding;
+    const witness = observationFresh(at) && observed.mode === 'on' ? observed.witness : null;
+    // The last confirmed native lease must reach the treatment end. An
+    // expired heartbeat lease can also report OFF after that time.
+    const leaseExpiry = mode === 'off' && reportsExpiry(frame)
+      && currentIdentity(out) && out.kind === 'automatic' && matchesTreatment(frame, out)
+      && matchesTreatment(frame, witness) && frame.seq === witness.seq
+      && witness.leaseUntil === frame.end_ms && frame.now_ms >= frame.end_ms
+      ? { owner: out.key, until: out.until, receivedAt: at, deviceEnd: frame.end_ms, deviceMonotonicMs: frame.now_ms }
+      : null;
+    onLearningMode({ mode, at, validUntil: frame ? at + lifetimeMs : null, ...(leaseExpiry ? { leaseExpiry } : {}) });
     for (const channel of FLOOR_PREHEAT_CIRCUITS) onObservation({ source: 'sonoff-floor', device: settings.deviceMac,
       signal: `floor_groundfloor_${channel.id}_active`, value: frame ? Number(Boolean(frame.gpio_mask & (1 << (channel.id - 1)))) : null,
       unit: 'state', sourceTime: frame ? at : null, receivedAt: at, quality,
@@ -335,7 +346,7 @@ export function createFloorOverride({ store, settings = floorOverrideConfigurati
       await refresh({ allowFault: true });
       let frame = snapshot.frame;
       if (!frame.active && frame.gpio_mask === 0 && healthy()) {
-        const outcome = frame.reason === 'expired' && clock() >= saved.outstanding.until ? 'device-local' : 'unverified';
+        const outcome = reportsExpiry(frame) && clock() >= saved.outstanding.until ? 'device-local' : 'unverified';
         await retire(reason); lastLeaseEnd.outcome = outcome;
         return { status: 'released', released: true, restorationPending: false, outcome };
       }

@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Store } from '../../src/storage/store.js';
 import { Recorder } from '../../src/storage/recorder.js';
 import { Engine } from '../../src/app/engine.js';
+import { CycleTracker } from '../../src/app/cycles.js';
 import { recordLearningContext } from '../../src/app/committed-learning.js';
 import { createFloorOverride, floorOverrideConfiguration, FLOOR_MQTT_TOPICS } from '../../src/control/floor-override.js';
 
@@ -43,6 +44,10 @@ export async function floorWriterFixture(t) {
     max_lease_ms: 900000, ...native, ...extra });
   const ingest = value => track(store.runWrite(() => adapter.ingest(FLOOR_MQTT_TOPICS.state,
     JSON.stringify(value), { retain: false, dup: false }, clock.wall, clock.mono)));
+  const expireNativeLease = () => {
+    if (native.active && clock.mono >= native.lease_until_ms)
+      Object.assign(native, { active: false, mask: 0, gpio_mask: 0, lease_until_ms: 0, reason: 'expired' });
+  };
 
   async function send(_topic, payload, options) {
     // These callbacks represent the transport's pre-publication and last-write
@@ -62,8 +67,7 @@ export async function floorWriterFixture(t) {
       assert.equal(row.outstanding.deviceEnd, body.end_ms);
       acquireRows.push(structuredClone(row));
     }
-    if (native.active && clock.mono >= native.lease_until_ms)
-      Object.assign(native, { active: false, mask: 0, gpio_mask: 0, lease_until_ms: 0, reason: 'expired' });
+    expireNativeLease();
     if (body.op === 'acquire' || body.op === 'renew') {
       if (body.op === 'renew') assert.equal(body.token, TOKEN);
       Object.assign(native, { active: true, mask: body.mask, gpio_mask: body.mask,
@@ -91,7 +95,7 @@ export async function floorWriterFixture(t) {
       floorOverrideMode: 'off', treatmentKey: 'normal', dhwrActive: false,
     }, clock.wall));
     const recorder = new Recorder(store);
-    const engine = { store, config: { input: 'mqtt' }, control: {}, checkpoint: null,
+    const engine = { store, cycles: new CycleTracker({ store, input: 'mqtt' }), config: { input: 'mqtt' }, control: {}, checkpoint: null,
       clock: () => clock.wall };
     adapter = createFloorOverride({ store,
       settings: floorOverrideConfiguration({ device_mac: DEVICE, commissioned: true, enabled: true }),
@@ -144,8 +148,16 @@ export async function floorWriterFixture(t) {
   return {
     get store() { return store; }, get adapter() { return adapter; }, wire, acquireRows,
     get nativeMask() { return native.gpio_mask; }, get now() { return clock.wall; },
-    advance(ms) { clock.wall += ms; clock.mono += ms; },
+    advance(ms, wallMs = ms) { clock.wall += wallMs; clock.mono += ms; },
     committedState, contexts, outputs, holdCommit,
+    committedCycle(id) {
+      return JSON.parse(reader.prepare('SELECT payload FROM learning_cycles WHERE id=?').get(id).payload);
+    },
+    reportExpiry() {
+      expireNativeLease();
+      assert.equal(native.reason, 'expired');
+      return ingest(frame({ kind: 'state', id: '', op: 'state' }));
+    },
     manual(channel, enabled, requestId, durationSeconds = 900) {
       return track(adapter.manual({ channel, enabled, requestId, durationSeconds, scope: adapter.status().commandScope }));
     },
