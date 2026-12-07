@@ -276,9 +276,21 @@ slave reads their last committed checkpoints/summaries from the same published
 database as the charging state, using the publication's original clock. Report
 save failures remain visible through compact observer status; reading an older
 committed report does not turn its evidence into a fresh observation.
-Automatic expiry is performed by writable observer maintenance, checked hourly
-and processed one report at a time when a backlog exists. Read-only browsing
-does not prune the database.
+Automatic expiry is performed by writable maintenance on the master, checked
+hourly and processed one report at a time when a backlog exists. Read-only
+browsing does not prune the database.
+
+Reports have no event-count bound, so removing one cannot be a single bounded
+write. Expiry, **Delete report** and **Remove from saved** of an expired report
+first queue the whole report for removal in one small write. From that commit,
+the report, its events and its event-log entries are absent for every reader,
+including slaves and restarts. Independent background writes then delete its
+events, contexts and finally the report row in batches that stay within the
+controller writer's journal bound. Report removal never runs inside the
+charging state transaction, so a large report cannot block charging state,
+recording or control. A failed batch is retried with backoff and logged as
+`charging-report-removal-failed`; the report stays hidden. At most 64 reports
+can wait for removal; a further deletion asks the admin to retry shortly.
 
 Admins can **Save report** to protect it from automatic expiry, including future
 events if the session is still active. **Remove from saved** returns it to the

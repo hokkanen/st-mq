@@ -20,7 +20,9 @@ function fixture({ store = diagnosticStore(), retentionDays = 30 } = {}) {
   const tick = at => { now = at; view.control.snapshot.readAt = at;
     for (const value of Object.values(view.values)) Object.assign(value, { measuredAt: at, receivedAt: at });
     return observer.observe([view], at); };
-  return { observer, store, view, tick, setTime(at) { now = at; },
+  // Expiry and removal are independent maintenance writes, one bounded batch each.
+  const drain = at => { now = at; let step; do step = observer.maintain(at); while (step.pending || step.removed); };
+  return { observer, store, view, tick, drain, setTime(at) { now = at; },
     finish(at) { view.values.connected.value = false; tick(at); },
     start(at, id) { view.request.sessionId = id; view.control.session.connectedAt = at;
       view.values.connected.value = true; return tick(at).chargers[0].current; } };
@@ -33,16 +35,17 @@ test('expiry follows completion time, protects saved and active reports, and un-
   f.finish(START + MINUTE);
   const second = f.start(START + 2 * MINUTE, 'second'); f.finish(START + 3 * MINUTE);
   const active = f.start(START + 4 * MINUTE, 'third');
-  f.tick(START + 30 * DAY + 2 * MINUTE);
+  f.tick(START + 30 * DAY + 2 * MINUTE); f.drain(START + 30 * DAY + 2 * MINUTE);
   assert(f.observer.getReport(ref(first))?.saved);
   assert(f.observer.getReport(ref(second)), 'thirty days starts at completion');
   assert(f.observer.getReport(ref(active)), 'active report survives its age');
-  f.tick(START + 31 * DAY);
+  f.tick(START + 31 * DAY); f.drain(START + 31 * DAY);
   assert.equal(f.observer.getReport(ref(second)), null);
   assert(f.observer.getReport(ref(first))?.saved);
   assert(f.observer.getReport(ref(active)));
   assert.equal(f.observer.saveReport({ ...ref(first), saved: false }), null);
   assert.equal(f.observer.reportEvents(ref(first)), null);
+  f.drain(START + 31 * DAY);
   assert.equal(f.store.db.prepare('SELECT count(*) AS n FROM charging_report_events WHERE report_id=?').get(first.id).n, 0);
   assert.equal(f.store.db.prepare('SELECT count(*) AS n FROM charging_report_contexts WHERE report_id=?').get(first.id).n, 0);
 });
@@ -93,6 +96,7 @@ test('completed reports can be deleted without deleting independent history or r
   assert.equal(f.tick(START + 2 * MINUTE).chargers[0].current, null);
   const restarted = new ChargingSessionDiagnostics({ store: f.store, clock: () => START + 3 * MINUTE });
   assert.equal(restarted.observe([f.view], START + 3 * MINUTE).chargers[0].current, null);
+  f.drain(START + 3 * MINUTE);
   assert.equal(f.store.db.prepare('SELECT count(*) AS n FROM charging_report_events').get().n, 0);
   assert.equal(f.store.db.prepare('SELECT count(*) AS n FROM charging_report_contexts').get().n, 0);
 });
@@ -212,6 +216,7 @@ test('price contexts are reused without changing event horizons, bounded pages o
   assert.throws(() => f.store.db.prepare('UPDATE charging_report_events SET price_context_id=? WHERE report_id=? AND price_context_id IS NOT NULL')
     .run(foreign, second.id), /FOREIGN KEY/);
   assert.equal(f.observer.deleteReport(ref(first)), true);
+  f.drain(START + 2 * MINUTE);
   assert.equal(f.store.db.prepare('SELECT count(*) n FROM charging_report_contexts WHERE report_id=?').get(first.id).n, 0);
   assert.ok(f.store.db.prepare('SELECT count(*) n FROM charging_report_contexts WHERE report_id=?').get(second.id).n > 0);
   assert.ok(f.observer.reportEvents({ ...ref(second), filter: 'plans' }).events.find(row => row.plan).plan.priceIntervals.length);
@@ -301,6 +306,8 @@ test('read-only construction and pagination never prune old reports or mutate th
   assert.throws(() => reader.saveReport({ ...ref(report), saved: true }), /read-only/);
   assert.throws(() => reader.deleteReport(ref(report)), /read-only/);
   assert.throws(() => reader.observe([], START + 400 * DAY), /read-only/);
+  assert.throws(() => reader.maintain(START + 400 * DAY), /read-only/);
+  assert.equal(reader.maintenanceDue(START + 400 * DAY), false);
 });
 
 test('a changed control failure remains visible within the same active finding episode', () => {
@@ -326,8 +333,71 @@ test('report event sequence ignores interleaved charging points and expiry batch
   f.finish(START + 2 * MINUTE);
   const second = f.start(START + 3 * MINUTE, 'second'); f.finish(START + 4 * MINUTE);
   f.tick(START + 2 * DAY);
+  assert(f.observer.getReport(ref(first)), 'observation never expires reports');
+  f.observer.maintain(START + 2 * DAY);
   assert.equal(f.observer.getReport(ref(first)), null);
-  assert(f.observer.getReport(ref(second)), 'one complete report is expired per observation');
-  f.tick(START + 2 * DAY + 1);
+  assert(f.observer.getReport(ref(second)), 'one complete report is expired per maintenance step');
+  f.observer.maintain(START + 2 * DAY + 1);
   assert.equal(f.observer.getReport(ref(second)), null);
+});
+
+test('a report beyond one journal capture bound expires in bounded batches, hidden from readers across restart', () => {
+  const f = fixture({ retentionDays: 1 }), report = f.tick(START).chargers[0].current;
+  f.finish(START + MINUTE);
+  const kept = f.start(START + 2 * MINUTE, 'kept-active');
+  // Quote-heavy JSON doubles its journal escaping. 3,200 rows exceed the
+  // controller writer's journal capture bound when removed together.
+  const payload = JSON.stringify({ kind: 'evidence', quoted: '"'.repeat(1200), text: 'x'.repeat(800) });
+  const insert = f.store.db.prepare(`INSERT INTO charging_report_events(namespace,charger_id,report_id,at,category,payload)
+    VALUES(?,?,?,?,'evidence',?)`);
+  for (let batch = 0; batch < 8; batch++)
+    f.store.transaction(() => { for (let row = 0; row < 400; row++) insert.run(f.observer.key, 'charger1', report.id, START + 30_000, payload); });
+  const rows = id => f.store.db.prepare('SELECT count(*) n FROM charging_report_events WHERE report_id=?').get(id).n;
+  assert.equal(rows(report.id) > 3200, true);
+  assert.throws(() => f.store.transaction(() => f.store.db.prepare('DELETE FROM charging_reports WHERE report_id=?').run(report.id)),
+    error => error.code === 'journal_main_thread_transaction_too_large', 'one whole-report delete exceeds the bound');
+
+  // Observation inside its caller's charging transaction never expires reports.
+  f.store.transaction(() => f.tick(START + 2 * DAY));
+  assert(f.observer.getReport(ref(report)));
+  assert.equal(f.observer.maintenanceDue(START + 2 * DAY), true);
+
+  let step = f.observer.maintain(START + 2 * DAY);
+  assert.deepEqual(step, { pending: 1, removed: null });
+  assert.equal(f.observer.getReport(ref(report)), null, 'queued expiry hides the whole report at once');
+  assert.equal(f.observer.reportEvents(ref(report)), null);
+  assert(!f.observer.listReports({ chargerId: 'charger1' }).reports.some(row => row.id === report.id));
+  assert(!f.observer.status(START + 2 * DAY).chargers[0].recent.some(row => row.id === report.id));
+  assert.equal(f.observer.deleteReport(ref(report)), false);
+  assert.equal(f.observer.saveReport({ ...ref(report), saved: true }), null);
+
+  const restarted = new ChargingSessionDiagnostics({ store: f.store, clock: () => START + 2 * DAY, retentionDays: 1 });
+  assert.equal(restarted.getReport(ref(report)), null, 'the hidden state survives restart');
+  assert.equal(restarted.maintenanceDue(START + 2 * DAY), true);
+  let steps = 1;
+  do { step = restarted.maintain(START + 2 * DAY); steps++; } while (!step.removed);
+  assert.deepEqual(step, { pending: 0, removed: ref(report) });
+  assert(steps > 4, `removal used ${steps} bounded batches`);
+  assert.equal(rows(report.id), 0);
+  assert.equal(f.store.db.prepare('SELECT count(*) n FROM charging_report_contexts WHERE report_id=?').get(report.id).n, 0);
+  assert.equal(f.store.db.prepare('SELECT count(*) n FROM charging_reports WHERE report_id=?').get(report.id).n, 0);
+  assert.equal(f.store.getState(`${f.observer.key}:removals`), null);
+  assert(restarted.getReport(ref(kept)), 'an active report is untouched');
+  assert.deepEqual(f.store.db.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('explicit deletion queues behind earlier removals and malformed removal state is rejected', () => {
+  const f = fixture(), reports = [];
+  for (let index = 0; index < 3; index++) { reports.push(f.start(START + index * 2 * MINUTE, `queued-${index}`)); f.finish(START + (index * 2 + 1) * MINUTE); }
+  assert.equal(f.observer.deleteReport(ref(reports[0])), true);
+  assert.equal(f.observer.deleteReport(ref(reports[1])), true);
+  assert.deepEqual(f.observer.listReports({ chargerId: 'charger1' }).reports.map(row => row.id), [reports[2].id]);
+  assert.deepEqual(f.observer.maintain(START + 10 * MINUTE).removed, ref(reports[0]));
+  assert.deepEqual(f.observer.maintain(START + 10 * MINUTE).removed, ref(reports[1]));
+  assert(f.observer.getReport(ref(reports[2])));
+  for (const value of [{ version: 1, reports: [] }, { version: 2, reports: [ref(reports[2])] },
+    { version: 1, reports: [ref(reports[2]), ref(reports[2])] }, { version: 1, reports: [{ ...ref(reports[2]), extra: true }] }]) {
+    f.store.setState(`${f.observer.key}:removals`, value);
+    assert.throws(() => new ChargingSessionDiagnostics({ store: f.store }), /Unsupported charging diagnostics/);
+  }
 });

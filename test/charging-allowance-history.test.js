@@ -177,8 +177,8 @@ test('dense query bounds exact recent states, preserves independent charger hist
 test('report pruning cannot remove independent allowance history and public inventory describes compact coverage', t => {
   const { store, put } = fixture(t); put(); put(decision(), at + 5000);
   store.db.prepare(`INSERT INTO charging_reports(namespace,charger_id,report_id,association,started_at,ended_at,summary,checkpoint)
-    VALUES('test','charger2','old',?,?,?,'{}','{}')`).run(association, at - 32 * DAY, at - 31 * DAY);
-  new ChargingSessionDiagnostics({ store, key: 'test' }).prune(at);
+    VALUES('test','charger2',?,?,?,?,'{}','{}')`).run('f'.repeat(64), association, at - 32 * DAY, at - 31 * DAY);
+  assert.deepEqual(new ChargingSessionDiagnostics({ store, key: 'test' }).maintain(at).removed, { chargerId: 'charger2', reportId: 'f'.repeat(64) });
   assert.equal(store.db.prepare('SELECT count(*) n FROM charging_reports').get().n, 0);
   const overview = getDatabaseOverview({ store, now: at + 5000 });
   const entry = overview.groups.flatMap(group => group.items).find(item => item.id === CHARGING_ALLOWANCE_SIGNALS.charger2);

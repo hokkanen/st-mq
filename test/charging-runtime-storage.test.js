@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ChargingRuntime } from '../src/charging/runtime.js';
+import { ChargingSessionDiagnostics } from '../src/charging/session-diagnostics.js';
 import { Store } from '../src/storage/store.js';
 import { encodeChange } from '../src/storage/journal-codec.js';
 import { readChargingRuntime, writeChargingRuntime } from '../src/charging/runtime-storage.js';
@@ -576,5 +577,38 @@ test('runtime publication failure restores report observers and allowance covera
       assert.ok(store.db.prepare('SELECT 1 FROM recorder_coverage WHERE id=?').get(previous.coverageId));
     }
     assert.equal(readChargingRuntime(store, runtime.key).version, 7);
+  } finally { await runtime.close(); store.close(); }
+});
+
+test('charging state saves while an oversized expired report is removed by separate bounded background writes', async () => {
+  const store = new Store(':memory:'), namespace = 'charging:mqtt:session-diagnostics', day = 86_400_000;
+  const started = at - 41 * day, reading = value => ({ available: true, value, source: 'easee', measuredAt: started, receivedAt: started });
+  const view = { id: 'charger1', association: 'synthetic-expired-report', request: { sessionId: 'expired' },
+    settings: { enabled: true }, values: { connected: reading(true), powerKw: reading(0), charging: reading(false) },
+    control: { phase: 'waiting', session: { connectedAt: started }, snapshot: { online: true, readAt: started } },
+    telemetry: { providerConnected: true }, vehicle: { state: 'unidentified' }, plan: { state: 'waiting', periods: [] } };
+  const recorder = new ChargingSessionDiagnostics({ store, key: namespace, clock: () => started });
+  const report = recorder.observe([view], started).chargers[0].current.id;
+  const ended = at - 40 * day; view.values.connected.value = false; view.control.snapshot.readAt = ended;
+  for (const value of Object.values(view.values)) Object.assign(value, { measuredAt: ended, receivedAt: ended });
+  recorder.observe([view], ended);
+  assert.equal(store.db.prepare('SELECT ended_at FROM charging_reports WHERE report_id=?').get(report).ended_at, ended);
+  const runtime = new ChargingRuntime({ engine: {}, store, config: { input: 'mqtt', connections: { easee: { charger_id: 'synthetic-charger' } } }, clock: () => at });
+  try {
+    assert.equal(runtime.sessionDiagnostics.key, namespace);
+    const payload = JSON.stringify({ kind: 'evidence', quoted: '"'.repeat(1200), text: 'x'.repeat(800) });
+    const insert = store.db.prepare(`INSERT INTO charging_report_events(namespace,charger_id,report_id,at,category,payload)
+      VALUES(?,'charger1',?,?,'evidence',?)`);
+    for (let batch = 0; batch < 8; batch++)
+      store.transaction(() => { for (let row = 0; row < 400; row++) insert.run(namespace, report, at - 40 * day, payload); });
+    // Expiry inside this charging transaction previously exhausted its journal bound.
+    runtime.persistAcceptedState(at);
+    assert.equal(runtime.diagnosticsError ?? null, null);
+    for (let wait = 0; wait < 400 && store.db.prepare('SELECT 1 FROM charging_reports WHERE report_id=?').get(report); wait++)
+      await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(store.db.prepare('SELECT count(*) n FROM charging_report_events WHERE report_id=?').get(report).n, 0);
+    assert.equal(store.db.prepare('SELECT count(*) n FROM charging_reports WHERE report_id=?').get(report).n, 0);
+    assert.equal(store.getState(`${namespace}:removals`), null);
+    runtime.persistAcceptedState(at + 1000);
   } finally { await runtime.close(); store.close(); }
 });

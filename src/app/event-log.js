@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readCheckpoint, matchingCheckpoint, checkpointAt, journalBase } from '../storage/journal.js';
 import { GENERAL_EVENT_TYPES, presentGeneral, presentCharging, presentFirewood, presentSensor, validTime } from './event-log-presentation.js';
+import { readChargingReportRemovals } from '../charging/session-diagnostics.js';
 
 export const EVENT_LOG_AREAS = Object.freeze(['all', 'home', 'charging', 'garage', 'caravan', 'system']);
 const SOURCES = ['event', 'firewood', 'sensor', 'charging'];
@@ -173,8 +174,10 @@ export function readEventLog({ db, input = 'mqtt', now = Date.now(), checkedAt =
   if (['all', 'charging'].includes(query.area)) {
     const groups = [];
     for (const namespace of namespaces) for (const chargerId of ['charger1', 'charger2']) {
+      // Reports queued for removal are already gone for every reader.
+      const hidden = JSON.stringify(readChargingReportRemovals(db, namespace).filter(row => row.chargerId === chargerId).map(row => row.reportId));
       const reports = db.prepare(`SELECT report_id FROM charging_reports WHERE namespace=? AND charger_id=?
-        ORDER BY started_at DESC,report_id DESC LIMIT ?`).all(namespace, chargerId, REPORT_BOUND + 1);
+        AND report_id NOT IN (SELECT value FROM json_each(?)) ORDER BY started_at DESC,report_id DESC LIMIT ?`).all(namespace, chargerId, hidden, REPORT_BOUND + 1);
       if (reports.length > REPORT_BOUND) partial.add('older charging sessions');
       groups.push({ namespace, chargerId, reports: reports.slice(0, REPORT_BOUND) });
     }
@@ -215,7 +218,9 @@ export function readEventLog({ db, input = 'mqtt', now = Date.now(), checkedAt =
       if (row && inputs.includes(row.input)) out = presentFirewood(row);
     } else if (source === 'charging') {
       row = db.prepare('SELECT id,namespace,at,charger_id,report_id,substr(payload,1,?) payload FROM charging_report_events WHERE id=?').get(MAX_PAYLOAD, id);
-      if (row && namespaces.includes(row.namespace) && ['charger1', 'charger2'].includes(row.charger_id)) out = presentCharging(row, parse(row.payload));
+      if (row && namespaces.includes(row.namespace) && ['charger1', 'charger2'].includes(row.charger_id)
+        && !readChargingReportRemovals(db, row.namespace).some(entry => entry.chargerId === row.charger_id && entry.reportId === row.report_id))
+        out = presentCharging(row, parse(row.payload));
     } else {
       row = db.prepare(`SELECT e.id,e.at,e.input,e.epoch,substr(COALESCE(e.payload,s.payload),1,?) payload
         FROM learning_journal_entries e LEFT JOIN learning_journal_entries s ON s.id=e.source_entry_id WHERE e.id=? AND e.kind='context'`).get(MAX_PAYLOAD, id);

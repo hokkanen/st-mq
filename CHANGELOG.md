@@ -52,6 +52,9 @@ changes from published 0.9.5.
   correlated timeouts, late replies and reboot evidence. Native reads and
   commands allow ten seconds for replies. Current-sharing and status displays
   distinguish permission holds, electrical headroom and binding allocation.
+- Expiring or deleting a large session report no longer blocks charging state,
+  recording or Home control. The report disappears at once and its stored
+  details are removed afterwards in small background steps.
 - The charging chart shows per-charger highest-phase current and clearer
   allowance lines. Property energy checks disclose likely thousandfold Equalizer
   unit conversions and show the original meter increase alongside the comparison.

@@ -690,9 +690,10 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
               throw new TypeError(action === 'save' ? 'Save a report with a boolean saved value.' : 'Delete a report with an empty JSON object.');
             const reports = current.charging.sessionDiagnostics;
             if (!reports.getReport(query)) return json(404, { error: 'This charging report is no longer available.' });
-            if (action === 'save') return json(200, await commit(() => reports.saveReport({ ...query, saved: input.saved })) ?? { deleted: true });
-            try { await commit(() => reports.deleteReport(query)); }
-            catch (error) { if (error.code === 'active-report') error.statusCode = 409; throw error; }
+            try {
+              if (action === 'save') return json(200, await commit(() => reports.saveReport({ ...query, saved: input.saved })) ?? { deleted: true });
+              await commit(() => reports.deleteReport(query));
+            } catch (error) { if (['active-report', 'removal-busy'].includes(error.code)) error.statusCode = 409; throw error; }
             return json(200, { deleted: true });
           });
         const chargingTestAction = url.pathname.match(/^\/api\/charging\/tests\/(preview|start|schedule|target|cancel)$/);
