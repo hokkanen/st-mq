@@ -3958,7 +3958,10 @@ export class ChargingRuntime {
         { priority: 'background', isCurrent: () => this.canControl() })
         .catch(error => {
           if (this.closed) return;
+          // Back off either way so closed storage cannot spin, but closure,
+          // cancellation and lost authority are not removal failures.
           this.sessionDiagnostics.maintenanceFailed(this.clock());
+          if (['STORAGE_CLOSED', 'STORAGE_WRITE_CANCELLED', 'STORAGE_WRITE_STALE'].includes(error?.code)) return;
           const code = typeof error?.code === 'string' && /^(?:journal_[a-z_]+|STORAGE_[A-Z_]+|database_[a-z_]+)$/.test(error.code) ? error.code : null;
           runtimeLog.warn({ event: 'charging-report-removal-failed', input: this.config.input, ...(code ? { code } : {}) });
         })

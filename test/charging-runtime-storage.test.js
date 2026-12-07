@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ChargingRuntime } from '../src/charging/runtime.js';
 import { ChargingSessionDiagnostics } from '../src/charging/session-diagnostics.js';
+import { runtimeLog } from '../src/app/runtime-log.js';
 import { Store } from '../src/storage/store.js';
 import { encodeChange } from '../src/storage/journal-codec.js';
 import { readChargingRuntime, writeChargingRuntime } from '../src/charging/runtime-storage.js';
@@ -610,5 +611,28 @@ test('charging state saves while an oversized expired report is removed by separ
     assert.equal(store.db.prepare('SELECT count(*) n FROM charging_reports WHERE report_id=?').get(report).n, 0);
     assert.equal(store.getState(`${namespace}:removals`), null);
     runtime.persistAcceptedState(at + 1000);
+  } finally { await runtime.close(); store.close(); }
+});
+
+test('report removal backs off after any rejected write but reports only real storage failures', async t => {
+  runtimeLog.flush();
+  const store = new Store(':memory:'), output = t.mock.method(console, 'error', () => {});
+  const removalWarnings = () => output.mock.calls.map(call => JSON.parse(call.arguments[0]))
+    .filter(row => row.event === 'charging-report-removal-failed').map(({ time, level, ...row }) => row);
+  const runtime = new ChargingRuntime({ engine: {}, store, config: { input: 'mqtt', connections: { easee: { charger_id: 'synthetic-charger' } } }, clock: () => at });
+  try {
+    const diagnostics = runtime.sessionDiagnostics;
+    for (const [code, reported] of [['STORAGE_CLOSED', false], ['STORAGE_WRITE_CANCELLED', false],
+      ['STORAGE_WRITE_STALE', false], ['journal_main_thread_transaction_too_large', true]]) {
+      diagnostics.removalRetryAt = 0; output.mock.resetCalls();
+      runtime.write = () => Promise.reject(Object.assign(new Error('synthetic rejection'), { code }));
+      runtime.scheduleReportMaintenance();
+      for (let wait = 0; wait < 100 && !runtime.reportMaintenanceFlight; wait++) await new Promise(resolve => setImmediate(resolve));
+      await runtime.reportMaintenanceFlight;
+      assert.ok(diagnostics.removalRetryAt > at, code);
+      assert.equal(diagnostics.maintenanceDue(at), false, code);
+      assert.deepEqual(removalWarnings(),
+        reported ? [{ event: 'charging-report-removal-failed', input: 'mqtt', code }] : [], code);
+    }
   } finally { await runtime.close(); store.close(); }
 });
