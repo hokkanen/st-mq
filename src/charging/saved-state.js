@@ -1,5 +1,5 @@
 import { validateChargingRuntimeStorage } from './runtime-storage.js';
-import { readChargingDiagnosticState } from './session-diagnostics.js';
+import { readChargingDiagnosticState, readChargingReportRemovals } from './session-diagnostics.js';
 import { validateChargingPhysicalTestState } from './physical-tests.js';
 import { validateChargingOwnershipState } from './controller.js';
 import { validateOcppChargingOwnershipState } from './ocpp.js';
@@ -15,11 +15,13 @@ export function validateSavedChargingState(db) {
   catch { throw Object.assign(new Error('Unsupported or unreadable saved charging state. Preserve this database and resolve outstanding equipment restoration before using an intact current-version backup or a new empty database. The existing database was not changed.'),
     { code: 'database_state_incompatible' }); }
   const diagnostic = /^charging:(?:(?:simulated|offline|mqtt|providers):)?session-diagnostics$/;
+  const removals = /^(charging:(?:(?:simulated|offline|mqtt|providers):)?session-diagnostics):removals$/;
   const physical = /^charging:(?:(?:simulated|offline|mqtt|providers):)?physical-tests$/;
   const ownership = /^charging:(?:simulated|offline|mqtt|providers):(charger[12]):([^:]+):ownership(:ocpp)?$/;
   for (const row of db.prepare("SELECT key,value FROM state WHERE key GLOB 'charging:*' OR key IN ('easee:ocpp','easee:ocpp-setup')").iterate()) {
     const native = row.key.match(ownership);
-    if (!diagnostic.test(row.key) && !physical.test(row.key)
+    const removal = row.key.match(removals);
+    if (!diagnostic.test(row.key) && !removal && !physical.test(row.key)
       && !row.key.startsWith('charging:shelly:') && !native && !['easee:ocpp','easee:ocpp-setup'].includes(row.key)) continue;
     try {
       const saved = JSON.parse(row.value);
@@ -28,6 +30,7 @@ export function validateSavedChargingState(db) {
         if (!isOcppSetupState(saved, saved?.scope)) throw new Error('Unsupported native setup state.');
       }
       else if (diagnostic.test(row.key)) readChargingDiagnosticState(db, row.key, saved);
+      else if (removal) readChargingReportRemovals(db, removal[1]);
       else if (physical.test(row.key)) { if (saved != null) validateChargingPhysicalTestState(saved); }
       else if (row.key.startsWith('charging:shelly:'))
         validateShellyAcquisitionState(saved, row.key.slice('charging:shelly:'.length));

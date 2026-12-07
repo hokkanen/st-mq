@@ -53,6 +53,7 @@ const cases = [
     batteryInputs: { scope: 'tesla:synthetic-session', minimumSoc: { value: 101, source: 'teslamate', measuredAt: null, receivedAt: 1000 } } } })],
   ['diagnostic state', 'charging:simulated:session-diagnostics', { version: 2, chargers: {} }],
   ['missing active diagnostic report', 'charging:simulated:session-diagnostics', { version: 3, chargers: { charger1: { association, closedThrough: null, currentId: 'b'.repeat(64) } } }],
+  ['report removal queue', 'charging:simulated:session-diagnostics:removals', { version: 1, reports: [{ chargerId: 'charger3', reportId: 'b'.repeat(64) }] }],
   ['physical test state', 'charging:simulated:physical-tests', { version: 2, runs: [] }],
   ['Easee ownership', `charging:simulated:charger1:${association}:ownership`, { version: 4 }],
   ['unknown Easee ownership field', `charging:simulated:charger1:${association}:ownership`, { version: 5, authority: true }],

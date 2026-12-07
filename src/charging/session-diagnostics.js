@@ -9,16 +9,20 @@ export function recordedChargingReportNamespace(store, chargerId) {
   const first = store.db.prepare('SELECT namespace FROM charging_reports ORDER BY namespace LIMIT 1');
   const next = store.db.prepare('SELECT namespace FROM charging_reports WHERE namespace>? ORDER BY namespace LIMIT 1');
   const latest = store.db.prepare(`SELECT started_at FROM charging_reports WHERE namespace=? AND charger_id=?
-    ORDER BY started_at DESC,report_id DESC LIMIT 1`);
+    AND report_id NOT IN (SELECT value FROM json_each(?)) ORDER BY started_at DESC,report_id DESC LIMIT 1`);
   let selected = null, startedAt = -Infinity;
   for (let row = first.get(); row; row = next.get(row.namespace)) {
-    const report = latest.get(row.namespace, chargerId);
+    const report = latest.get(row.namespace, chargerId, hiddenReportIds(readChargingReportRemovals(store.db, row.namespace), chargerId));
     if (report && report.started_at > startedAt) { selected = row.namespace; startedAt = report.started_at; }
   }
   return selected;
 }
 
-const VERSION = 3, MINUTE = 60_000, DAY = 24 * 60 * MINUTE, EXPIRY_BATCH = 1;
+const VERSION = 3, MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+// A report has no event-count bound, so its removal cannot be one transaction.
+// Each batch stays well inside the controller writer's journal capture bound
+// (MAIN_JOURNAL_CAPTURE_BYTES), including JSON escaping of the deleted rows.
+const REMOVAL_VERSION = 1, REMOVAL_LIMIT = 64, REMOVAL_BATCH_BYTES = 1024 * 1024, REMOVAL_BATCH_ROWS = 4096;
 const FILTERS = new Set(['all', 'findings', 'plans', 'charging', 'control', 'vehicle', 'evidence']);
 const COVERAGE = ['identification', 'initialRelease', 'pause', 'resume', 'lateReplan', 'targetAttainment', 'completion', 'energy'];
 const VEHICLES = new Set(['bmw', 'tesla']);
@@ -683,6 +687,26 @@ function validateRecord(row, id) {
   return row;
 }
 
+/** Reports queued for removal are hidden from every reader at once, then their
+ * owned rows are deleted in journal-bounded batches. Absent state means none. */
+export const chargingReportRemovalKey = key => `${key}:removals`;
+export function readChargingReportRemovals(db, key) {
+  const row = db.prepare('SELECT value FROM state WHERE key=?').get(chargingReportRemovalKey(key));
+  const saved = row ? JSON.parse(row.value) : null;
+  if (saved === null) return [];
+  if (!saved || saved.version !== REMOVAL_VERSION || Object.keys(saved).sort().join(',') !== 'reports,version'
+    || !Array.isArray(saved.reports) || !saved.reports.length || saved.reports.length > REMOVAL_LIMIT) throw unsupported();
+  const seen = new Set();
+  for (const entry of saved.reports) {
+    if (!entry || Object.keys(entry).sort().join(',') !== 'chargerId,reportId' || !['charger1', 'charger2'].includes(entry.chargerId)
+      || typeof entry.reportId !== 'string' || !/^[a-f0-9]{64}$/.test(entry.reportId)
+      || seen.has(`${entry.chargerId}:${entry.reportId}`)) throw unsupported();
+    seen.add(`${entry.chargerId}:${entry.reportId}`);
+  }
+  return saved.reports;
+}
+const hiddenReportIds = (removals, chargerId) => JSON.stringify(removals.filter(row => row.chargerId === chargerId).map(row => row.reportId));
+
 export function readChargingDiagnosticState(db, key, saved) {
   if (saved !== undefined && saved !== null && (saved.version !== VERSION || Object.keys(saved).sort().join(',') !== 'chargers,version'
     || !saved.chargers || Array.isArray(saved.chargers))) throw unsupported();
@@ -712,10 +736,87 @@ export class ChargingSessionDiagnostics {
     this.store = store; this.key = key; this.clock = clock; this.retentionDays = retentionDays;
     const saved = store.getState(key);
     this.state = readChargingDiagnosticState(store.db, key, saved);
-    this.lastSavedAt = 0; this.lastPrunedAt = 0;
+    this.removalsPending = readChargingReportRemovals(store.db, key).length > 0;
+    this.lastSavedAt = 0; this.lastPrunedAt = 0; this.removalRetryAt = 0; this.removalFailures = 0;
+    this.onRemovalQueued = null;
   }
   writable() {
     if (this.store.readOnly) throw new Error('Charging reports are read-only');
+  }
+  removals() { return readChargingReportRemovals(this.store.db, this.key); }
+  hidden(id, report) { return this.removals().some(row => row.chargerId === id && row.reportId === report); }
+  /** Hide one completed report from every reader in this small write. Its rows
+   * are removed later by maintain(), one bounded batch per independent write. */
+  queueRemoval(id, report) {
+    const removals = this.removals();
+    if (removals.some(row => row.chargerId === id && row.reportId === report)) return false;
+    if (removals.length >= REMOVAL_LIMIT) {
+      throw Object.assign(new Error('Earlier report removals are still in progress. Try again shortly.'), { code: 'removal-busy' });
+    }
+    this.store.setState(chargingReportRemovalKey(this.key), { version: REMOVAL_VERSION, reports: [...removals, { chargerId: id, reportId: report }] });
+    this.store.afterCommit(() => { this.removalsPending = true; this.removalRetryAt = 0; this.onRemovalQueued?.(); });
+    return true;
+  }
+  queueExpiredReport(now) {
+    const removals = this.removals();
+    const row = this.store.db.prepare(`SELECT charger_id,report_id FROM charging_reports WHERE namespace=? AND saved_at IS NULL
+      AND ended_at IS NOT NULL AND ended_at<=? AND NOT EXISTS (SELECT 1 FROM json_each(?) j
+        WHERE json_extract(j.value,'$.chargerId')=charger_id AND json_extract(j.value,'$.reportId')=report_id)
+      ORDER BY ended_at LIMIT 1`).get(this.key, now - this.retentionDays * DAY, JSON.stringify(removals));
+    return row ? this.queueRemoval(row.charger_id, row.report_id) : false;
+  }
+  /** Delete owned rows of the oldest queued report within one batch budget:
+   * events first (they reference contexts), then contexts, then the report. */
+  removeBatch() {
+    const removals = this.removals();
+    if (!removals.length) return { pending: 0, removed: null };
+    const [{ chargerId: id, reportId: report }] = removals, scope = [this.key, id, report];
+    let bytes = 0, rows = 0;
+    const take = (table, size) => {
+      const ids = [];
+      for (const row of this.store.db.prepare(`SELECT id,${size} AS bytes FROM ${table}
+        WHERE namespace=? AND charger_id=? AND report_id=? ORDER BY id LIMIT ?`).iterate(...scope, REMOVAL_BATCH_ROWS - rows)) {
+        if (ids.length + rows && bytes + row.bytes > REMOVAL_BATCH_BYTES) break;
+        ids.push(row.id); bytes += row.bytes;
+      }
+      if (ids.length) this.store.db.prepare(`DELETE FROM ${table} WHERE id IN (SELECT value FROM json_each(?))`).run(JSON.stringify(ids));
+      rows += ids.length;
+      return ids.length;
+    };
+    const remaining = table => this.store.db.prepare(`SELECT 1 FROM ${table} WHERE namespace=? AND charger_id=? AND report_id=? LIMIT 1`).get(...scope);
+    take('charging_report_events', 'length(category)+length(payload)+128');
+    if (remaining('charging_report_events')) return { pending: removals.length, removed: null };
+    take('charging_report_contexts', 'length(kind)+length(digest)+length(payload)+128');
+    if (remaining('charging_report_contexts')) return { pending: removals.length, removed: null };
+    this.store.db.prepare('DELETE FROM charging_reports WHERE namespace=? AND charger_id=? AND report_id=?').run(...scope);
+    const rest = removals.slice(1);
+    this.store.setState(chargingReportRemovalKey(this.key), rest.length ? { version: REMOVAL_VERSION, reports: rest } : null);
+    this.store.afterCommit(() => { this.removalsPending = rest.length > 0; });
+    return { pending: rest.length, removed: { chargerId: id, reportId: report } };
+  }
+  maintenanceDue(now = this.clock()) {
+    return !this.store.readOnly && now >= this.removalRetryAt && (this.removalsPending || now - this.lastPrunedAt >= HOUR);
+  }
+  /** One independent bounded maintenance step. Callers run it as its own write,
+   * never inside another transaction whose journal capture it would share. */
+  maintain(now = this.clock()) {
+    this.writable();
+    if (!time(now)) throw new TypeError('Charging report maintenance requires a UTC timestamp');
+    return this.store.transaction(() => {
+      const checkExpiry = !this.removals().length && now - this.lastPrunedAt >= HOUR;
+      const queued = checkExpiry && this.queueExpiredReport(now);
+      const result = this.removeBatch();
+      // A queued expiry continues the backlog one report at a time.
+      this.store.afterCommit(() => {
+        if (checkExpiry) this.lastPrunedAt = queued ? 0 : now;
+        this.removalFailures = 0; this.removalRetryAt = 0;
+      });
+      return result;
+    });
+  }
+  maintenanceFailed(now = this.clock()) {
+    this.removalFailures = Math.min(this.removalFailures + 1, 7);
+    this.removalRetryAt = now + Math.min(HOUR, MINUTE * 2 ** (this.removalFailures - 1));
   }
   rpcReportId(association, connection) {
     const record = this.state.chargers.charger2?.current;
@@ -730,7 +831,7 @@ export class ChargingSessionDiagnostics {
       || !time(rpc?.at) || typeof rpc.reportId !== 'string' || !/^[a-f0-9]{64}$/.test(rpc.reportId)) return false;
     const row = this.store.db.prepare('SELECT checkpoint FROM charging_reports WHERE namespace=? AND charger_id=? AND report_id=?')
       .get(this.key, 'charger2', rpc.reportId);
-    if (!row) return false; // No report resurrection after deletion/expiry.
+    if (!row || this.hidden('charger2', rpc.reportId)) return false; // No report resurrection after deletion/expiry.
     const previous = this.state, slot = previous.chargers.charger2;
     const active = slot?.current?.id === rpc.reportId;
     const record = clone(active ? slot.current : validateRecord(JSON.parse(row.checkpoint), 'charger2'));
@@ -771,12 +872,6 @@ export class ChargingSessionDiagnostics {
       insert.run(this.key, record.chargerId, record.id, entry.at, category(entry.kind), compact.payload,
         compact.price, compact.proposed, compact.adopted);
     }
-  }
-  prune(now) {
-    return this.store.db.prepare(`DELETE FROM charging_reports WHERE (namespace,charger_id,report_id) IN
-      (SELECT namespace,charger_id,report_id FROM charging_reports WHERE namespace=? AND saved_at IS NULL
-       AND ended_at IS NOT NULL AND ended_at<=? ORDER BY ended_at LIMIT ?)`)
-      .run(this.key, now - this.retentionDays * DAY, EXPIRY_BATCH).changes;
   }
   observe(chargers, now = this.clock(), coordination = null, { project = true } = {}) {
     this.writable();
@@ -860,17 +955,15 @@ export class ChargingSessionDiagnostics {
       changed ||= record.events.length > 0 || before !== JSON.stringify([record.findings, record.coverage, record.pendingChecks]);
       touched.set(`${record.chargerId}:${record.id}`, record);
     }
-    const shouldPrune = now - this.lastPrunedAt >= 60 * MINUTE;
-    if (changed || now - this.lastSavedAt >= MINUTE || shouldPrune) {
-      let pruned = 0;
+    // Expiry is separate maintenance: observation shares its caller's charging
+    // transaction and journal bound, while a report removal is unbounded.
+    if (changed || now - this.lastSavedAt >= MINUTE) {
       this.store.transaction(() => {
         for (const record of touched.values()) this.persist(record, now);
         this.store.setState(this.key, { version: VERSION, chargers: Object.fromEntries(Object.entries(state.chargers)
           .map(([id, slot]) => [id, { association: slot.association, closedThrough: slot.closedThrough, currentId: slot.current?.id ?? null }])) });
-        if (shouldPrune) pruned = this.prune(now);
       });
       this.lastSavedAt = now;
-      if (shouldPrune) this.lastPrunedAt = pruned === EXPIRY_BATCH ? 0 : now;
     }
     this.state = state;
     return project ? this.status(now) : null;
@@ -879,7 +972,8 @@ export class ChargingSessionDiagnostics {
     chargerId(id); pageLimit(limit);
     if (typeof savedOnly !== 'boolean') throw new TypeError('savedOnly must be boolean');
     if (before !== null && after !== null) throw new TypeError('Select one report paging direction');
-    const clauses = ['namespace=?', 'charger_id=?'], values = [this.key, id];
+    const clauses = ['namespace=?', 'charger_id=?', 'report_id NOT IN (SELECT value FROM json_each(?))'],
+      values = [this.key, id, hiddenReportIds(this.removals(), id)];
     if (savedOnly) clauses.push('saved_at IS NOT NULL');
     const base = clauses.join(' AND '), baseValues = [...values];
     if (before !== null || after !== null) {
@@ -908,7 +1002,7 @@ export class ChargingSessionDiagnostics {
     const active = this.state.chargers[id]?.current;
     if (active?.id === report) return this.present(active, this.clock());
     const row = this.store.db.prepare('SELECT association,summary FROM charging_reports WHERE namespace=? AND charger_id=? AND report_id=?').get(this.key, id, report);
-    return row ? this.present(JSON.parse(row.summary), this.clock(), row.association) : null;
+    return row && !this.hidden(id, report) ? this.present(JSON.parse(row.summary), this.clock(), row.association) : null;
   }
   reportEvents({ chargerId: id, reportId: report, filter = 'all', before = null, limit = 50 } = {}) {
     chargerId(id); reportId(report); pageLimit(limit);
@@ -930,15 +1024,14 @@ export class ChargingSessionDiagnostics {
     this.writable(); chargerId(id); reportId(report);
     if (typeof saved !== 'boolean') throw new TypeError('saved must be boolean');
     const row = this.store.db.prepare('SELECT checkpoint FROM charging_reports WHERE namespace=? AND charger_id=? AND report_id=?').get(this.key, id, report);
-    if (!row) return null;
+    if (!row || this.hidden(id, report)) return null;
     const record = clone(this.state.chargers[id]?.current?.id === report ? this.state.chargers[id].current : JSON.parse(row.checkpoint));
     const now = this.clock(); record.saved = saved; record.savedAt = saved ? record.savedAt ?? now : null;
     this.store.transaction(() => {
       this.persist(record, now, true);
-      // Removing saved protection from an already expired report is immediate,
-      // independently of the bounded background expiry batch.
-      if (!saved && record.endedAt !== null && record.endedAt <= now - this.retentionDays * DAY)
-        this.store.db.prepare('DELETE FROM charging_reports WHERE namespace=? AND charger_id=? AND report_id=?').run(this.key, id, report);
+      // Removing saved protection from an already expired report hides it now;
+      // bounded maintenance removes its owned rows.
+      if (!saved && record.endedAt !== null && record.endedAt <= now - this.retentionDays * DAY) this.queueRemoval(id, report);
     });
     if (this.state.chargers[id]?.current?.id === report) this.state.chargers[id].current = record;
     return this.getReport({ chargerId: id, reportId: report });
@@ -946,10 +1039,9 @@ export class ChargingSessionDiagnostics {
   deleteReport({ chargerId: id, reportId: report } = {}) {
     this.writable(); chargerId(id); reportId(report);
     const row = this.store.db.prepare('SELECT ended_at FROM charging_reports WHERE namespace=? AND charger_id=? AND report_id=?').get(this.key, id, report);
-    if (!row) return false;
+    if (!row || this.hidden(id, report)) return false;
     if (row.ended_at === null) { const error = new Error('An active session report cannot be deleted'); error.code = 'active-report'; throw error; }
-    return this.store.transaction(() => Boolean(this.store.db.prepare('DELETE FROM charging_reports WHERE namespace=? AND charger_id=? AND report_id=?')
-      .run(this.key, id, report).changes));
+    return this.store.transaction(() => this.queueRemoval(id, report));
   }
   present(record, now, association = record.association) {
     const result = publicReport(record, now), currentAssociation = this.state.chargers[record.chargerId]?.association;
@@ -960,11 +1052,13 @@ export class ChargingSessionDiagnostics {
     return result;
   }
   status(now = this.clock()) {
+    const removals = this.removals();
     return { version: VERSION, retention: { days: this.retentionDays },
       chargers: ['charger1', 'charger2'].flatMap(id => {
         const slot = this.state.chargers[id];
-        const rows = this.store.db.prepare('SELECT association,summary FROM charging_reports WHERE namespace=? AND charger_id=? AND ended_at IS NOT NULL ORDER BY started_at DESC,report_id DESC LIMIT 5')
-          .all(this.key, id);
+        const rows = this.store.db.prepare(`SELECT association,summary FROM charging_reports WHERE namespace=? AND charger_id=? AND ended_at IS NOT NULL
+          AND report_id NOT IN (SELECT value FROM json_each(?)) ORDER BY started_at DESC,report_id DESC LIMIT 5`)
+          .all(this.key, id, hiddenReportIds(removals, id));
         if (!slot && !rows.length) return [];
         return [{ id, current: slot?.current ? this.present(slot.current, now) : null,
           recent: rows.slice(0, 4).map(row => this.present(JSON.parse(row.summary), now, row.association)), hasMore: rows.length > 4 }];

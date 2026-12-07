@@ -554,3 +554,18 @@ for (const cancellation of ['revoked access', 'closed socket']) test(`queued rep
     assert.equal(contexts, 1); assert.equal(releases, 1);
   } finally { openGate(); await request.catch(() => {}); }
 });
+
+test('charging reports queued for removal leave the timeline and visible-row membership at once', t => {
+  const { store, read } = fixture(t);
+  const hidden = chargingRecord(store, { report: 'b'.repeat(64), code: 'hidden-report' });
+  chargingRecord(store, { report: 'c'.repeat(64), code: 'kept-report' });
+  const before = read('area=charging&view=all').events;
+  assert.equal(before.length, 2);
+  store.setState('charging:mqtt:session-diagnostics:removals', { version: 1, reports: [{ chargerId: 'charger2', reportId: 'b'.repeat(64) }] });
+  assert.deepEqual(read(`area=charging&view=all&visible=${id('charging', hidden)}`).retainedIds.length, 0);
+  const after = read(`area=charging&view=all&visible=${id('charging', hidden)}`);
+  assert.equal(after.events.length, 1);
+  assert.equal(after.events.some(row => row.id === id('charging', hidden)), false);
+  store.setState('charging:mqtt:session-diagnostics:removals', null);
+  assert.deepEqual(read(`area=charging&view=all&visible=${id('charging', hidden)}`).retainedIds, [id('charging', hidden)]);
+});

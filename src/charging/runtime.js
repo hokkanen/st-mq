@@ -29,6 +29,7 @@ import { shellyAssociation, shellyCurrentCommandReadback, validateShellyOwnershi
 import { createChargingCalculationWriter } from './calculation-persistence.js';
 import { mqttSourceIdentity } from '../pairing/mqtt-source-context.js';
 import { ChargingSessionDiagnostics } from './session-diagnostics.js';
+import { runtimeLog } from '../app/runtime-log.js';
 import { ChargingAllowanceHistory, shellyLimiterStatus, shellyAllowanceStatus, easeeAllowanceStatus } from './allowance-history.js';
 import { ChargingPhysicalTests } from './physical-tests.js';
 import { bmwVehicleSetup, teslaVehicleSetup } from './setup.js';
@@ -321,6 +322,8 @@ export class ChargingRuntime {
     this.configuration = chargingConfiguration(config.charging);
     this.sessionDiagnostics = new ChargingSessionDiagnostics({ store, key: `${this.key}:session-diagnostics`, clock,
       retentionDays: this.configuration.report_retention_days });
+    this.sessionDiagnostics.onRemovalQueued = () => this.scheduleReportMaintenance();
+    this.reportMaintenanceScheduled = null; this.reportMaintenanceFlight = null;
     this.limiterHistory = new ChargingAllowanceHistory({ store, input: config.input });
     this.limiterHistoryPending = 0;
     this.limiterHistoryAdmission = null;
@@ -623,6 +626,7 @@ export class ChargingRuntime {
     // A diagnostic storage failure must not block charging or restoration.
     try { this.sessionDiagnostics.observe(view.chargers, now, view.coordination, { project: false }); this.diagnosticsError = null; }
     catch { this.diagnosticsError = 'Session diagnostics could not be saved.'; }
+    this.store.afterCommit(() => this.scheduleReportMaintenance());
     view.diagnostics = this.diagnosticsStatus(now);
     try { this.physicalTests.update(view, now); this.physicalTestsError = null; }
     catch { this.physicalTestsError = 'The charging assessment could not be saved.'; }
@@ -3942,6 +3946,25 @@ export class ChargingRuntime {
       limiterHistoryError: this.limiterHistoryError ?? null,
       ...(includeAssessments ? { diagnostics: this.diagnosticsStatus(now), physicalTests: this.physicalTestsStatus() } : {}) };
   }
+  /** Report expiry and removal run as independent bounded background writes,
+   * never inside the charging state transaction whose journal bound they share. */
+  scheduleReportMaintenance() {
+    if (this.closed || this.reportMaintenanceScheduled || this.reportMaintenanceFlight || !this.canControl()
+      || this.config.input === 'offline' || !this.sessionDiagnostics.maintenanceDue(this.clock())) return;
+    this.reportMaintenanceScheduled = setImmediate(() => {
+      this.reportMaintenanceScheduled = null;
+      if (this.closed || !this.canControl()) return;
+      this.reportMaintenanceFlight = this.write(() => this.sessionDiagnostics.maintain(this.clock()),
+        { priority: 'background', isCurrent: () => this.canControl() })
+        .catch(error => {
+          if (this.closed) return;
+          this.sessionDiagnostics.maintenanceFailed(this.clock());
+          const code = typeof error?.code === 'string' && /^(?:journal_[a-z_]+|STORAGE_[A-Z_]+|database_[a-z_]+)$/.test(error.code) ? error.code : null;
+          runtimeLog.warn({ event: 'charging-report-removal-failed', input: this.config.input, ...(code ? { code } : {}) });
+        })
+        .finally(() => { this.reportMaintenanceFlight = null; this.scheduleReportMaintenance(); });
+    });
+  }
   diagnosticsStatus(now) {
     return { ...this.sessionDiagnostics.status(now), canManage: !this.closed && this.canControl() && this.config.input !== 'offline',
       ...(this.diagnosticsError ? { available: false, error: this.diagnosticsError } : {}) };
@@ -3955,6 +3978,7 @@ export class ChargingRuntime {
     this.closed = true; this.writeAbort.abort(); clearInterval(this.timer); clearTimeout(this.boundaryTimer); clearTimeout(this.streamTimer);
     clearImmediate(this.planningAdmissionScheduled);
     clearImmediate(this.flexibilityScheduled);
+    clearImmediate(this.reportMaintenanceScheduled); this.reportMaintenanceScheduled = null;
     this.flexibilityQueue.clear();
     for (const item of Object.values(this.chargers)) for (const resolve of item.flexibilityRefresh?.waiters?.splice(0) ?? []) resolve();
     for (const waiter of this.planningWaiters?.values() ?? []) waiter.resolve();
@@ -3964,6 +3988,7 @@ export class ChargingRuntime {
     this.beginShutdown();
     await this.plannerService.close();
     await this.flexibilityFlight;
+    await this.reportMaintenanceFlight;
     await this.planningFlight?.catch(() => {});
     await this.stateRefreshFlight?.catch(() => {});
     await this.streamFlight?.catch(() => {});

@@ -143,6 +143,9 @@ test('explicit deletion removes a saved report and its events while retaining in
   assert.equal((await f.request(path(id))).status, 404);
   assert.equal((await f.request(path(id, 'events'))).status, 404);
   assert.equal((await f.request(path(other))).status, 200);
+  // Deletion hides the report at once; runtime maintenance removes its rows.
+  assert.equal(f.diagnostics.maintenanceDue(), true);
+  assert.deepEqual(f.diagnostics.maintain().removed, { chargerId: 'charger1', reportId: id });
   assert.equal(f.store.db.prepare('SELECT COUNT(*) count FROM charging_report_events WHERE report_id=?').get(id).count, 0);
   assert.equal(f.store.db.prepare("SELECT COUNT(*) count FROM events WHERE type='synthetic-independent-history'").get().count, 1);
 });
