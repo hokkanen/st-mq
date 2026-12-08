@@ -361,7 +361,7 @@ async function replayProjection() {
     for (const row of rows) {
       if (row.algorithm_version !== LEARNING_ALGORITHM) throw invalid('Recovered learning uses an unsupported algorithm');
       const prior=p.checkpoint,entry=decode(row);
-      p.checkpoint = applyLearningRecord(prior, entry, p.source);
+      p.checkpoint = applyLearningRecord(prior, entry, p.source, { digest: row === rows.at(-1) });
       const event=projectCoefficientTransition(p.coefficients,entry,prior,p.checkpoint);
       if(event) events.push({...event,projection:compactCoefficientProjection(p.coefficients)});
       p.lastAt = Math.max(p.lastAt, row.at); p.after = row.id; p.processed++;

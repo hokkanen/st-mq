@@ -348,6 +348,18 @@ test('a fireplace-only fit preserves the visible validation of unchanged identif
   assert.equal(modelCoefficientDescriptions(learning)[0].provenance, 'Initial estimate — not validated');
 });
 
+test('accumulating coefficient evidence explains what is missing and its current uncertainty', () => {
+  const learning = { adaptive: { model: { parameters: { lossPerHour: 0.006, hydronicCPerKwh: 0.04 },
+    validation: { accepted: true, fittedParameters: ['lossPerHour', 'hydronicCPerKwh'], parameterEvidence: {
+      lossPerHour: { status: 'identified', basis: 'cumulative-posterior', relativeSd: 0.21 },
+      hydronicCPerKwh: { status: 'accumulating', reason: 'awaiting-independent-input-variation',
+        basis: 'cumulative-posterior', relativeSd: 0.3 } } } } } };
+  const rows = Object.fromEntries(modelCoefficientDescriptions(learning).map(row => [row.key, row]));
+  assert.match(rows.lossPerHour.evidence, /Independent input evidence established · Uncertainty about ±21%/);
+  assert.match(rows.hydronicCPerKwh.evidence,
+    /Evidence accumulating · Needs a period in which this input varies independently of other heating inputs · Uncertainty about ±30%/);
+});
+
 test('unavailable and rejected coefficients are never presented as learned values', () => {
   assert.deepEqual(modelCoefficientDescriptions({}), []);
   const rows = modelCoefficientDescriptions({ adaptive: { model: { parameters: { lossPerHour: null,

@@ -3,7 +3,7 @@ import { Store, learningJournalRows } from '../storage/store.js';
 import { ModelVerificationWork } from '../storage/model-verification-work.js';
 import { readCoefficientEvents, readCoefficientCoverage } from '../storage/coefficient-history.js';
 import { reconstructionSource, decodeReconstructionEntry } from './model-reconstruction-source.js';
-import { createCoefficientReplayState, applyCoefficientReplayEntry } from './model-reconstruction-replay.js';
+import { createCoefficientReplayState, applyCoefficientReplayEntry, sealLearningCheckpoint } from './model-reconstruction-replay.js';
 import { fireplaceLearningContext } from './fireplace-inputs.js';
 import { sensorLearningContext } from './sensor-inputs.js';
 import { validLearningCheckpoint, learningCheckpointDigest, learningVersion } from './committed-learning.js';
@@ -195,7 +195,7 @@ async function run() {
   progress ??= { jobId: saved.id, streamIndex: 0, results: [], state: createCoefficientReplayState(),
     historyHash: emptyHash, historyCount: 0 };
   let lastSave = performance.now();
-  const save = () => { work.save(progress); lastSave = performance.now(); };
+  const save = () => { sealLearningCheckpoint(progress.state.checkpoint); work.save(progress); lastSave = performance.now(); };
   for (; progress.streamIndex < saved.targets.length; progress.streamIndex++) {
     const target = saved.targets[progress.streamIndex], resumedFrom = progress.state.cursor;
     while (progress.state.cursor < target.cursor) {

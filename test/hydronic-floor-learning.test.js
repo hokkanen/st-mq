@@ -112,8 +112,8 @@ test('a fixed uncertain solar peer cannot make proportional hydronic forcing ind
   }
   const fit = fitAdaptiveModel({ samples: rows, model, episodeArchive: [], baselineC: 21 });
   const evidence = fit.parameterEvidence ?? fit.model.validation.parameterEvidence;
-  assert.equal(evidence.solarCPerHourPerKwM2.status, 'fixed');
-  assert.equal(evidence.hydronicCPerKwh.status, 'fixed');
+  assert.notEqual(evidence.solarCPerHourPerKwM2.status, 'identified');
+  assert.equal(evidence.hydronicCPerKwh.status, 'accumulating');
   assert.equal(evidence.hydronicCPerKwh.reason, 'confounded-with-other-heat-inputs');
 });
 

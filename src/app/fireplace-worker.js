@@ -84,7 +84,7 @@ async function replay(message) {
       if (!entries.length) break;
       const events=[];
       for (const entry of entries) {
-        const prior=checkpoint;checkpoint=applyLearningRecord(checkpoint,entry,source);
+        const prior=checkpoint;checkpoint=applyLearningRecord(checkpoint,entry,source,{digest:entry===entries.at(-1)});
         const event=projectCoefficientTransition(projection,entry,prior,checkpoint);
         if(event)events.push({...event,projection:compactCoefficientProjection(projection)});
       }

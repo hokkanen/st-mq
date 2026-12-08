@@ -198,8 +198,12 @@ episodes. A bounded telemetry interruption can preserve the causal warm-up and
 the usable parts of a Normal trajectory. Intervals spanning the gap add no
 fitting target, and validation uses the worse error across any remaining room
 temperature bounds. A dip followed by a
-return to the initial temperature cannot score zero error. Coefficient eligibility
-requires independent observed variation and sensitivity, not merely many rows.
+return to the initial temperature cannot score zero error. Learning is cumulative:
+each update adds only newer observations to the evidence already carried, so a
+short or fire-heavy window refines the coefficients instead of replacing them. A
+coefficient counts as identified once this house's observations have halved its
+starting uncertainty and one window has shown independent observed variation,
+not merely many rows; see the [model design](learning-model-design.md).
 
 Garage temperature freshness is enforced locally by the heat-pump controller.
 Native BTHome receipt times distinguish new reports from cache reads. ST-MQ
@@ -421,8 +425,11 @@ reduction ends, the measured room alone qualifies. A cycle confirmed that way
 completes without a savings assessment (`unassessed-stored-heat-not-settled`);
 its response evidence remains, but it cannot validate an advance forecast.
 The heating integral can delay completion while it
-is more than 60 °min below its value at cycle start. It resets the confirmation
-hour after 15 consecutive minutes below that threshold. Missing readings or
+is more than 60 °min below the deeper of its value at cycle start and the
+configured compressor start threshold (`compressor_integral_a1`), so ordinary
+compressor cycling down to that threshold does not count as a heat deficit.
+Without a configured threshold only the starting value applies. It resets the
+confirmation hour after 15 consecutive minutes below that level. Missing readings or
 sample gaps longer than the H66 freshness limit break the low-reading streak.
 
 The planner uses the same weighted indoor

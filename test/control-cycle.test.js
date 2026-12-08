@@ -266,6 +266,40 @@ test('a brief integral dip defers completion without resetting the confirmation 
   assert.equal(record(91, -77).recoveryComplete, true);
 });
 
+test('ordinary compressor cycling to the native start threshold does not hold recovery open', t => {
+  const { tracker, plan } = fixture(t, {
+    initialState: { indoorC: 21, reserveC: 21, integral: -8 },
+    intervals: intervals(8, { outdoorC: 21 }),
+  });
+  // The plan began near the top of a compressor cycle; the compressor starts at -100.
+  tracker.start({ ...plan, config: { compressorIntegralA1: -100 } }, neutralSample(start), start);
+  const record = (minute, integral) => {
+    const at = start + minute * 60_000;
+    return tracker.record(neutralSample(at), at, { equipment: { integral } });
+  };
+  // A full cycle spends 25 minutes below the old starting-value threshold (-68).
+  for (let minute = 15; minute <= 85; minute += 5) record(minute, minute >= 50 && minute < 75 ? -105 : -20);
+  assert.equal(tracker.active().stableSince, schedule.reductionEnd);
+  assert.equal(tracker.active().recoveryConfirmation.integralBelowSince, null);
+  assert.equal(record(91, -20).recoveryComplete, true);
+});
+
+test('a heat deficit beyond the native start threshold still resets the confirmation hour', t => {
+  const { tracker, plan } = fixture(t, {
+    initialState: { indoorC: 21, reserveC: 21, integral: -8 },
+    intervals: intervals(8, { outdoorC: 21 }),
+  });
+  tracker.start({ ...plan, config: { compressorIntegralA1: -100 } }, neutralSample(start), start);
+  const record = (minute, integral) => {
+    const at = start + minute * 60_000;
+    return tracker.record(neutralSample(at), at, { equipment: { integral } });
+  };
+  for (let minute = 15; minute <= 40; minute += 5) record(minute, -20);
+  for (let minute = 45; minute <= 60; minute += 5) record(minute, -200);
+  assert.equal(tracker.active().stableSince, null);
+  assert.equal(record(65, -200), null);
+});
+
 test('missing or discontinuous integral samples break the low-reading streak', t => {
   const { tracker, plan } = fixture(t, {
     initialState: { indoorC: 21, reserveC: 21, integral: -17 },

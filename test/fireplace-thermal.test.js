@@ -123,7 +123,8 @@ test('fireplace uncertainty stays in predictions without becoming a separate rea
     fireplaceEvents: [event('first'), event('second')] } }).reason, 'scheduled-cycle-outside-current-limits');
 });
 
-function burnFixture({ confounded = false, repeated = false, daily = false, unknown = false, noFire = false } = {}) {
+function burnFixture({ confounded = false, repeated = false, daily = false, unknown = false, noFire = false, offsetHours = 0,
+  laterGainFrom = null, laterGain = 0.3 } = {}) {
   const model = initialAdaptiveModel();
   model.validation = { accepted: true, kind: 'conditional-thermal', samples: 3, fireplaceFreeSamples: 192,
     parameterEvidence: { lossPerHour: { status: 'identified' }, hydronicCPerKwh: { status: 'identified' } } };
@@ -135,17 +136,32 @@ function burnFixture({ confounded = false, repeated = false, daily = false, unkn
   let state = { indoorC: 21, reserveC: 21 };
   const samples = [];
   for (let i = 0; i <= (daily ? 16 : 30) * 24; i++) {
-    const at = start + i * HOUR, from = at - HOUR;
+    const at = start + (i + offsetHours) * HOUR, from = at - HOUR;
     const rate = fireplaceRate(events, from, at);
     const inputs = { ...input, outdoorC: 10 + 4 * Math.sin(i / 43), compressorDuty: i % 13 < 5 ? 0.6 : 0.2,
       fireplaceKgPerHour: rate, fireplaceKnown: !unknown,
       solarRadiationWm2: confounded ? rate * 1000 : 0 };
-    if (i) state = predictThermalStep(trueModel, state, inputs, 1);
+    const truth = laterGainFrom !== null && i >= laterGainFrom ? { ...trueModel, parameters: { ...trueModel.parameters, fireplaceCPerKg: laterGain } } : trueModel;
+    if (i) state = predictThermalStep(truth, state, inputs, 1);
     samples.push({ timestamp: at, indoorC: state.indoorC, ...inputs, phase: 'normal', regime: 'occupied', quality: [],
       windowStart: from, inputSegments: [{ ...inputs, start: from, end: at, thermalCompressorDuty: inputs.compressorDuty, thermalAuxKw: inputs.auxKw, regime: 'occupied', quality: [] }], fireplaceActive: fireplaceActive(events, at),
       fireplaceIgnitions: events.filter(event => event.litAt >= from && event.litAt < at) });
   }
   return { model, samples, baselineC: 21, episodeArchive: [] };
+}
+
+/** The house response learned from an earlier clean month: the established
+ * anchor that wood calibration requires. */
+let anchorFixture;
+function anchoredHouse() {
+  if (!anchorFixture) {
+    const clean = burnFixture({ noFire: true, offsetHours: -31 * 24 });
+    const learned = fitAdaptiveModel({ ...clean, model: initialAdaptiveModel() });
+    assert.equal(learned.accepted, true, learned.reason);
+    assert.equal(thermalEvidenceReady(learned.model), true);
+    anchorFixture = learned.model;
+  }
+  return structuredClone(anchorFixture);
 }
 
 test('fireplace fitting requires separated burns and rejects solar-confounded input', () => {
@@ -167,17 +183,17 @@ test('daily fireplace heat cannot establish the house anchor from unvalidated pr
   assert.notEqual(result.parameterEvidence.hydronicCPerKwh.status, 'identified');
 });
 
-test('varying daily fires calibrate from an established house anchor without new clean days or refitting house coefficients', () => {
-  const cp = burnFixture({ daily: true }), result = fitAdaptiveModel(cp);
+test('varying daily fires calibrate from an established house anchor without new clean days or moving house coefficients', () => {
+  const cp = { ...burnFixture({ daily: true }), model: anchoredHouse() }, result = fitAdaptiveModel(cp);
   assert.equal(result.accepted, true, JSON.stringify({ reason: result.reason, evidence: result.parameterEvidence,
     validation: result.validation }));
-  assert.deepEqual(result.model.validation.fittedParameters, ['fireplaceCPerKg']);
+  assert.ok(result.model.validation.fittedParameters.includes('fireplaceCPerKg'));
   assert.equal(thermalEvidenceReady(result.model), true);
   assert.equal(fireplaceEvidenceReady(result.model), true);
+  // Wood heat is never absorbed into the house terms: they stay at the anchor.
   for (const name of ['lossPerHour', 'hydronicCPerKwh']) {
-    assert.equal(result.model.parameters[name], cp.model.parameters[name]);
+    assert.ok(Math.abs(result.model.parameters[name] / cp.model.parameters[name] - 1) < 0.05, name);
     assert.equal(result.model.validation.parameterEvidence[name].status, 'identified');
-    assert.equal(result.model.validation.parameterEvidence[name].fitStatus, 'retained-unchanged');
   }
   const evidence = result.model.validation.fireplace;
   assert.equal(evidence.coreAnchor.kind, 'previously-validated-house-response');
@@ -186,8 +202,8 @@ test('varying daily fires calibrate from an established house anchor without new
   assert.ok(result.model.parameters.fireplaceCPerKg > cp.model.parameters.fireplaceCPerKg);
 });
 
-test('wood-only calibration retains checked action evidence only within the same equipment epoch', () => {
-  const cp = burnFixture({ daily: true });
+test('checked action evidence survives a nearly unchanged house response only within the same equipment epoch', () => {
+  const cp = { ...burnFixture({ daily: true }), model: anchoredHouse() };
   cp.model.equipmentResponse = { phases: { reduction: { ratio: 0.5, trainingEpisodes: 3 } },
     validation: { phases: { reduction: { accepted: true, episodes: 3, maxDurationHours: 2 } } } };
   assert.equal(actionEvidenceReady(cp.model, 'reduction'), true);
@@ -200,13 +216,15 @@ test('wood-only calibration retains checked action evidence only within the same
   assert.equal(actionEvidenceReady(changedEquipment.model, 'reduction'), false);
 });
 
-test('a later clean fit retains fireplace evidence when every anchored coefficient stays unchanged', () => {
-  const learned = fitAdaptiveModel(burnFixture({ daily: true }));
+test('a later clean fit retains fireplace evidence while the anchored house response stays nearly unchanged', () => {
+  const learned = fitAdaptiveModel({ ...burnFixture({ daily: true }), model: anchoredHouse() });
   assert.equal(fireplaceEvidenceReady(learned.model), true);
-  const clean = burnFixture({ noFire: true }); clean.model = learned.model;
+  const clean = burnFixture({ noFire: true, offsetHours: 17 * 24 }); clean.model = learned.model;
   const later = fitAdaptiveModel(clean);
-  assert.equal(later.accepted, true);
-  assert.deepEqual(later.model.parameters, learned.model.parameters);
+  assert.equal(later.accepted, true, later.reason);
+  assert.equal(later.model.parameters.fireplaceCPerKg, learned.model.parameters.fireplaceCPerKg);
+  for (const name of ['lossPerHour', 'hydronicCPerKwh'])
+    assert.ok(Math.abs(later.model.parameters[name] / learned.model.parameters[name] - 1) < 0.05, name);
   assert.equal(fireplaceEvidenceReady(later.model), true);
   assert.equal(later.model.validation.fireplace.fitStatus, 'retained-unchanged');
   assert.equal(later.model.validation.parameterEvidence.fireplaceCPerKg.currentWindowEvidence.burns, 0);
@@ -221,4 +239,46 @@ test('separated training and later burns identify one effective fireplace gain w
   assert.ok(result.model.validation.fireplace.trainingBurns >= 3);
   assert.ok(result.model.validation.fireplace.validationBurns >= 3);
   assert.ok(evaluateThermalModel(result.model, cp.samples).maeC < evaluateThermalModel(cp.model, cp.samples).maeC);
+});
+
+test('onset and unknown-rate fire are never evidence, while modelled release tails remain known inputs', () => {
+  const rows = Array.from({ length: 41 }, (_, i) => ({ timestamp: start + i * HOUR / 4, indoorC: 21, outdoorC: 5,
+    solarRadiationWm2: 0, phase: 'normal', targetC: 21, regime: 'occupied', quality: [], compressorDuty: 0.4, auxKw: 0,
+    fireplaceKnown: true, fireplaceKgPerHour: i >= 10 && i < 14 ? 1 : i >= 14 && i < 26 ? 0.5 : 0,
+    ...(i >= 10 && i < 14 ? { fireplaceOnset: true, fireplaceActive: true } : {}),
+    ...(i === 30 ? { fireplaceKgPerHour: undefined, fireplaceActive: true } : {}) }));
+  const scored = excludeFireplace => new Set(evaluateThermalModel(initialAdaptiveModel(), rows, { rollout: false, excludeFireplace })
+    .predictions.map(row => (row.timestamp - start) / (HOUR / 4)));
+  const all = scored(false), unmodelled = scored('unmodelled'), clean = scored(true);
+  for (const i of [10, 11, 12, 13, 14, 30, 31]) assert.equal(unmodelled.has(i), false, `interval ending ${i}`);
+  for (const i of [16, 20, 25]) assert.equal(unmodelled.has(i), true, `release tail ${i}`);
+  for (const i of [16, 20, 25]) assert.equal(clean.has(i), false, 'Excluding all fire heat also drops relevant tails');
+  assert.ok(all.size > unmodelled.size && unmodelled.size > clean.size);
+});
+
+test('a fireplace update that fails its later check never holds back the house update', () => {
+  // Fires every other day heat as 0.3 °C/kg while training, but barely at all in the later check,
+  // which still has fire-free days on which to check the house.
+  const cp = { ...burnFixture({ laterGainFrom: 21 * 24, laterGain: 0.02 }), model: anchoredHouse() };
+  const result = fitAdaptiveModel(cp);
+  assert.equal(result.accepted, true, result.reason);
+  assert.equal(result.model.parameters.fireplaceCPerKg, cp.model.parameters.fireplaceCPerKg);
+  assert.equal(result.model.validation.fittedParameters.includes('fireplaceCPerKg'), false);
+  const evidence = result.model.validation.parameterEvidence.fireplaceCPerKg;
+  assert.equal(evidence.reason, 'fireplace-update-not-accepted');
+  assert.ok(evidence.fireplaceRejection);
+  assert.equal(fireplaceEvidenceReady(result.model), false);
+  assert.ok(result.model.posterior.updates > cp.model.posterior.updates, 'The house evidence was still accumulated');
+});
+
+test('checked action evidence needs fresh episodes once the house terms change its normal-duty basis', () => {
+  const cp = { ...burnFixture({ daily: true }), model: anchoredHouse() };
+  cp.model.equipmentResponse = { phases: { reduction: { ratio: 0.5, trainingEpisodes: 3 } },
+    validation: { phases: { reduction: { accepted: true, episodes: 3, maxDurationHours: 2,
+      // Checked against house terms predicting 30% more normal duty than now.
+      houseResponse: { lossPerHour: cp.model.parameters.lossPerHour * 1.3, hydronicCPerKwh: cp.model.parameters.hydronicCPerKwh } } } } };
+  assert.equal(actionEvidenceReady(cp.model, 'reduction'), true);
+  const updated = fitAdaptiveModel(cp);
+  assert.equal(updated.accepted, true);
+  assert.equal(actionEvidenceReady(updated.model, 'reduction'), false);
 });

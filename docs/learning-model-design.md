@@ -170,16 +170,43 @@ electrical/thermal calibration, and a DHW service model. It should first beat th
 current simpler model on independent completed episodes, including bad outcomes,
 before gaining control authority.
 
-Identified coefficients are fitted jointly by damped Gauss-Newton steps on the
-one-step temperature-rate errors plus a weak pull towards the starting estimates.
-House loss and heating response are strongly correlated in a house held near its
-target; a joint step follows that correlation where one-coefficient searches stall.
-Core coefficients use fire-free intervals and the fireplace response is fitted
-afterwards with them held fixed. A fit is accepted when its later trajectory error
+Thermal coefficients learn cumulatively. The model carries its coefficients
+with the information gathered so far: the shared calibration's starting
+uncertainty plus everything observed since. Each update adds only observations
+newer than that evidence, so nothing is learned twice, and scores six-hour
+forecasts from measured starting temperatures, the horizon over which plans use
+the model. House loss and heating response are learned as logarithms of their
+ratio to the current values, because a house can differ from the calibration by
+about a factor of two either way; solar and fireplace responses, which may
+honestly be zero, are learned linearly. Damped Gauss-Newton steps follow the
+strong loss/heat correlation of a house held near its target. Each run's
+stored-heat start is chosen at the current coefficients and held while they are
+refined, so a switch between starts never appears as a coefficient effect.
+
+Errors along one forecast, and on one day, are correlated. Each update's
+evidence is therefore discounted by a day-clustered estimate, never weighing
+more than one independent observation per row, and carried information fades
+back towards the starting uncertainty with a 120-day time constant so a lasting
+change can still be learned. A coefficient is identified once this house's
+observations have halved its starting uncertainty and at least one learning
+window showed its input varying independently of the other heat inputs. That
+status means the house, not the shared calibration, determines the coefficient;
+planning margins come from measured later prediction errors.
+
+House terms use fire-free intervals; a modelled release up to 0.2 kg/h counts as
+a known input. The fireplace response is updated afterwards with the house held
+fixed. A fire's onset, from lighting to the release peak, and fire without a
+logged rate are never evidence. A fireplace update that fails its checks never
+holds back the house: the house terms are then updated alone and the fireplace
+keeps its current response. A fit is accepted when its later trajectory error
 stays within the absolute limits (0.35 °C mean, 0.75 °C maximum) and is no worse
 than the model planning would otherwise keep. Holding the starting temperature
 is reported for comparison but is not a planning alternative, so it does not
-decide acceptance.
+decide acceptance. A rejected update leaves the carried evidence unchanged; its
+observations are offered again with newer ones. A checked action response is a
+ratio to the normal duty predicted by the house terms it was checked with.
+Without fresh clean episodes it stays valid within the same equipment epoch while
+that predicted duty changes by less than 10%.
 
 The regression suite checks trajectory fitting, evidence gates, configuration
 resets and deterministic replay using synthetic plants. These establish software

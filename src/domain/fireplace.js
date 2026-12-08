@@ -81,6 +81,16 @@ export function fireplaceAffectsLearning(sample) {
     || sample.inputSegments?.some(fireplaceAffectsLearning) === true;
 }
 
+/** Fire heat that the release curve cannot represent: a burning fire's onset,
+ * or an active fire without a logged rate. Modelled release tails are not
+ * included; they are known inputs wherever the fire response is assessed. */
+export function fireplaceUnmodelled(sample) {
+  if (!sample) return false;
+  return sample.fireplaceOnset === true
+    || !Number.isFinite(sample.fireplaceKgPerHour) && sample.fireplaceActive === true
+    || sample.inputSegments?.some(fireplaceUnmodelled) === true;
+}
+
 /** Simultaneous loads/reloads share one observation group. Separate groups have
  * ignition times at least a day apart; they may still have overlapping tails. */
 export function fireplaceBurnGroups(events = []) {
