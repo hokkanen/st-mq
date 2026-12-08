@@ -19,10 +19,21 @@ export const RECOVERY_STORED_HEAT_GRACE_MS = 12 * HOUR;
  * counterfactual. The room's lead over that reference is capped at the cooling
  * allowance, so a warmer house cooling towards Normal (for example a fading
  * fire) is not mistaken for an unfinished recovery. */
+/** The integral level below which recovery is still repaying a heat deficit.
+ * Ordinary compressor cycling swings the integral down to the native start
+ * threshold, so a deficit is measured beyond the deeper of the starting value
+ * and that threshold. With the threshold unknown, only the starting value is
+ * available and the check stays conservative. */
+export function recoveryIntegralFloor(initialIntegral, compressorIntegralA1) {
+  if (!number(initialIntegral)) return null;
+  const normalFloor = number(compressorIntegralA1) ? Math.min(initialIntegral, compressorIntegralA1) : initialIntegral;
+  return normalFloor - RECOVERY_INTEGRAL_DROP;
+}
+
 export function recoveryConfirmation(cycle, { now, previousAt, settled, indoorLowerC, referenceIndoorC, integral }) {
   const previous = cycle.recoveryConfirmation;
-  const initialIntegral = cycle.plan.initialState.integral;
-  const integralLow = number(integral) && number(initialIntegral) && integral < initialIntegral - RECOVERY_INTEGRAL_DROP;
+  const floor = recoveryIntegralFloor(cycle.plan.initialState.integral, cycle.modelConfig?.compressorIntegralA1);
+  const integralLow = number(integral) && floor !== null && integral < floor;
   const continuingDip = now - previousAt <= H66_MAX_AGE_MS ? previous?.integralBelowSince : null;
   const integralBelowSince = integralLow ? continuingDip ?? now : null;
   const sustainedDip = integralBelowSince !== null && now - integralBelowSince >= RECOVERY_INTEGRAL_DWELL_MS;

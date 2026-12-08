@@ -62,7 +62,7 @@ try {
     // encounters the same entries and applies them in the same order.
     const baseCursor=adaptive?.journalCursor??0,events=[];
     for (const entry of entries) {
-      const prior=adaptive; adaptive=applyLearningRecord(prior,entry);
+      const prior=adaptive; adaptive=applyLearningRecord(prior,entry,{},{digest:entry===entries.at(-1)});
       const event=projectCoefficientTransition(projection,entry,prior,adaptive);
       if(event)events.push({...event,projection:compactCoefficientProjection(projection)});
     }

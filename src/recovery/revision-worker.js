@@ -463,7 +463,7 @@ async function remapAndReplay(after = prefix?.cursor??0) {
     const events=[];
     for (const row of rows) {
       const prior=checkpoint,entry=decode(row);
-      checkpoint=applyLearningRecord(prior,entry,source);
+      checkpoint=applyLearningRecord(prior,entry,source,{digest:row===rows.at(-1)});
       const event=projectCoefficientTransition(coefficients,entry,prior,checkpoint);
       if(event)events.push({...event,projection:compactCoefficientProjection(coefficients)});
       after=row.id;replayed++;

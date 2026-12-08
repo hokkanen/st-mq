@@ -532,7 +532,12 @@ function resetThermalLearning(checkpoint, configuration, at, { measurementChange
       acceptedFits: 0, rejectedFits: 0 } };
 }
 
-export function applyLearningRecord(checkpoint, entry, fireplaceContext = {}) {
+/** Apply one committed journal entry. Replay loops that persist or publish only
+ * a page's final checkpoint pass digest: false for the entries before it and
+ * seal the final one: hashing every intermediate checkpoint made full replays
+ * quadratic in retained history. An unsealed checkpoint carries no digest, so it
+ * fails validation instead of passing a stale one. */
+export function applyLearningRecord(checkpoint, entry, fireplaceContext = {}, { digest = true } = {}) {
   if (entry.algorithmVersion !== LEARNING_ALGORITHM) throw new Error('Unsupported learning journal algorithm');
   assertCurrentLearningSeed(entry.payload?.seed);
   if (entry.payload?.epoch && entry.payload.epoch.algorithm !== LEARNING_ALGORITHM)
@@ -613,8 +618,17 @@ export function applyLearningRecord(checkpoint, entry, fireplaceContext = {}) {
     configVersion: entry.configVersion, learningConfiguration: structuredClone(configuration), forecastVersion: entry.forecastVersion,
     ...(fireplaceContext.fireplaceRevision ? { fireplaceRevision: fireplaceContext.fireplaceRevision } : {}),
     sensorRevision: fireplaceContext.sensorRevision ?? 0 };
-  result.checkpointDigest = learningCheckpointDigest(result);
+  if (digest) result.checkpointDigest = learningCheckpointDigest(result);
+  else delete result.checkpointDigest;
   return result;
+}
+
+/** Add the digest to a checkpoint produced without one, before it is persisted,
+ * posted or saved for resumption. */
+export function sealLearningCheckpoint(checkpoint) {
+  if (checkpoint && typeof checkpoint === 'object' && checkpoint.checkpointDigest === undefined)
+    checkpoint.checkpointDigest = learningCheckpointDigest(checkpoint);
+  return checkpoint;
 }
 
 /** Immutable entries are already committed, so replay needs no writer lock.
@@ -686,7 +700,7 @@ export function* replayLearningJournalSteps(store, input, checkpoint = null,
         fireplaceHydrated = true;
       }
       const prior = next;
-      next = applyLearningRecord(next, entry, fireplaceContext);
+      next = applyLearningRecord(next, entry, fireplaceContext, { digest: entry === entries.at(-1) });
       const event = projectCoefficientTransition(projection, entry, prior, next);
       if (event) events.push({ ...event, projection: compactCoefficientProjection(projection) });
     }

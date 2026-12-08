@@ -23,9 +23,11 @@ test('a supplied calibration cannot validate itself on its contributing targets'
 test('independent trajectory checks exclude the calibration prefix and use genuinely later targets',()=>{
   const cutoff=start+192*HOUR,model=initialAdaptiveModel({homeModel:{trainingThrough:new Date(cutoff).toISOString()}});
   const result=fitAdaptiveModel({samples:Array.from({length:1025},(_,i)=>row(i)),model,baselineC:21,episodeArchive:[]});
-  assert.equal(result.incumbent.validation.accepted,true);
-  assert.ok(result.incumbent.validation.checkedFrom>cutoff);
-  assert.ok(result.incumbent.validation.samples>=3);
+  // Whether this update is accepted or the coefficients in use are rechecked, every check starts after the calibration.
+  const checked=result.accepted?result.model.validation:result.incumbent.validation;
+  assert.equal(checked.accepted,true);
+  assert.ok((result.accepted?checked.validateFrom:checked.checkedFrom)>cutoff);
+  assert.ok(checked.samples>=3);
 });
 
 test('trajectory validation sees a cold excursion even when every day ends at the correct temperature', () => {
@@ -129,9 +131,12 @@ test('unknown heat input and collinear steady inputs cannot identify thermal coe
   assert.equal(unavailable.reason, 'insufficient-independent-observed-inputs');
   const steady = fitAdaptiveModel({ samples: samples.map(sample => ({ ...sample, compressorDuty: 0.5, auxKw: 0 })),
     model: initialAdaptiveModel(), baselineC: 21, episodeArchive: [] });
-  assert.equal(steady.accepted, false);
-  assert.equal(steady.parameterEvidence.hydronicCPerKwh.reason, 'confounded-with-other-heat-inputs');
-  assert.equal(steady.parameterEvidence.memoryExchangePerHour.status, 'fixed');
+  // Collinear inputs inform only their combination: neither house term becomes identified.
+  const evidence = steady.parameterEvidence ?? steady.model.validation.parameterEvidence;
+  for (const name of ['lossPerHour', 'hydronicCPerKwh']) assert.equal(evidence[name].status, 'accumulating');
+  assert.equal(evidence.hydronicCPerKwh.reason, 'confounded-with-other-heat-inputs');
+  assert.equal(thermalEvidenceReady(steady.model ?? initialAdaptiveModel()), false);
+  assert.equal(evidence.memoryExchangePerHour.status, 'fixed');
 });
 
 let plantFixture;
@@ -339,8 +344,12 @@ test('a failing current holdout revokes readiness while retaining coefficients, 
   assert.equal(retained.model.lastAcceptedValidation.accepted, true);
   assert.deepEqual(updateAdaptiveLearning(restoreAdaptiveCheckpoint(JSON.stringify(checkpoint)), changed.at(-1),
     { now: changed.at(-1).timestamp }), retained, 'Current restart reproduces the evidence revocation exactly');
-  const recovered = fitAdaptiveModel({ ...retained, samples, episodeArchive });
-  assert.equal(recovered.accepted, true);
+  // Good evidence again: the coefficients in use pass the recheck and readiness returns,
+  // although these observations were already learned and add nothing new.
+  const good = { ...structuredClone(retained), samples: samples.slice(0, -1), cursor: samples.at(-2).timestamp, sinceFit: 11 };
+  const recovered = updateAdaptiveLearning(good, samples.at(-1), { now: samples.at(-1).timestamp });
+  assert.equal(recovered.health.reason, 'no-new-training-observations');
+  assert.deepEqual(recovered.model.parameters, first.model.parameters);
   assert.equal(thermalEvidenceReady(recovered.model), true);
   const insufficient = fitAdaptiveModel({ ...retained, samples: samples.slice(0, 12), episodeArchive: [] });
   assert.equal(insufficient.incumbent, undefined, 'Insufficient observations do not claim demonstrated failure');

@@ -101,6 +101,9 @@ const evidenceReasons = {
   'confounded-with-other-heat-inputs': 'Available observations cannot separate this response from other heating inputs',
   'unmeasured-slow-state; fixed-structural-prior': 'The slow heat reserve is unmeasured; this is a fixed assumption',
   'insufficient-clean-intervals': 'Too few usable intervals in the current fitting window',
+  'starting-uncertainty-not-yet-halved': 'Observations from this home have not yet halved the starting uncertainty',
+  'awaiting-independent-input-variation': 'Needs a period in which this input varies independently of other heating inputs',
+  'fireplace-update-not-accepted': 'The latest fireplace update failed its later check; the current response is kept',
 };
 const evidenceReason = reason => evidenceReasons[reason] ?? words(reason);
 
@@ -121,8 +124,12 @@ const coefficientProvenance = {
 function coefficientEvidenceText(evidence) {
   if (!evidence) return '';
   const parts = [evidence.status === 'identified' ? 'Independent input evidence established'
-    : evidence.status === 'fixed' ? 'Not fitted from this window' : words(evidence.status)];
+    : evidence.status === 'accumulating' ? 'Evidence accumulating'
+      : evidence.status === 'fixed' ? 'Not fitted from this window' : words(evidence.status)];
   if (evidence.reason) parts.push(evidenceReason(evidence.reason));
+  // Accumulated evidence: one standard deviation, relative to the coefficient.
+  if (evidence.basis === 'cumulative-posterior' && finite(evidence.relativeSd))
+    parts.push(`Uncertainty about ±${Math.round(evidence.relativeSd * 100)}%`);
   if (evidence.currentWindowEvidence) parts.push(`Current fitting window: ${evidenceReason(evidence.currentWindowEvidence.reason)
     || words(evidence.currentWindowEvidence.status)}`);
   return parts.filter(Boolean).join(' · ');

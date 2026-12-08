@@ -62,7 +62,9 @@ confounder: at the 0.15 °C/kg starting response it is 0.03 °C/hour, small besi
 the house's own heat flows. The onset, from lighting until the release curve peaks
 (about 4.9 hours), is always excluded: the burning fire's direct heat is not
 represented by the delayed release. Unknown release remains excluded when a fire is
-known active. Significant daily fires can still limit evidence, but a modest tail
+known active. The same holds when the fireplace response itself is learned: only
+modelled release supplies evidence, and a fireplace update that fails its later
+check never holds back the house terms. Significant daily fires can still limit evidence, but a modest tail
 does not exclude five days. A corrected affected cycle cannot establish savings
 or certify the original model's control forecasts.
 

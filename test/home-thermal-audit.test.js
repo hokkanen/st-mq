@@ -113,10 +113,11 @@ test('old cycle archives cannot pin the general house training window', () => {
   const episodeArchive = Array.from({ length: 6 }, (_, index) => ({ id: `episode-${index}`,
     startedAt: from + index * 6 * HOUR, endedAt: from + (index * 6 + 2) * HOUR, samples: [], phases: ['reduction'] }));
   const cp = { samples, model: initialAdaptiveModel(), baselineC: 21 };
+  const evidence = result => result.parameterEvidence ?? result.model.validation.parameterEvidence;
   const rolling = fitAdaptiveModel(cp);
   const sparse = fitAdaptiveModel({ ...cp, episodeArchive });
-  assert.ok(sparse.parameterEvidence.lossPerHour.observedDays >= 6);
-  assert.deepEqual(sparse.parameterEvidence.lossPerHour, rolling.parameterEvidence.lossPerHour);
+  assert.ok(evidence(sparse).lossPerHour.observedDays >= 6);
+  assert.deepEqual(evidence(sparse).lossPerHour, evidence(rolling).lossPerHour);
 });
 
 test('short committed gaps pause fitting scores while retaining the preceding thermal warmup', () => {
@@ -165,5 +166,5 @@ test('obsolete native Home checkpoints and payloads reject without journal mutat
   assert.throws(() => restoreAdaptiveCheckpoint({ version: 1, model: { version: 3 }, samples: [] }), /Unsupported Home checkpoint/);
   assert.throws(() => appendLearningRecord(store, 'mqtt', 'sample', { timestamp: start, intervalInputs: {} }), /Unsupported Home sample/);
   assert.equal(store.learningJournal({ input: 'mqtt' }).length, 0);
-  assert.equal(LEARNING_ALGORITHM, 'committed-house-v23-fire-onset-incumbent-gauss-newton');
+  assert.equal(LEARNING_ALGORITHM, 'committed-house-v23-cumulative-posterior');
 });

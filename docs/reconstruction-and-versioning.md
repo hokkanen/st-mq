@@ -537,10 +537,15 @@ remain required.
 
 - **2026-12-08 — Home fitting that can learn this house, algorithm 22 → 23.**
   The owner approved the installation-only conversion for the heating audit.
-  Algorithm 23 fits loss and heat response jointly by damped Gauss-Newton steps,
-  accepts a fit that is no worse than the model planning would otherwise keep
-  (within the unchanged absolute error limits), treats a modelled fire release up
-  to 0.2 kg/h as a known input and always excludes a fire's onset. SQLite schema
+  Algorithm 23 learns the thermal coefficients cumulatively: each update adds only
+  observations newer than the carried evidence, scores six-hour forecasts, learns
+  house loss and heat response in log units and identifies a coefficient once this
+  house's observations halve its starting uncertainty. It accepts an update that is
+  no worse than the model planning would otherwise keep (within the unchanged
+  absolute error limits), treats a modelled fire release up to 0.2 kg/h as a known
+  input, never uses a fire's onset as evidence and never lets a failed fireplace
+  update hold back the house terms. The algorithm was refined before any database
+  ran it, so the approval covers this final form. SQLite schema
   37 and journaled layout 32 stay unchanged. Preserve observations, learning
   values and configuration, forecasts with their original algorithm labels,
   source clocks, database and pair identity, restoration duties and control
@@ -557,7 +562,7 @@ Original observations, frozen forecasts and correction provenance keep their
 historical meaning; learning changes explicitly identify retained evidence,
 supported rebuilds or a new learning epoch.
 
-The 1.0.0 Home learning algorithm is `committed-house-v23-fire-onset-incumbent-gauss-newton`,
+The 1.0.0 Home learning algorithm is `committed-house-v23-cumulative-posterior`,
 with thermal model version 4. A fresh database uses the explicit initial seed.
 An intact database from a private build with the same schema and algorithm can
 carry its existing history into 1.0.0. Incompatible development databases remain
