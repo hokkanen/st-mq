@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 import { CYCLE_EVALUATION_CONTINUATION_VERSION, validateCycleEvaluationState } from '../domain/cycle-evaluation-state.js';
 export { CYCLE_EVALUATION_CONTINUATION_VERSION } from '../domain/cycle-evaluation-state.js';
-import { initialAdaptiveModel, THERMAL_PARAMETER_BOUNDS, predictThermalStep, predictEquipmentDuty, thermalEvidenceReady, actionEvidenceReady, thermalUncertaintyC, fireplaceEvidenceReady, fireplaceGainUncertainty, equipmentResponseEstimate, forecastEvidence } from './adaptive-learning.js';
+import { MIN_PHASE_EPISODES, initialAdaptiveModel, THERMAL_PARAMETER_BOUNDS, predictThermalStep, predictEquipmentDuty, thermalEvidenceReady, actionEvidenceReady, thermalUncertaintyC, fireplaceEvidenceReady, fireplaceGainUncertainty, equipmentResponseEstimate, forecastEvidence } from './adaptive-learning.js';
 import { estimateHeatPumpPerformance, hydronicGain, planningSupplyC } from '../domain/heat-pump-performance.js';
 import { heatingStrategy, heatingEconomics } from '../domain/heating-strategy.js';
 import { CONTROL_DEFAULTS } from '../app/config.js';
 import { fireplaceInfluence, fireplaceRate } from '../domain/fireplace.js';
 import { trialOpportunity, trialInformation, automaticTrialBlock } from './heating-trials.js';
 import { LEARNING_ALGORITHM } from '../domain/learning-contract.js';
-import { homePlanningState } from '../domain/home-model.js';
+import { homePlanningState, initialActionResponse } from '../domain/home-model.js';
 
 const HOUR = 3600000, STEP = 900000, MODERATE_PREHEAT_BOOST_C = 2;
 const number = Number.isFinite;
@@ -177,6 +177,21 @@ export function evaluateCycle(args) {
 /** Price alternatives on the same integration tape. Otherwise a phase boundary
  * can change Normal's numerical trajectory and masquerade as heat savings.
  * The reference may carry a different observed state for full-cycle exposure. */
+/** Requested-mode response used to simulate a plan. A treatment-specific
+ * estimate is used once it rests on the minimum episode evidence. Reduction and
+ * recovery apply the same native settings whatever preceded them, so until then
+ * the best-evidenced estimate for that phase stands in; otherwise the initial
+ * prior. null keeps the model's own estimate. */
+export function planningResponseRatio(model, phase, treatmentKey) {
+  if (!['preheat', 'reduction', 'recovery'].includes(phase)) return null;
+  const own = equipmentResponseEstimate(model, phase, treatmentKey);
+  if (own?.trainingEpisodes >= MIN_PHASE_EPISODES && number(own.ratio)) return null;
+  const pooled = phase === 'preheat' ? null : Object.values(model?.equipmentResponse?.treatments?.[phase] ?? {})
+    .filter(estimate => number(estimate?.ratio) && estimate.trainingEpisodes >= MIN_PHASE_EPISODES)
+    .sort((a, b) => b.trainingEpisodes - a.trainingEpisodes)[0];
+  return pooled ? Math.max(0, pooled.ratio) : initialActionResponse(model, phase);
+}
+
 export function evaluateCyclePair(args, reference = null,
   { initialState = args.initialState, captureTrajectory = args.captureTrajectory } = {}) {
   const holdMinutes = args.config?.recoveryHoldMinutes ?? CONTROL_DEFAULTS.recoveryHoldMinutes;
@@ -238,8 +253,11 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
       violations.set(key, { code, at, value: number(value) ? value : null, limit, unit: '°C', excess });
   };
   let recoverySettledHours = 0, recoveredAt = null, previousEnd = null, recoveryFallbackAt=null, indoorTrendCPerHour=null;
+  // Heat Normal has delivered minus heat this plan has delivered, in kWh of
+  // heat. Recovery repays it; it is not a second, unlimited preheat.
+  let withheldHeatKwh = 0;
   if (continuation) ({ severe, uncertaintyC, elapsed, recoverySettledHours, recoveredAt, previousEnd,
-    recoveryFallbackAt, indoorTrendCPerHour } = continuation);
+    recoveryFallbackAt, indoorTrendCPerHour, withheldHeatKwh } = continuation);
   const normalHistory=equipment.heatingDemand;
   const normalAuxiliaryKw=number(normalHistory?.normalAuxiliaryKw)&&number(normalHistory.observedThrough)
     &&normalHistory.observedThrough<=(continuation?origin:intervals[0].start)&&origin-normalHistory.observedThrough<=2*HOUR
@@ -273,7 +291,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
       nativeCompressorDemand: compressorIntegralDemand === true || compressorHysteresisDemand === true ? true
         : compressorIntegralDemand === false && compressorHysteresisDemand === false ? false : null };
   };
-  const predict = (before, phase, boost, interval, dt, projected, native = false) => {
+  const predict = (before, phase, boost, interval, dt, projected, native = false, dutyLimit = null) => {
     const stepStart = origin + elapsed * HOUR;
     const phaseStart=phase==='preheat'?schedule?.preheatStart:phase==='reduction'?schedule?.reductionStart:schedule?.reductionEnd;
     const inputs = { outdoorC: interval.outdoorC, solarRadiationWm2: interval.solarRadiationWm2,
@@ -283,14 +301,15 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
       brineC: equipment.brineC, floorOverrideMode: !native && phase === 'preheat' && schedule?.floorOverride ? 'on' : 'off',
       treatmentKey: !native && schedule ? schedule.treatmentKey ?? 'reduction-only-v1' : 'normal',
       fireplaceKgPerHour: fireplaceRate(equipment.fireplaceEvents ?? [], stepStart, stepStart + dt * HOUR),
-      responseRatio: phase === 'reduction' && number(c.scenarioReductionScale) ? c.scenarioReductionScale : null };
+      responseRatio: phase === 'reduction' && number(c.scenarioReductionScale) ? c.scenarioReductionScale
+        : native ? null : planningResponseRatio(model, phase, schedule?.treatmentKey ?? 'reduction-only-v1') };
     // Current native integral/target readings describe the currently applied
     // phase only. They are not evidence about an unexecuted tariff threshold.
     const nativeProjection = equipment.observedPhase === phase ? projected
       : { integral: null, supplyShortfallC: null, nativeCompressorDemand: null };
     const nativeCompressorDemand = nativeProjection.nativeCompressorDemand;
     const duty = predictEquipmentDuty(model, before, { ...inputs, nativeCompressorDemand }, dt);
-    inputs.compressorDuty = clamp(duty.compressorDuty + (c.scenarioDutyShift ?? 0), 0, 1);
+    inputs.compressorDuty = clamp(Math.min(duty.compressorDuty + (c.scenarioDutyShift ?? 0), dutyLimit ?? 1), 0, 1);
     const preliminary = predictThermalStep(model, before, inputs, dt);
     const shortage = Math.max(0, targetC - preliminary.indoorC);
     const reserveShortage = Math.max(0, targetC - preliminary.reserveC);
@@ -344,7 +363,20 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
       const native = predict(nativeState, 'normal', 0, interval, dt,
         referenceInitialState === undefined ? projected : projection(elapsed + dt, true), true);
       nativeState = { indoorC: native.indoorC, reserveC: native.reserveC, slabC: native.slabC ?? null };
-      const prediction = schedule ? predict(state, phase, roomBoostC, interval, dt, projected) : native;
+      // Recovery runs at least as hard as Normal would from the same, colder
+      // state. Its learned extra response only repays heat the cycle withheld:
+      // once repaid, extra recovery heat would be unplanned storage credited
+      // against later prices without any reduction having caused it.
+      let dutyLimit = null;
+      if (schedule && phase === 'recovery') {
+        const normal = predict(state, 'normal', 0, interval, dt, projected, true);
+        const heatKw = normal.source.heatKw;
+        const nativeHeatKw = native.compressorDuty * native.source.heatKw + native.auxKw;
+        dutyLimit = heatKw > 0 ? Math.max(normal.compressorDuty, (Math.max(0, withheldHeatKwh) / dt + nativeHeatKw) / heatKw) : 1;
+      }
+      const prediction = schedule ? predict(state, phase, roomBoostC, interval, dt, projected, false, dutyLimit) : native;
+      if (schedule) withheldHeatKwh += (native.compressorDuty * native.source.heatKw + native.auxKw
+        - prediction.compressorDuty * prediction.source.heatKw - prediction.auxKw) * dt;
       indoorTrendCPerHour=(prediction.indoorC-state.indoorC)/dt;
       state = { indoorC: prediction.indoorC, reserveC: prediction.reserveC, slabC: prediction.slabC ?? null };
       elapsed += dt;
@@ -426,7 +458,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     totals: { costCents, electricityKwh, auxiliaryKwh, recoveryCostCents, preheatCostCents, absoluteCostCents,
       recoveryEnergyKwh, recoveryAuxKwh, spaceHeatingCostCents, spaceHeatingKwh, penalty },
     discomfort: { ...discomfort }, severe, uncertaintyC, recoverySettledHours, recoveredAt, recoveryFallbackAt,
-    indoorTrendCPerHour, lastPrice,
+    indoorTrendCPerHour, withheldHeatKwh, lastPrice,
     violations: [...violations.values()].map(entry => ({ ...entry })) } : null;
   // Explicitly price an unsettled thermal tail; this is not evidence that recovery completed.
   const reserveCapacity = model.floor?.enabled ? model.floor.nativeCapacityKwhPerC

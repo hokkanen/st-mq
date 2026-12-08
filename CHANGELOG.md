@@ -60,6 +60,13 @@ changes from published 0.9.5.
   takes a fraction of the previous time.
 - Learning history replays about a hundred times faster: an update no longer
   copies and re-hashes the whole retained history.
+- Plans no longer rely on an equipment response seen in fewer than three cycles.
+  A single cycle with no recovery heating had made recovery after any preheat
+  look free, so a 15-minute preheat at the day's peak price could win; recovery
+  now uses the best-evidenced response.
+- Recovery in plans now only repays heat the cycle withheld. It had been
+  simulated at full output whatever the deficit, so even a zero-length reduction
+  looked worth about 30 cents and plans favoured token cycles.
 - Recovery confirmation compares the room with the Normal reference, so a room
   cooling towards Normal after a fire no longer delays completion. After 12
   hours an unsettled stored-heat estimate no longer holds a recovered cycle

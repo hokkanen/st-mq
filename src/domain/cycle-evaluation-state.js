@@ -1,12 +1,12 @@
 const number = Number.isFinite;
-export const CYCLE_EVALUATION_CONTINUATION_VERSION = 1;
+export const CYCLE_EVALUATION_CONTINUATION_VERSION = 2;
 const EVALUATION_TOTALS = ['costCents', 'electricityKwh', 'auxiliaryKwh', 'recoveryCostCents', 'preheatCostCents',
   'absoluteCostCents', 'recoveryEnergyKwh', 'recoveryAuxKwh', 'spaceHeatingCostCents', 'spaceHeatingKwh', 'penalty'];
 export function validateCycleEvaluationState(saved, binding = saved?.binding) {
   const fail = () => { throw new TypeError('Invalid, finalized or changed cycle evaluation continuation'); };
   const fields = ['version', 'binding', 'finalized', 'origin', 'previousEnd', 'elapsed', 'state', 'nativeState', 'totals',
     'discomfort', 'severe', 'uncertaintyC', 'recoverySettledHours', 'recoveredAt', 'recoveryFallbackAt', 'indoorTrendCPerHour',
-    'lastPrice', 'violations'];
+    'withheldHeatKwh', 'lastPrice', 'violations'];
   if (!saved || !/^[a-f0-9]{64}$/.test(saved.binding ?? '') || saved.version !== CYCLE_EVALUATION_CONTINUATION_VERSION || saved.binding !== binding
     || saved.finalized !== false || Object.keys(saved).length !== fields.length
     || Object.keys(saved).some(key => !fields.includes(key))) fail();
@@ -19,7 +19,7 @@ export function validateCycleEvaluationState(saved, binding = saved?.binding) {
     || !saved.discomfort || Object.keys(saved.discomfort).length !== 2
     || !['cold', 'hot'].every(key => number(saved.discomfort[key]) && saved.discomfort[key] >= 0)
     || typeof saved.severe !== 'boolean' || !nullable(saved.uncertaintyC)
-    || !number(saved.elapsed) || saved.elapsed < 0 || !number(saved.recoverySettledHours) || saved.recoverySettledHours < 0
+    || !number(saved.withheldHeatKwh) || !number(saved.elapsed) || saved.elapsed < 0 || !number(saved.recoverySettledHours) || saved.recoverySettledHours < 0
     || !['origin', 'previousEnd', 'recoveredAt', 'recoveryFallbackAt', 'indoorTrendCPerHour', 'lastPrice'].every(key => nullable(saved[key]))
     || (saved.origin === null) !== (saved.previousEnd === null)
     || (saved.previousEnd === null ? saved.lastPrice !== null : !number(saved.lastPrice))
