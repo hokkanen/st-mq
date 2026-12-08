@@ -673,7 +673,8 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
     if (!['normal', 'recovery', 'preheat', 'reduction'].includes(phase)) throw failure('H66_PHASE_INVALID', 'Unknown H66 control phase.');
     if (pauseId !== null && (!manual || typeof pauseId !== 'string' || !pauseId))
       throw failure('H66_MANUAL_CONFLICT', 'A held heating selection requires its active pause.');
-    if (phase === 'normal' || phase === 'recovery' && !compressorOnly && !holdDhwReduced) return restore({ now, reason: phase, phase });
+    if (phase === 'normal' && compressorOnly) throw failure('H66_PHASE_INVALID', 'Normal operation cannot restrict AUX.');
+    if ((phase === 'normal' || phase === 'recovery' && !compressorOnly) && !holdDhwReduced) return restore({ now, reason: phase, phase });
     return exclusive(async () => {
       if (state.manualMode && (!manual || state.pauseId !== pauseId))
         throw failure('H66_MANUAL_CONFLICT', 'Restore the current manual settings before changing control ownership.');
@@ -694,15 +695,18 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
         // obligation after write admission; a baseline alone grants no control.
       }
       let changed = [];
-      if (phase === 'recovery') {
+      if (phase === 'recovery' || phase === 'normal') {
         // Space heating resumes immediately. DHW demand and AUX have separate
         // ownership so a cold-room fallback can permit AUX without ending the hold.
+        // Normal can hold only the reduced DHW pair, timed by price; the native
+        // tank still starts at that active start threshold.
         for (const index of ['0203', ...(!holdDhwReduced ? ['0212', '0208'] : []), ...(!compressorOnly ? ['2201'] : [])]) if (state.obligations[index])
-          changed.push(...await apply({ [index]: state.baseline[index] }, { now, reason: 'recovery', restoring: true }));
+          changed.push(...await apply({ [index]: state.baseline[index] }, { now, reason: phase, restoring: true }));
         const values = { ...(holdDhwReduced ? { '0212': Math.min(REDUCED_DHW_TARGETS.startMaximumC, state.baseline['0212']),
           '0208': REDUCED_DHW_TARGETS.stopC } : {}),
           ...(compressorOnly ? { '2201': config.compressorOnlyMode ?? 2 } : {}) };
-        if (Object.keys(values).length) changed.push(...await apply(values, { now, reason: 'recovery-hold', expiresAt, activationExpiresAt }));
+        if (Object.keys(values).length) changed.push(...await apply(values, { now,
+          reason: phase === 'normal' ? 'dhw-price-hold' : 'recovery-hold', expiresAt, activationExpiresAt }));
       } else if (phase === 'preheat') {
         if (state.phase === 'reduction') throw failure('H66_PHASE_CONFLICT', 'Restore normal operation before starting preheat.');
         if (!Number.isFinite(roomBoostC) || roomBoostC < 0 || roomBoostC > 5) throw failure('H66_BOOST_INVALID', 'Preheat ROOM increase must be 0–5°C after device limits.');

@@ -9,6 +9,7 @@ import { HeatingAutomation } from './automation.js';
 import { dhwrEligible } from '../control/dhwr.js';
 import { restoreAdaptiveCheckpoint } from '../control/adaptive-learning.js';
 import { phaseAt, revalidatePlan, learningReadiness, recoveryPolicy, trialCostExposure, preheatRoomRequest, preheatLeaseOwner } from '../control/planner.js';
+import { dhwPriceHold } from '../control/dhw-timing.js';
 import { HeatingPlanning } from './heating-planning.js';
 import { LearningCheckpointCache } from './learning-checkpoint-cache.js';
 import { persistCoefficientBatch } from '../storage/coefficient-history.js';
@@ -1552,8 +1553,10 @@ export class Engine {
     this.checkpoint = checkpoint;
     const normalRoom = h66.readings?.['0203'];
     const recordedRoom = this.recorder.committedAt('room_setting', now);
+    // A price-timed DHW hold owns only DHW thresholds; ROOM remains native.
     if (!this.cycles.active() && ['normal','recovery'].includes(h66.phase) && normalRoom?.available
-      && !Object.keys(h66.obligations ?? {}).length && Number.isFinite(recordedRoom?.value)) {
+      && !Object.keys(h66.obligations ?? {}).some(index => h66.phase !== 'normal' || !['0212', '0208'].includes(index))
+      && Number.isFinite(recordedRoom?.value)) {
       const key = `native-room-reference:${input}`, previous = this.store.getState(key);
       if (previous && Math.abs(previous.value-recordedRoom.value) > 0.005) {
         this.store.setState(`learning:equipment-response-reset:${input}`, { at: now });
@@ -1871,6 +1874,12 @@ export class Engine {
     decision.expiresAt = decision.phase === 'preheat' ? cycleSchedule.preheatEnd
       : decision.phase === 'reduction' ? cycleSchedule.reductionEnd
         : decision.recoveryHoldActive ? decision.recoveryHoldUntil : now+1800000;
+    // Price-timed DHW: only while automatic Home control runs Normal outside a
+    // cycle. Reduction and recovery already hold the reduced DHW pair; preheat
+    // and every forced or manual Normal keep native DHW service.
+    decision.dhwPriceHold = decision.phase === 'normal' && !forceNormal && !override && !holdManualSettings
+      && this.control.dhwPriceHold === true && this.automation.features.home.enabled && !this.cycles.active()
+      ? dhwPriceHold({ now, prices: outlook.prices }) : { active: false, reason: 'not-applicable' };
     const lastPulseAt = this.store.getState(`dhwr:${input}`)?.lastPulseAt;
     // A new pulse holds tariff reduction until circulation finishes. Let the
     // pending economic search decide first; an already running pulse keeps its

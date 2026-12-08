@@ -77,7 +77,7 @@ export const CONTROL_DEFAULTS = Object.freeze({
   maxReductionHours: 12, maxAwayReductionHours: 24, maxUnobservedReductionHours: 0.5,
   maxPreheatHours: 2, preheatRoomBoostC: 5, heatPumpModelConfirmed: false, learningTrials: true, trialBudgetCentsPerDay: 300,
   maxTrialCostCents: 150, learningTrialTargetPerDay: 4,learningPriorityPriceCents:15,recoveryTimeoutHours: 48,
-  recoveryCompressorOnly: true, recoveryHoldMinutes: 60, recoveryComfortMarginC: 0.5,
+  recoveryCompressorOnly: true, recoveryHoldMinutes: 60, recoveryComfortMarginC: 0.5, dhwPriceHold: true,
   dhwrPulseMinutes: 10, observationMaxAgeMs: 1800000,
   minimumHomeBenefitCents:null,homeDiscomfortCentsPerDegreeSquaredHour:null,
   cycleStartCostCents:0,cycleHourCostCents:0,economicUncertaintyFloorCents:0,
@@ -247,7 +247,7 @@ export function controlConfiguration(input = {}) {
     trial_budget_cents_per_day: 'trialBudgetCentsPerDay', max_trial_cost_cents: 'maxTrialCostCents',
     learning_trial_target_per_day: 'learningTrialTargetPerDay',
     learning_priority_price_cents:'learningPriorityPriceCents',
-    recovery_timeout_hours: 'recoveryTimeoutHours', recovery_compressor_only: 'recoveryCompressorOnly',
+    recovery_timeout_hours: 'recoveryTimeoutHours', recovery_compressor_only: 'recoveryCompressorOnly', dhw_price_hold: 'dhwPriceHold',
     recovery_hold_minutes: 'recoveryHoldMinutes', recovery_comfort_margin_c: 'recoveryComfortMarginC',
     minimum_home_benefit_cents:'minimumHomeBenefitCents',
     home_discomfort_cents_per_degree_squared_hour:'homeDiscomfortCentsPerDegreeSquaredHour',
@@ -256,13 +256,13 @@ export function controlConfiguration(input = {}) {
   const result = { ...CONTROL_DEFAULTS };
   for (const [key, value] of Object.entries(input)) if (map[key]) result[map[key]] = value;
   for (const [key, value] of Object.entries(result)) {
-    if (['a2Basis', 'learningTrials', 'recoveryCompressorOnly', 'heatPumpModelConfirmed','homeModel'].includes(key)) continue;
+    if (['a2Basis', 'learningTrials', 'recoveryCompressorOnly', 'dhwPriceHold', 'heatPumpModelConfirmed','homeModel'].includes(key)) continue;
     if (value === null && ['compressorIntegralA1', 'compressorHysteresisC','minimumHomeBenefitCents',
       'homeDiscomfortCentsPerDegreeSquaredHour','cycleStartCostCents','cycleHourCostCents','economicUncertaintyFloorCents'].includes(key)) continue;
     if (!Number.isFinite(value)) throw new Error(`Invalid controller setting: ${key}`);
   }
   if (!['absolute', 'offset'].includes(result.a2Basis) || typeof result.learningTrials !== 'boolean'
-    || typeof result.recoveryCompressorOnly !== 'boolean') throw new Error('Invalid learning or integral configuration');
+    || typeof result.recoveryCompressorOnly !== 'boolean' || typeof result.dhwPriceHold !== 'boolean') throw new Error('Invalid learning or integral configuration');
   if (typeof result.heatPumpModelConfirmed !== 'boolean' || !Number.isInteger(result.preheatRoomBoostC) || result.preheatRoomBoostC < 1 || result.preheatRoomBoostC > 5
     || result.auxIntegralA2 >= 0 || result.auxIntegralA2 < -5000 || result.auxHysteresisC <= 0 || result.auxHysteresisC > 50
     || result.maxPreheatHours <= 0 || result.maxPreheatHours > 6

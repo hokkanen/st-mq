@@ -36,6 +36,18 @@ changes from published 0.9.5.
   and release outcomes separately from current GPIO feedback. Sonoff status
   reads and releases allow ten seconds for replies, with a separate 1.8-second
   activation window.
+- Planning tests each phase against the comfort limit it pushes towards and
+  combines independent temperature uncertainties, so longer reductions in
+  expensive hours can pass the same occupied limits. Preheat compares a +2 °C
+  ROOM increase with the configured maximum.
+- Recovery confirmation compares the room with the Normal reference, so a room
+  cooling towards Normal after a fire no longer delays completion. After 12
+  hours an unsettled stored-heat estimate no longer holds a recovered cycle
+  open; that cycle remains unassessed.
+- During automatic Normal operation, the reduced hot-water thresholds can apply
+  while a published price at least 3 cents/kWh cheaper begins within 12 hours
+  (`controller.dhw_price_hold`, default on). The tank still starts heating at the
+  active start threshold; threshold values are unchanged.
 
 ### EV charging
 

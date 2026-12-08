@@ -151,6 +151,41 @@ test('recovery holds reduced DHW after cold-room fallback releases AUX alone',as
   assert.equal(r.log.some(row=>row.dhwr===true),false,'Restoration does not force circulation');
 });
 
+test('a price-timed Normal DHW hold applies only reduced DHW thresholds and ends when Normal no longer requests it',async t=>{
+  const r=rig(t);
+  const hold={dhwPriceHold:{active:true,reason:'cheaper-period-ahead'}};
+  const first=await r.run('normal',1800000,hold);
+  assert.equal(first.phase,'normal');
+  assert.deepEqual(r.values,{'0203':19,'0212':45,'0208':50,'2201':1},'The tank still starts at the active 45 C threshold');
+  assert.deepEqual(Object.keys(r.h66.status().obligations).sort(),['0208','0212']);
+  assert.deepEqual(r.log.filter(row=>row.commands).map(row=>row.commands),[['normal']]);
+  const writes=r.log.filter(row=>row.native).length;
+  r.advance(15*60000);await r.run('normal',1800000,hold);
+  assert.equal(r.log.filter(row=>row.native).length,writes,'Renewal neither restores nor rewrites the hold');
+  assert.equal(r.h66.status().expiresAt,r.now+1800000);
+  r.advance(15*60000);await r.run('normal');
+  assert.deepEqual(r.values,{'0203':19,'0212':47,'0208':62,'2201':1});
+  assert.deepEqual(r.h66.status().obligations,{});
+});
+
+test('a Normal DHW hold takes over a recovery hold without keeping AUX restricted',async t=>{
+  const r=rig(t);
+  await r.run('reduction');
+  await r.run('recovery',1800000,{recoveryHoldActive:true,recoveryCompressorOnly:true,owner:'synthetic-cycle'});
+  assert.equal(r.values['2201'],2);
+  r.advance(60*60000);
+  await r.run('normal',1800000,{dhwPriceHold:{active:true}});
+  assert.deepEqual(r.values,{'0203':19,'0212':45,'0208':50,'2201':1});
+  assert.deepEqual(Object.keys(r.h66.status().obligations).sort(),['0208','0212']);
+});
+
+test('a Normal DHW hold needs writable native settings and never blocks base Normal',async t=>{
+  const r=rig(t,{native:false});
+  const result=await r.run('normal',1800000,{dhwPriceHold:{active:true}});
+  assert.equal(result.phase,'normal');
+  assert.deepEqual(r.log.filter(row=>row.commands).map(row=>row.commands),[['normal']]);
+});
+
 test('the common recovery deadline restores DHW and native AUX permission without controller refresh',async t=>{
   const r=rig(t,{config:{recoveryHoldMinutes:1}});
   await r.run('reduction');await r.run('recovery',60000,{recoveryHoldActive:true,recoveryCompressorOnly:true});
