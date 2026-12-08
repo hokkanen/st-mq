@@ -73,7 +73,9 @@ the number of fitted parameters. A sent valve command is not confirmed open flow
 Requested-mode compressor-response ratios are separate estimates. Initial ratios
 are engineering assumptions; covered treatment episodes replace them using equal
 episode weights rather than quarter-hour row counts. Independent response checks
-remain separate from these prompt updates.
+remain separate from these prompt updates. Planning applies a treatment's ratio
+for a phase only from three training episodes; reduction and recovery otherwise
+use the best-evidenced ratio for that phase, and preheat the initial ratio.
 Electrical ratings, recovery multiplier, auxiliary-risk allowance and native
 integral/hysteresis settings are also separate from thermal coefficients. Current
 integral and supply shortfall inform only the observed mode and near-term forecast.

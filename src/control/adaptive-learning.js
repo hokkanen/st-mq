@@ -10,7 +10,7 @@ const HOUR = 3_600_000;
 export const MAX_THERMAL_INPUT_GAP_MS = 10 * 60_000;
 const MAX_SAMPLES = 1536;
 const REFIT_RECORDS = 12;
-const MIN_PHASE_EPISODES = 3;
+export const MIN_PHASE_EPISODES = 3;
 const MIN_ACTION_HOURS = 0.2;
 const finite = Number.isFinite;
 const time = value => typeof value === 'number' ? value : Date.parse(value);

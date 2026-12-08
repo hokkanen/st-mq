@@ -446,7 +446,15 @@ observations from an earlier predictor remain useful for physical response and
 measured energy, but its forecast errors do not certify or recalibrate a newer
 predictor. Observed response ratios may exceed two when real compressor runtime
 contradicts a small Normal-demand estimate; physical duty remains bounded to
-zero through one.
+zero through one. Plan simulation uses a treatment's own phase response only
+after at least three training episodes. Until then reduction and recovery use
+the phase estimate with the most episodes, because the same native settings
+apply whatever preceded them; preheat, and any phase without such evidence, uses
+the initial response. A single episode therefore cannot make a treatment's
+recovery look free. Recovery runs at least as hard as Normal would
+from the cycle's own state, and its extra response only repays heat the cycle
+withheld from Normal; once repaid it is Normal operation, so recovery cannot
+appear as storage credited against later prices.
 
 A new cycle's conservative benefit must exceed the configured minimum saving,
 plus the temperature deviation, cycle start and duration penalties. The
