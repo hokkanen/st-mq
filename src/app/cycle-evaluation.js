@@ -9,21 +9,32 @@ const HOUR = 3600000, number = Number.isFinite;
 const RECOVERY_INTEGRAL_DROP = 60;
 const RECOVERY_INTEGRAL_DWELL_MS = 15 * 60_000;
 const RECOVERY_MAX_COOLING_C = 0.15;
+/** Stored-heat observer and Normal reference are separate model integrations;
+ * their latent difference can drift instead of settling. After this long the
+ * measured room alone confirms control recovery, and the cycle closes
+ * without a savings assessment. */
+export const RECOVERY_STORED_HEAT_GRACE_MS = 12 * HOUR;
 
-export function recoveryConfirmation(cycle, { now, previousAt, settled, indoorLowerC, integral }) {
+/** Recovery is stable while the room is not losing ground against the Normal
+ * counterfactual. The room's lead over that reference is capped at the cooling
+ * allowance, so a warmer house cooling towards Normal (for example a fading
+ * fire) is not mistaken for an unfinished recovery. */
+export function recoveryConfirmation(cycle, { now, previousAt, settled, indoorLowerC, referenceIndoorC, integral }) {
   const previous = cycle.recoveryConfirmation;
   const initialIntegral = cycle.plan.initialState.integral;
   const integralLow = number(integral) && number(initialIntegral) && integral < initialIntegral - RECOVERY_INTEGRAL_DROP;
   const continuingDip = now - previousAt <= H66_MAX_AGE_MS ? previous?.integralBelowSince : null;
   const integralBelowSince = integralLow ? continuingDip ?? now : null;
   const sustainedDip = integralBelowSince !== null && now - integralBelowSince >= RECOVERY_INTEGRAL_DWELL_MS;
-  // A cycle created before this rule has no peak for its old confirmation hour.
-  const peak = number(cycle.stableSince) ? previous?.peakIndoorC : null;
-  const cooling = number(peak) && indoorLowerC < peak - RECOVERY_MAX_COOLING_C - 1e-9;
-  const stable = settled && !cooling && !sustainedDip;
+  const leadC = number(indoorLowerC) && number(referenceIndoorC)
+    ? Math.min(indoorLowerC - referenceIndoorC, RECOVERY_MAX_COOLING_C) : null;
+  // A confirmation hour saved without its lead starts again on a qualifying sample.
+  const peak = number(cycle.stableSince) ? previous?.peakLeadC : null;
+  const cooling = number(peak) && (!number(leadC) || leadC < peak - RECOVERY_MAX_COOLING_C - 1e-9);
+  const stable = settled && number(leadC) && !cooling && !sustainedDip;
   return {
     stableSince: stable ? (number(peak) ? cycle.stableSince : now) : null,
-    recoveryConfirmation: { peakIndoorC: stable ? Math.max(peak ?? indoorLowerC, indoorLowerC) : null, integralBelowSince },
+    recoveryConfirmation: { peakLeadC: stable ? Math.max(peak ?? leadC, leadC) : null, integralBelowSince },
     integralLow,
   };
 }
@@ -174,7 +185,7 @@ export function matchesFloorLeaseExpiry(cycle, expiry) {
 
 /** All historical traversal stays here. Peak memory is one evidence page and
  * its predictor steps, independent of cycle length. No evidence is truncated. */
-export function assessCycle(store, { id, count, now, fireplaceEvents = [] }) {
+export function assessCycle(store, { id, count, now, fireplaceEvents = [], storedHeatUnsettled = false }) {
   const cycle = store.cycleById({ id });
   if (!cycle || cycle.observationCount !== count || cycle.status !== 'active') throw new Error('Cycle assessment became stale');
   const a = cycle.actual, schedule = cycle.executionSchedule ?? cycle.plan.schedule;
@@ -239,7 +250,7 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [] }) {
   if (!originalCoverage) predicted = null;
   const originalRecoveryAvailable = Boolean(predicted);
   const boundedRecovery = Boolean(cycle.observerState?.upper);
-  const comparableSpace = !boundedRecovery && floorTreatmentComparable && a.routeMissingHours <= 0.001 && a.routeCoveredHours > 0
+  const comparableSpace = !boundedRecovery && !storedHeatUnsettled && floorTreatmentComparable && a.routeMissingHours <= 0.001 && a.routeCoveredHours > 0
     && !cycle.fireplaceCorrectionRevision && (!firePresent || fireplaceEvidenceReady(cycle.plan.model));
   const phases = [...phaseSet];
       cycle.assessment = { profitCents: comparableSpace ? reference.spaceHeatingCostCents - a.spaceHeatingCostCents : null,
@@ -251,6 +262,7 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [] }) {
         uncertaintyCents: Math.max(5, reference.uncertaintyCents + (a.metered ? 0 : Math.abs(a.costCents) * 0.35)),
         basis: comparableSpace ? 'estimated-space-heating-execution-and-reference'
           : boundedRecovery ? 'unassessed-thermal-input-gap'
+          : storedHeatUnsettled ? 'unassessed-stored-heat-not-settled'
           : !floorTreatmentComparable ? 'unassessed-floor-treatment-not-confirmed'
           : cycle.fireplaceCorrectionRevision ? 'unassessed-corrected-fireplace-history'
           : firePresent && !fireplaceEvidenceReady(cycle.plan.model) ? 'unassessed-fireplace-response' : 'unassessed-missing-space-heating-attribution',
@@ -259,6 +271,7 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [] }) {
         calibrationBasis: 'Executed actions and contemporaneous weather estimates; frozen model',
         temperatureCoverage: cycle.temperatureCoverage,
         recoveryBasis: boundedRecovery ? 'Comparable room temperature and lower bounds on stored heat, held for one covered hour after telemetry returned'
+          : storedHeatUnsettled ? 'Comparable measured room temperature held for one hour after the stored-heat grace period; modelled stored heat had not settled, so no saving is assessed'
           : 'Comparable room temperature and reserve reconstructed with the frozen cycle model, and selected slab when configured, held for one hour; DHW service excluded',
         referenceLabel: cycle.plan.referenceLabel, assessedAt: now };
       const episode = { id: cycle.id, treatmentKey: cycle.treatmentKey ?? 'native', complete: true, recoveryComplete: true, startedAt: cycle.startedAt, endedAt: now,
@@ -288,7 +301,7 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [] }) {
           basis:'frozen-advance-forecast',adjusted:Boolean(cycle.adjustments?.length)},
         phases: phases,
         provenance: { basis: 'committed-history', forecastAlgorithm: cycle.plan.algorithmVersion ?? 'unversioned-frozen-forecast', forecastVersion: cycle.lastForecastVersion ?? null } };
-      if (boundedRecovery || !floorTreatmentComparable
+      if (boundedRecovery || storedHeatUnsettled || !floorTreatmentComparable
         || cycle.fireplaceCorrectionRevision || firePresent && !fireplaceEvidenceReady(cycle.plan.model)) {
         // The covered response can still contribute. Recovery bounds and
         // uncertain inputs cannot calibrate energy or certify advance forecasts.

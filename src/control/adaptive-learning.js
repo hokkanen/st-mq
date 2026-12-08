@@ -188,7 +188,10 @@ export function predictEquipmentDuty(model, state, inputs = {}, dtHours = 0.25) 
 }
 
 /** Empirical trajectory-error envelope in degrees C. This is not a confidence
- * probability. Beyond checked horizons, uncertainty grows rather than saturates. */
+ * probability. Beyond checked horizons, uncertainty grows rather than saturates.
+ * The trajectory envelope and each separately sourced allowance are combined
+ * in quadrature: they describe independent error sources, and a linear sum
+ * would assume every source reaches its own worst case in the same direction. */
 export function thermalUncertaintyC(model, hours, inputs = {}) {
   const duration = Math.max(0, finite(hours) ? hours : 0);
   const points = model?.uncertainty?.points ?? [];
@@ -212,8 +215,8 @@ export function thermalUncertaintyC(model, hours, inputs = {}) {
     * source.heatKw * source.relativeUncertainty * Math.sqrt(duration) * 0.25;
   // Stored heat and its uncertainty persist when the valve override ends.
   const floorAllowance = model?.floor?.enabled ? 0.15 * Math.sqrt(duration) : 0;
-  return base + sourceAllowance + floorAllowance + (unknownAction ? 0.1 * Math.sqrt(duration) : 0)
-    + (missingSolar ? 0.08 * Math.sqrt(duration) : 0) + fireAllowance;
+  return Math.hypot(base, sourceAllowance, floorAllowance, unknownAction ? 0.1 * Math.sqrt(duration) : 0,
+    missingSolar ? 0.08 * Math.sqrt(duration) : 0, fireAllowance);
 }
 
 /** reserveC is an absolute latent building-temperature proxy with an initial hypothesis.

@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { appendLearningRecord } from './committed-learning.js';
 import { evaluateCyclePair, phaseAt, trialCostScenarios } from '../control/planner.js';
 import { advanceReference, observedState, missingCycleThermalInput, rebuildCycleWorking, assessCycle, matchesFloorLeaseExpiry,
-  initialTrialCostPrefix, advanceTrialCostPrefix, recoveryConfirmation } from './cycle-evaluation.js';
+  initialTrialCostPrefix, advanceTrialCostPrefix, recoveryConfirmation, RECOVERY_STORED_HEAT_GRACE_MS } from './cycle-evaluation.js';
 import { fireplaceEpisodeAffected } from './fireplace-inputs.js';
 import { normalOperationHours } from '../control/heating-trials.js';
 import { indoorAvailability, measuredIndoorEndpoint, initialTemperatureCoverage, advanceTemperatureCoverage, temperatureCoverageUsable, TRIAL_TEMPERATURE_GAP_MS } from '../domain/temperature-coverage.js';
@@ -429,15 +429,21 @@ export class CycleTracker {
     const measuredRecovery = number(measuredIndoorEndpoint(sample)) && !controlIndoor?.estimated;
     const waitingForTemperature = cycle.temperatureCoverage.initialMeasured
       && cycle.temperatureCoverage.maximumGapMs <= TRIAL_TEMPERATURE_GAP_MS && !measuredRecovery;
-    const settled = rows.every(row => !missingCycleThermalInput(cycle, row))
+    const roomSettled = rows.every(row => !missingCycleThermalInput(cycle, row))
       && !waitingForTemperature && (!temperatureCoverageUsable(cycle.temperatureCoverage) || measuredRecovery && rows.every(row => row.temperatureAvailable))
       && number(recoveryIndoor) && number(sourceUncertainty)
       && (!controlIndoor?.estimated || now <= controlIndoor.validUntil)
-      && indoorLowerC >= reference.endState.indoorC - 0.2
-      && number(reserve) && reserve - sourceUncertainty >= reference.endState.reserveC - 0.25
+      && indoorLowerC >= reference.endState.indoorC - 0.2;
+    const storedHeatSettled = number(reserve) && reserve - sourceUncertainty >= reference.endState.reserveC - 0.25
       && (!cycle.plan.model.floor?.enabled || number(cycle.observerState?.slabC)
         && cycle.observerState.slabC - sourceUncertainty >= reference.endState.slabC - 0.25);
-    const confirmation = recoveryConfirmation(cycle, { now, previousAt: previous.timestamp, settled, indoorLowerC, integral: equipment.integral });
+    // Latent stored heat cannot hold the cycle open indefinitely. After the
+    // grace period the measured room confirms control recovery on its own;
+    // the assessment then reports no savings for an unsettled latent state.
+    const storedHeatGrace = now - schedule.reductionEnd >= RECOVERY_STORED_HEAT_GRACE_MS;
+    const settled = roomSettled && (storedHeatSettled || storedHeatGrace);
+    const confirmation = recoveryConfirmation(cycle, { now, previousAt: previous.timestamp, settled, indoorLowerC,
+      referenceIndoorC: reference.endState.indoorC, integral: equipment.integral });
     cycle.stableSince = confirmation.stableSince;
     cycle.recoveryConfirmation = confirmation.recoveryConfirmation;
     if (!confirmation.integralLow && cycle.stableSince !== null && now - cycle.stableSince >= HOUR && now - schedule.reductionEnd >= HOUR
@@ -458,7 +464,8 @@ export class CycleTracker {
         return { id: cycle.id, complete: false, recoveryComplete: false };
       }
       this.save(cycle);
-      const job = { id: cycle.id, count: cycle.observationCount, now, fireplaceEvents: this.events(cycle) };
+      const job = { id: cycle.id, count: cycle.observationCount, now, fireplaceEvents: this.events(cycle),
+        ...(storedHeatSettled ? {} : { storedHeatUnsettled: true }) };
       return this.store.path === ':memory:' ? this.complete(job,assessCycle(this.store,job)) : { assessmentJob: job };
     }
     this.save(cycle); return null;

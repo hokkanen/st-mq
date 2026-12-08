@@ -141,6 +141,6 @@ test('configured slab uncertainty remains after override release throughout reco
   const inputs = { supplyC: 35, brineC: 0, compressorDuty: 0.5, solarRadiationWm2: 0 };
   const base = thermalUncertaintyC(unconfigured, 4, inputs);
   for (const [phase, floorOverrideMode] of [['preheat', 'on'], ['reduction', 'off'], ['recovery', 'off'], ['normal', 'off']]) {
-    near(thermalUncertaintyC(configured, 4, { ...inputs, phase, floorOverrideMode }), base + 0.3);
+    near(thermalUncertaintyC(configured, 4, { ...inputs, phase, floorOverrideMode }), Math.hypot(base, 0.3));
   }
 });

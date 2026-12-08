@@ -204,7 +204,7 @@ test('missing or damaged current working caches rebuild exactly without restarti
   }
 });
 
-test('reopening a cycle preserves its recovery temperature peak and integral dip', async t => {
+test('reopening a cycle preserves its recovery lead over Normal and integral dip', async t => {
   const { store, tracker } = fixture(t, { file: true, reductionHours: 0.5, integral: -17 });
   const at = minute => START + minute * 60_000;
   tracker.record(sample(at(30), { indoorC: 21.25 }), at(30), { equipment: { integral: -77 } });
@@ -217,12 +217,40 @@ test('reopening a cycle preserves its recovery temperature peak and integral dip
   try {
     const resumed = new CycleTracker({ store: reopened, input: 'synthetic' });
     assert.equal(resumed.active().stableSince, at(30));
-    assert.deepEqual(resumed.active().recoveryConfirmation, { peakIndoorC: 21.25, integralBelowSince: at(35) });
+    assert.deepEqual(resumed.active().recoveryConfirmation, { peakLeadC: 0.15, integralBelowSince: at(35) });
     resumed.record(sample(at(50), { indoorC: 21.2 }), at(50), { equipment: { integral: -80 } });
     assert.equal(resumed.active().stableSince, null);
   } finally {
     await reopened.close();
   }
+});
+
+test('a recovered room closes the cycle unassessed when modelled stored heat drifts beyond the grace period', t => {
+  const { tracker } = fixture(t, { reductionHours: 6 });
+  tracker.config.recoveryTimeoutHours = 48;
+  // A deep invented reduction leaves the observer's latent reserve far behind
+  // the Normal reference; the measured room then returns to Normal at once.
+  let episode = null, quarter = 1;
+  for (; quarter <= 24 * 4 && tracker.active(); quarter++) {
+    const at = START + quarter * HOUR / 4;
+    episode = tracker.record(sample(at, { indoorC: at <= START + 6 * HOUR ? 15 : 21 }), at) ?? episode;
+    if (at === START + 17 * HOUR) {
+      const cycle = tracker.active();
+      assert.ok(cycle, 'The latent state keeps the cycle open before the grace period ends');
+      assert.ok(cycle.observerState.reserveC < cycle.referenceState.reserveC - 0.25, 'The fixture needs an unsettled latent state');
+    }
+  }
+  const endedAt = START + (quarter - 1) * HOUR / 4;
+  assert.equal(tracker.active(), null);
+  assert.ok(endedAt >= START + 18 * HOUR, 'The room confirms recovery alone only after the grace period');
+  assert.ok(endedAt <= START + 19.25 * HOUR, 'One measured room hour after the grace period completes it');
+  assert.equal(episode.complete, false);
+  assert.equal(episode.responseComplete, true);
+  assert.equal(episode.forecastValidation.eligible, false);
+  const cycle = tracker.store.cycleById({ id: episode.id });
+  assert.equal(cycle.status, 'completed');
+  assert.equal(cycle.assessment.basis, 'unassessed-stored-heat-not-settled');
+  assert.equal(cycle.assessment.profitCents, null);
 });
 
 test('a previously saved confirmation hour needs a qualifying sample under the new rule', t => {
