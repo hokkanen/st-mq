@@ -96,8 +96,9 @@ the independent feature controls and Garage local temperature regulation.
    Transfer defaults are stored excluding VAT and yield day/night **3.34/1.96**,
    seasonal winter daytime/other **4.17/2.07 c/kWh including VAT**. Day/night stays
    selected. All four amounts and the tariff are configurable.
-9. Set the occupied preferred drop with `controller.max_drop_c` (default **1.5°C**).
-   It does not constrain away cooling. Permanent settings are reported in the UI;
+9. Set the occupied maximum drop with `controller.max_drop_c` (default **1.0°C**).
+   Cycles use this budget only where the saving outweighs the temperature deviation
+   penalty, so most reductions stay well inside it. It does not constrain away cooling. Permanent settings are reported in the UI;
    change them in options, then use **Data & settings → Connections & configuration
    → Configuration → Check & review configuration**, inspect the diff, then choose
    **Apply reviewed configuration** (admin only).

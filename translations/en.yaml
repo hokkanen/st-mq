@@ -48,9 +48,11 @@ configuration:
           garage doors and everyday charging controls. Native heat-pump settings,
           equipment tests, configuration and database exports require admin access.
       max_drop_c:
-        name: Preferred occupied temperature drop (°C)
+        name: Maximum occupied temperature drop (°C)
         description: >-
-          Preferred drop of the configured indoor average below its learned normal-heating reference.
+          Largest drop of the configured indoor average below its learned normal-heating
+          reference that an occupied cycle may plan (default 1.0). Cycles use this budget only
+          where the saving outweighs the temperature deviation penalty.
           Away periods have no comfort-drop limit. Away and Pause deadlines
           are dashboard controls, not configuration defaults.
       learning_trial_target_per_day:

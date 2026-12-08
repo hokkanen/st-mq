@@ -188,8 +188,11 @@ sun-angle pseudo-observations are invented.
 Held readings are not independent new sensor observations. Genuine report lineage
 limits which temperature changes supply new fitting evidence, while integrated
 heat inputs retain their complete elapsed time. Fitting scores temperatures along later trajectories, separated from training
-by a 12-hour embargo. It compares the candidate with the previous model and holding
-the initial temperature. The split rolls with recent observations, even when few
+by a 12-hour embargo. A candidate must stay within the absolute error limits and
+predict those trajectories no worse than the model in use. Holding the initial
+temperature is reported for context but is not an acceptance test: a house held
+within a few tenths of a degree makes that comparison unwinnable without measuring
+model quality. The split rolls with recent observations, even when few
 actions complete. Equipment-response validation still requires later complete
 episodes. A bounded telemetry interruption can preserve the causal warm-up and
 the usable parts of a Normal trajectory. Intervals spanning the gap add no
