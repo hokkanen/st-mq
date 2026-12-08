@@ -535,6 +535,20 @@ remain required.
   transaction, rollback must retain the version 6 codec and original replies,
   rather than removing its marker or discarding newly recorded history.
 
+- **2026-12-08 — Home fitting that can learn this house, algorithm 22 → 23.**
+  The owner approved the installation-only conversion for the heating audit.
+  Algorithm 23 fits loss and heat response jointly by damped Gauss-Newton steps,
+  accepts a fit that is no worse than the model planning would otherwise keep
+  (within the unchanged absolute error limits), treats a modelled fire release up
+  to 0.2 kg/h as a known input and always excludes a fire's onset. SQLite schema
+  37 and journaled layout 32 stay unchanged. Preserve observations, learning
+  values and configuration, forecasts with their original algorithm labels,
+  source clocks, database and pair identity, restoration duties and control
+  intent. Derived checkpoints and coefficient histories are rebuilt and the
+  operational replication journal is re-anchored, with the original chain kept
+  in verified backups. The slave receives a fresh verified snapshot. This grants
+  no runtime converter or mixed-version reader.
+
 ## Version discipline
 
 [F9](../AGENTS.md#f9) and [production upgrades](pairing.md#software-upgrades)
@@ -543,7 +557,7 @@ Original observations, frozen forecasts and correction provenance keep their
 historical meaning; learning changes explicitly identify retained evidence,
 supported rebuilds or a new learning epoch.
 
-The 1.0.0 Home learning algorithm is `committed-house-v22-rolling-fit-bounded-input-gaps`,
+The 1.0.0 Home learning algorithm is `committed-house-v23-fire-onset-incumbent-gauss-newton`,
 with thermal model version 4. A fresh database uses the explicit initial seed.
 An intact database from a private build with the same schema and algorithm can
 carry its existing history into 1.0.0. Incompatible development databases remain

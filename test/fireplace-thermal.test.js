@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { FIREPLACE_HORIZON_MS, FIREPLACE_RESPONSE, fireplaceActive, fireplaceIntegral, fireplaceRate, fireplaceBurnGroups,
-  fireplaceInfluence, fireplaceAffectsLearning } from '../src/domain/fireplace.js';
+  fireplaceInfluence, fireplaceAffectsLearning, FIREPLACE_RELEVANCE } from '../src/domain/fireplace.js';
 import { initialAdaptiveModel, predictThermalStep, restoreAdaptiveCheckpoint, evaluateThermalModel,
   fitAdaptiveModel, fireplaceEvidenceReady, thermalEvidenceReady, fireplaceGainUncertainty, actionEvidenceReady } from '../src/control/adaptive-learning.js';
 import { updateComfortLearning } from '../src/control/learning.js';
@@ -61,8 +61,12 @@ test('relevance aggregates small tails without shortening their response or eras
   assert.equal(single.relevant, false);
   assert.equal(pooled.relevant, true, 'Two individually negligible residuals must be assessed together');
   assert.equal(pooled.remainingKgEquivalent, 2 * single.remainingKgEquivalent);
-  assert.equal(fireplaceAffectsLearning({ fireplaceActive: true, fireplaceKgPerHour: single.rateKgPerHour }), false);
-  assert.equal(fireplaceAffectsLearning({ fireplaceKgPerHour: pooled.rateKgPerHour }), true);
+  // Learning pools tails the same way against its own, larger clean-rate tolerance.
+  const tailAt = start + 24 * HOUR, singleTail = fireplaceInfluence([first], tailAt).rateKgPerHour;
+  assert.ok(singleTail < FIREPLACE_RELEVANCE.cleanRateKgPerHour && 2 * singleTail > FIREPLACE_RELEVANCE.cleanRateKgPerHour);
+  assert.equal(fireplaceAffectsLearning({ fireplaceActive: true, fireplaceKgPerHour: singleTail }), false);
+  assert.equal(fireplaceAffectsLearning({ fireplaceKgPerHour: fireplaceInfluence([first, second], tailAt).rateKgPerHour }), true);
+  assert.equal(fireplaceAffectsLearning({ fireplaceKgPerHour: pooled.rateKgPerHour }), false);
   const zeroGain = initialAdaptiveModel(); zeroGain.parameters.fireplaceCPerKg = 0;
   assert.equal(fireplaceGainUncertainty(zeroGain), 0.15);
   assert.equal(fireplaceInfluence([first], start, { gainCPerKg: 0,
@@ -125,7 +129,7 @@ function burnFixture({ confounded = false, repeated = false, daily = false, unkn
     parameterEvidence: { lossPerHour: { status: 'identified' }, hydronicCPerKwh: { status: 'identified' } } };
   if (daily) delete model.validation.fireplaceFreeSamples;
   const trueModel = structuredClone(model); trueModel.parameters.fireplaceCPerKg = 0.3;
-  const events = noFire ? [] : daily ? Array.from({ length: 16 }, (_, i) => event(`daily-${i}`, i * 24, [2, 8, 4, 10][i % 4]))
+  const events = noFire ? [] : daily ? Array.from({ length: 16 }, (_, i) => event(`daily-${i}`, i * 24, [4, 16, 8, 20][i % 4]))
     : repeated ? [event('one', 8 * 24), event('second-same-time', 8 * 24)]
     : Array.from({ length: 11 }, (_, i) => event(`burn-${i}`, (8 + i * 2) * 24));
   let state = { indoorC: 21, reserveC: 21 };

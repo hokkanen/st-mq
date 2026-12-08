@@ -1,7 +1,7 @@
 import { advanceCycleEvaluation, preheatLeaseOwner, trialCostScenarios } from '../control/planner.js';
 import { predictThermalStep, fireplaceEvidenceReady, advanceThermalBounds, MAX_THERMAL_INPUT_GAP_MS } from '../control/adaptive-learning.js';
 import { initialTemperatureCoverage, advanceTemperatureCoverage } from '../domain/temperature-coverage.js';
-import { fireplaceRate, fireplaceAffectsLearning } from '../domain/fireplace.js';
+import { fireplaceRate, fireplaceOnset, fireplaceAffectsLearning } from '../domain/fireplace.js';
 import { H66_MAX_AGE_MS } from '../domain/reading-freshness.js';
 import { evidenceTime } from '../domain/time-evidence.js';
 
@@ -214,7 +214,8 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [], store
     const predictionIntervals = [];
     for (const row of rows) {
       phaseSet.add(row.phase);
-      firePresent ||= fireplaceAffectsLearning({ fireplaceKgPerHour: fireplaceRate(fireplaceEvents,row.start,row.end) });
+      firePresent ||= fireplaceAffectsLearning({ fireplaceKgPerHour: fireplaceRate(fireplaceEvents,row.start,row.end),
+        fireplaceOnset: fireplaceOnset(fireplaceEvents,row.start,row.end) });
       // The confirmed native expiry and the host plan use different clocks.
       // Accept the recorded OFF interval during the handoff from that receipt.
       const floorConfirmed = row.phase === 'preheat'

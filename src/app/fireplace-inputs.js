@@ -1,4 +1,4 @@
-import { fireplaceRate, fireplaceActive, FIREPLACE_HORIZON_MS } from '../domain/fireplace.js';
+import { fireplaceRate, fireplaceActive, fireplaceOnset, FIREPLACE_HORIZON_MS } from '../domain/fireplace.js';
 import { learningPrefixRanges } from '../recovery/learning-prefix.js';
 
 const instant = value => typeof value === 'number' ? value : Date.parse(value);
@@ -77,6 +77,8 @@ export function withFireplaceInputs(sample, { fireplaceEvents = [], fireplaceSta
   const ignitions = fireplaceEvents.filter(event => instant(event.litAt ?? event.at) >= start && instant(event.litAt ?? event.at) < end);
   if (ignitions.length) result.fireplaceIgnitions = ignitions.map(({ id, litAt, at, kg }) => ({ id, litAt: litAt ?? at, kg }));
   else delete result.fireplaceIgnitions;
+  if (fireplaceOnset(fireplaceEvents, start, end)) result.fireplaceOnset = true;
+  else delete result.fireplaceOnset;
   if (sample.inputSegments) result.inputSegments = sample.inputSegments.flatMap(segment => {
     const boundaries = [...new Set([segment.start, segment.end, ...ignitions.map(event => instant(event.litAt ?? event.at))])]
       .filter(at => at >= segment.start && at <= segment.end).sort((a, b) => a - b);
@@ -84,6 +86,8 @@ export function withFireplaceInputs(sample, { fireplaceEvents = [], fireplaceSta
       const durationHours = (to - boundaries[i]) / HOUR;
       const split = { ...segment, start: boundaries[i], end: to, durationHours,
         fireplaceKgPerHour: fireplaceRate(fireplaceEvents, boundaries[i], to) };
+      if (fireplaceOnset(fireplaceEvents, boundaries[i], to)) split.fireplaceOnset = true;
+      else delete split.fireplaceOnset;
       for (const key of ['energyKwh', 'compressorKwh', 'spaceHeatingAuxKwh', 'dhwAuxKwh', 'hydronicHeatKwh'])
         if (Number.isFinite(segment[key])) split[key] = segment[key] * (to - boundaries[i]) / (segment.end - segment.start);
       return split;
