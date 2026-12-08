@@ -4,6 +4,8 @@ import { validateExecutorState } from '../domain/heating-control-state.js';
 import { createWriteScope } from '../storage/write-scope.js';
 
 const REFRESH_MS = 600_000;
+/** DHW start and stop registers, the only settings a price-timed Normal hold owns. */
+const DHW_PRICE_HOLD_SETTINGS = Object.freeze(['0212', '0208']);
 const copy = value => structuredClone(value);
 const time = value => typeof value === 'number' ? value : Date.parse(value);
 const failure = (code, message) => Object.assign(new Error(message), { code });
@@ -619,7 +621,8 @@ export class Executor {
       ...(phase === 'recovery' ? { recoveryHoldActive: false, recoveryHoldUntil: decision.recoveryHoldUntil,
         recoveryCompressorOnly: false, recoveryFallbackReason: decision.recoveryFallbackReason
         ?? (decision.recoveryCompressorOnly ? 'native-settings-unavailable' : null) } : {}),
-    }, decision.commands);
+    }, decision.commands, { dhwPriceHoldUntil: phase === 'normal' && decision.dhwPriceHold?.active === true
+      && actionExpired() === false ? expiresAt : null });
     if (phase === 'preheat') {
       const status = phaseReadiness;
       if (!status?.controlsReady || status.writesEnabled !== true)
@@ -715,12 +718,23 @@ export class Executor {
     return this.result(phase, refresh || native?.changed?.length > 0, { native,
       ...(native ? {} : { nativeSettings: 'unavailable; base tariff reduction only' }) });
   }
-  async normal(now, phase = 'normal', detail = {}, commands = []) {
-    if (this.state.legacyOutstanding || Object.keys(this.h66?.status(now).obligations ?? {}).length) {
+  async normal(now, phase = 'normal', detail = {}, commands = [], { dhwPriceHoldUntil = null } = {}) {
+    // A price-timed DHW hold keeps only its own reduced DHW thresholds; any
+    // other native ownership is restored first. The hold renews its bounded
+    // lease each update and lapses to native thresholds if updates stop.
+    const native0 = this.h66?.status(now);
+    const holdDhw = phase === 'normal' && Number.isFinite(dhwPriceHoldUntil) && native0?.controlsReady === true
+      && native0.writesEnabled === true && native0.restorationPending !== true;
+    const owned = Object.keys(native0?.obligations ?? {}).filter(index => !holdDhw || !DHW_PRICE_HOLD_SETTINGS.includes(index));
+    if (this.state.legacyOutstanding || owned.length) {
       const restored = await this.restoreInternal({ now, phase, reason: phase, detail, preserveManualDhwr: true });
-      if (restored.restorationPending || !commands.includes('circulation')) return restored;
+      if (restored.restorationPending || !commands.includes('circulation') && !holdDhw) return restored;
     }
-    const native = this.h66 ? await this.h66.setPhase({ phase, now }) : null;
+    let native = null;
+    if (holdDhw) {
+      try { native = await this.h66.setPhase({ phase, holdDhwReduced: true, now, expiresAt: dhwPriceHoldUntil }); }
+      catch (error) { native = { status: 'failed', code: error.code ?? 'H66_WRITE_FAILED', dhwPriceHold: true }; }
+    } else if (this.h66) native = await this.h66.setPhase({ phase, now });
     const pulse = commands.includes('circulation') && now >= this.state.pulseUntil;
     const refresh = pulse || this.state.phase !== phase || this.state.acknowledgedAt == null || now - this.state.acknowledgedAt >= REFRESH_MS;
     if (refresh) await this.publish(pulse ? ['circulation', 'normal'] : ['normal'], now);

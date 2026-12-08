@@ -755,6 +755,28 @@ cannot make an older cycle complete. Missing thermal evidence prevents a reserve
 claim. Gaps/timeouts produce incomplete attempts, which remain visible with their
 covered costs and missing-data counts.
 
+## Price-timed hot water
+
+During automatic Home control in Normal operation, outside a Home cycle, ST-MQ
+can apply the same reduced DHW pair while a cheaper published period is close
+(`controller.dhw_price_hold`, default on). The hold is active while a published
+all-in price at least **3 cents/kWh** lower starts within the next **12 hours**.
+DHW start then stays at the lower of 45 °C and its normal setting, and the stop
+register stays at 50 °C. The native thresholds return in the cheaper period, so a
+tank that has cooled reheats there. The tank always starts heating when it
+reaches the active start threshold, whether reduced or native. Neither threshold
+value changes; only the timing of the reduced pair does. Missing current or
+later prices never start a hold.
+
+Preheat, Pause, manual settings, forced Normal, disabled automatic control and
+unavailable writable native settings keep native DHW service. Reduction and the
+recovery hold already apply the reduced pair. The hold uses the existing
+restoration obligation with a 30-minute lease renewed by each controller update.
+If updates stop, the native thresholds return when the lease expires. The ROOM
+setting stays native, so the Normal ROOM reference continues. Space-heating
+learning and cycle assessments already exclude DHW service, and no saving is
+claimed for the hold.
+
 ## Historical learning values
 
 The chart and **Learning outcomes · Calculated** use the same assessments. Means cover the latest

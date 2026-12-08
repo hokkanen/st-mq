@@ -151,6 +151,47 @@ test('the 45 C hot-water override restores its captured 48/55 C Normal settings 
   assert.deepEqual(restarted.controller.status().obligations, {});
 });
 
+test('a price-timed Normal DHW hold owns only the reduced DHW pair, renews its lease and restores at expiry', async t => {
+  const original = { ...baselines, '0212': 48, '0208': 55 };
+  const r = rig({ values: original }); t.after(() => r.controller.close());
+  const first = await r.controller.setPhase({ phase: 'normal', holdDhwReduced: true, expiresAt: r.now + 30 * 60_000 });
+  assert.deepEqual(first.changed.sort(), ['0208', '0212']);
+  assert.equal(r.native['0212'], 45, 'The tank still starts at the reduced 45 C start threshold');
+  assert.equal(r.native['0208'], 50);
+  assert.equal(r.native['0203'], original['0203']);
+  assert.equal(r.native['2201'], original['2201']);
+  assert.deepEqual(Object.keys(r.controller.status().obligations).sort(), ['0208', '0212']);
+  assert.equal(r.controller.status().phase, 'normal');
+  r.setNow(r.now + 15 * 60_000);
+  for (const index of Object.keys(r.native)) r.feed(index);
+  const renewed = await r.controller.setPhase({ phase: 'normal', holdDhwReduced: true, expiresAt: r.now + 30 * 60_000 });
+  assert.deepEqual(renewed.changed, [], 'Renewal extends the lease without another write');
+  assert.equal(renewed.expiresAt, r.now + 30 * 60_000);
+  r.setNow(r.now + 30 * 60_000);
+  for (const index of Object.keys(r.native)) r.feed(index);
+  await r.controller.reconcile();
+  assert.deepEqual(r.native, original, 'A lapsed lease restores the captured native thresholds');
+  assert.deepEqual(r.controller.status().obligations, {});
+  await assert.rejects(r.controller.setPhase({ phase: 'normal', holdDhwReduced: true, compressorOnly: true, expiresAt: r.now + 60_000 }),
+    { code: 'H66_PHASE_INVALID' });
+});
+
+test('a Normal DHW hold returns recovery AUX ownership and plain Normal restores the hold', async t => {
+  const original = { ...baselines, '0212': 48, '0208': 55 };
+  const r = rig({ values: original }); t.after(() => r.controller.close());
+  await r.controller.setPhase({ phase: 'recovery', holdDhwReduced: true, compressorOnly: true, expiresAt: r.now + 60_000 });
+  assert.equal(r.native['2201'], 2);
+  r.setNow(r.now + 1000);
+  await r.controller.setPhase({ phase: 'normal', holdDhwReduced: true, expiresAt: r.now + 30 * 60_000 });
+  assert.equal(r.native['2201'], original['2201'], 'Normal never keeps the AUX restriction');
+  assert.equal(r.native['0212'], 45);
+  assert.deepEqual(Object.keys(r.controller.status().obligations).sort(), ['0208', '0212']);
+  r.setNow(r.now + 1000);
+  await r.controller.setPhase({ phase: 'normal' });
+  assert.deepEqual(r.native, original);
+  assert.deepEqual(r.controller.status().obligations, {});
+});
+
 test('H66 logs confirmed writes but omits unchanged reduction and recovery passes', async t => {
   const original = { ...baselines, '0212': 48, '0208': 55 };
   const r = rig({ values: original }); t.after(() => r.controller.close());

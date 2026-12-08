@@ -70,6 +70,7 @@
       "max_trial_cost_cents": 150,
       "recovery_timeout_hours": 48,
       "recovery_compressor_only": true,
+      "dhw_price_hold": true,
       "recovery_hold_minutes": 60,
       "recovery_comfort_margin_c": 0.5,
       "floor_thermal_priors": {
@@ -582,6 +583,7 @@
       "max_trial_cost_cents": "int(0,1000)",
       "recovery_timeout_hours": "int(4,168)",
       "recovery_compressor_only": "bool",
+      "dhw_price_hold": "bool",
       "recovery_hold_minutes": "int(1,240)",
       "recovery_comfort_margin_c": "float(0,1)",
       "floor_thermal_priors": {

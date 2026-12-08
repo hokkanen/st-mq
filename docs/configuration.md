@@ -762,6 +762,11 @@ For example, a sparse installation override for that allowance is:
 }
 ```
 
+`controller.dhw_price_hold` (default `true`) lets automatic Home control apply
+the existing reduced DHW thresholds during Normal operation while a cheaper
+published period follows within 12 hours. Threshold values are unchanged; see
+[price-timed hot water](learning-and-control.md#price-timed-hot-water).
+
 Home's shared `controller.max_drop_c` and `controller.max_rise_c` apply to the
 configured indoor average around its single learned normal-temperature reference.
 The strategy changes selection within these bounds; it never widens them.
