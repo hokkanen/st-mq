@@ -46,7 +46,13 @@ changes from published 0.9.5.
   (`controller.home_discomfort_cents_per_degree_squared_hour`). The planner and the
   continuation exit maximize the conservative saving net of this price, so a
   cycle uses the permitted drop only where the saving outweighs it.
-- Home thermal fitting runs about twice as fast with identical results.
+- Home learning (algorithm 23) fits house loss and heating response jointly, so
+  it can learn a house that responds more slowly than its starting estimates.
+  A fit is accepted when it predicts later temperatures no worse than the model
+  in use, within the existing absolute error limits; validated coefficients
+  change only for a material improvement. Fire release up to 0.2 kg/hour is a
+  known input, and a fire's first hours until its release peak are always
+  excluded from evidence. A fit takes a fraction of the previous time.
 - Recovery confirmation compares the room with the Normal reference, so a room
   cooling towards Normal after a fire no longer delays completion. After 12
   hours an unsettled stored-heat estimate no longer holds a recovered cycle

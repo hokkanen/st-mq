@@ -901,6 +901,95 @@ export function thermalErrorEnvelope(validation) {
     limitation: 'Sampled endpoints only; shorter unsupported horizons inherit a later bound plus the engineering floor, not measured support or between-sample guarantees' } : null;
 }
 
+/** Weight of the squared deviation from the starting estimates, in units of the starting value. */
+const PRIOR_WEIGHT = 0.0001;
+/** Smallest relative objective improvement that justifies changing a coefficient. */
+const MATERIAL_FIT_GAIN = 1e-4;
+/** Holdout trajectory improvement (°C) needed to replace validated coefficients. */
+const MATERIAL_HOLDOUT_GAIN_C = 0.005;
+const priorPenalty = (model, prior, keys) => keys.reduce((sum, key) => sum
+  + ((model.parameters[key] - prior.parameters[key]) / Math.max(0.02, prior.parameters[key])) ** 2, 0) * PRIOR_WEIGHT;
+
+/** Solve a small symmetric positive-definite system by Gaussian elimination. */
+function solveSmall(matrix, vector) {
+  const n = vector.length, a = matrix.map((row, i) => [...row, vector[i]]);
+  for (let column = 0; column < n; column++) {
+    let pivot = column;
+    for (let row = column + 1; row < n; row++) if (Math.abs(a[row][column]) > Math.abs(a[pivot][column])) pivot = row;
+    if (!(Math.abs(a[pivot][column]) > 1e-300)) return null;
+    [a[column], a[pivot]] = [a[pivot], a[column]];
+    for (let row = column + 1; row < n; row++) {
+      const factor = a[row][column] / a[column][column];
+      for (let k = column; k <= n; k++) a[row][k] -= factor * a[column][k];
+    }
+  }
+  const x = new Array(n).fill(0);
+  for (let row = n - 1; row >= 0; row--) {
+    let sum = a[row][n];
+    for (let k = row + 1; k < n; k++) sum -= a[row][k] * x[k];
+    x[row] = sum / a[row][row];
+  }
+  return x.every(finite) ? x : null;
+}
+
+/** Damped Gauss-Newton (Levenberg-Marquardt) refinement of one-step rate
+ * errors plus the prior penalty, one coefficient group at a time. Every
+ * parameter setting scores the same observed intervals, so finite-difference
+ * Jacobian columns align row by row. Returns null without usable intervals. */
+function refineThermalParameters(start, prior, training, { targetC, prepared, firePresent, groups }) {
+  const keys = groups.flat();
+  let model = structuredClone(start), evaluations = 0;
+  const evaluate = (candidate, fireplace) => {
+    evaluations++;
+    const result = evaluateThermalModel(candidate, training, { targetC, rollout: false,
+      excludeFireplace: firePresent && !fireplace, requireWarmup: true, prepared });
+    return { rows: result.predictions, mse: result.mse, score: result.mse + priorPenalty(candidate, prior, keys) };
+  };
+  for (const group of groups.filter(group => group.length)) {
+    const fireplace = group.includes('fireplaceCPerKg');
+    let base = evaluate(model, fireplace);
+    if (!finite(base.score)) return null;
+    let damping = 1e-3;
+    for (let iteration = 0; iteration < 8; iteration++) {
+      const rows = base.rows, totalWeight = rows.reduce((sum, row) => sum + (row.weight ?? 1), 0);
+      const residual = rows.map(row => (row.actualC - row.predictedC) / row.dt * Math.sqrt(row.weight ?? 1));
+      const columns = [];
+      for (const key of group) {
+        const [lower, upper] = BOUNDS[key], value = model.parameters[key];
+        let step = Math.max(Math.abs(value) * 0.01, (upper - lower) * 1e-4);
+        if (value + step > upper) step = -step;
+        const perturbed = structuredClone(model);
+        perturbed.parameters[key] = value + step;
+        const shifted = evaluate(perturbed, fireplace).rows;
+        if (shifted.length !== rows.length) return null;
+        columns.push(rows.map((row, i) => -(shifted[i].predictedC - row.predictedC) / (step * row.dt) * Math.sqrt(row.weight ?? 1)));
+      }
+      const scale = group.map(key => Math.max(0.02, prior.parameters[key]));
+      const normal = group.map((_, i) => group.map((__, j) => dot(columns[i], columns[j]) / totalWeight
+        + (i === j ? PRIOR_WEIGHT / scale[i] ** 2 : 0)));
+      const gradient = group.map((key, i) => dot(columns[i], residual) / totalWeight
+        + PRIOR_WEIGHT * (model.parameters[key] - prior.parameters[key]) / scale[i] ** 2);
+      let improved = false;
+      for (let attempt = 0; attempt < 6 && !improved; attempt++, damping *= 8) {
+        const delta = solveSmall(normal.map((row, i) => row.map((value, j) => value + (i === j ? damping * normal[i][i] : 0))),
+          gradient.map(value => -value));
+        if (!delta) break;
+        const trial = structuredClone(model);
+        group.forEach((key, i) => { trial.parameters[key] = clamp(model.parameters[key] + delta[i], ...BOUNDS[key]); });
+        if (group.every(key => trial.parameters[key] === model.parameters[key])) break;
+        const next = evaluate(trial, fireplace);
+        // Only a material gain moves a coefficient: churning anchored values for
+        // a negligible improvement would discard evidence that depends on them.
+        if (base.score - next.score > base.score * MATERIAL_FIT_GAIN && next.rows.length === rows.length) {
+          model = trial; base = next; improved = true; damping = Math.max(1e-6, damping / 64);
+        }
+      }
+      if (!improved) break;
+    }
+  }
+  return { model, evaluations };
+}
+
 export function fitAdaptiveModel(cp, config = {}) {
   const byTime = new Map([...(cp.episodeArchive ?? []).flatMap(entry => entry.samples), ...cp.samples]
     .map(sample => [time(sample.timestamp), sample]));
@@ -957,41 +1046,45 @@ export function fitAdaptiveModel(cp, config = {}) {
     persistenceMaeC: assessed.persistenceMaeC, checkedFrom:samples[scoreFrom].timestamp,checkedThrough: samples.at(-1).timestamp,
     assessment: 'retained-coefficients-on-current-holdout' }, uncertainty: thermalErrorEnvelope(assessed) } : null;
   if (!tunable.length) return { accepted: false, reason: 'insufficient-independent-observed-inputs', incumbent: earlyIncumbent, parameterEvidence: diagnostics.evidence };
-  let candidate = structuredClone(cp.model);
-  const objective = (model, fireplace = false) => {
-    const error = evaluateThermalModel(model, training, { targetC, rollout: false,
-      excludeFireplace: firePresent && !fireplace, requireWarmup: true, prepared: preparedTraining }).mse;
-    const penalty = tunable.reduce((sum, key) => sum
-      + ((model.parameters[key] - prior.parameters[key]) / Math.max(0.02, prior.parameters[key])) ** 2, 0) * 0.0001;
-    return error + penalty;
-  };
-  let best = objective(candidate, tunable.every(name => name === 'fireplaceCPerKg'));
-  if (!finite(best)) return { accepted: false, reason: 'no-usable-temperature-intervals', incumbent: earlyIncumbent, parameterEvidence: diagnostics.evidence };
-  for (const scale of [0.4, 0.2, 0.1, 0.05]) for (let pass = 0; pass < 2; pass++) for (const key of tunable) {
-    best = objective(candidate, key === 'fireplaceCPerKg');
-    const bounds = BOUNDS[key];
-    const current = candidate.parameters[key], step = Math.max(prior.parameters[key], (bounds[1] - bounds[0]) * 0.025) * scale;
-    for (const direction of [-1, 1]) {
-      const attempt = structuredClone(candidate);
-      attempt.parameters[key] = clamp(current + direction * step, ...bounds);
-      const score = objective(attempt, key === 'fireplaceCPerKg');
-      if (score < best) { best = score; candidate = attempt; }
-    }
-  }
+  // Core coefficients are fitted on fire-free intervals; the fireplace response
+  // on all intervals with the core held fixed, so uncertain wood heat is never
+  // absorbed into house loss or heat-pump response.
+  const fit = refineThermalParameters(cp.model, prior, training, {
+    targetC, prepared: preparedTraining, firePresent,
+    groups: [tunable.filter(name => name !== 'fireplaceCPerKg'), tunable.filter(name => name === 'fireplaceCPerKg')] });
+  if (!fit) return { accepted: false, reason: 'no-usable-temperature-intervals', incumbent: earlyIncumbent, parameterEvidence: diagnostics.evidence };
+  let candidate = fit.model;
   const validationOptions = { targetC, scoreFrom, completeEpisodes: cp.episodeArchive, requireWarmup: true,
     excludeFireplace: firePresent && !tunable.includes('fireplaceCPerKg') && !fireplaceEvidenceReady(cp.model),
     prepared: preparedSamples };
-  const validation = evaluateThermalModel(candidate, samples, validationOptions);
+  let validation = evaluateThermalModel(candidate, samples, validationOptions);
   if (validation.samples < 3) return { accepted: false, reason: 'collecting-later-validation', parameterEvidence: diagnostics.evidence };
   const previous = evaluateThermalModel(cp.model, samples, validationOptions);
+  // Validated coefficients in use change only for a material holdout gain. A
+  // converged fit always moves them slightly; churning them would discard the
+  // evidence anchored to them, such as the fireplace response. Unvalidated
+  // starting estimates are replaced by any accepted fit.
+  const core = tunable.filter(name => name !== 'fireplaceCPerKg');
+  if (thermalEvidenceReady(cp.model) && core.some(name => candidate.parameters[name] !== cp.model.parameters[name])
+    && !(validation.maeC < previous.maeC - MATERIAL_HOLDOUT_GAIN_C)) {
+    const anchored = structuredClone(candidate);
+    for (const name of core) anchored.parameters[name] = cp.model.parameters[name];
+    candidate = tunable.includes('fireplaceCPerKg') ? refineThermalParameters(anchored, prior, training, {
+      targetC, prepared: preparedTraining, firePresent, groups: [[], ['fireplaceCPerKg']] })?.model ?? anchored : anchored;
+    validation = evaluateThermalModel(candidate, samples, validationOptions);
+  }
   const incumbent = { validation: { ...cp.model.validation, kind: 'conditional-thermal',
     accepted: previous.samples >= 3 && previous.maeC <= 0.35 && previous.maxErrorC <= 0.75,
     samples: previous.samples, maeC: previous.maeC, maxErrorC: previous.maxErrorC,
     persistenceMaeC: previous.persistenceMaeC, checkedFrom:samples[scoreFrom].timestamp,checkedThrough: samples.at(-1).timestamp,
     assessment: 'retained-coefficients-on-current-holdout' }, uncertainty: thermalErrorEnvelope(previous) };
+  // Acceptance compares the candidate with the model that planning would
+  // otherwise keep using, within absolute error limits. Holding the starting
+  // temperature is reported but is not a planning alternative: in a house held
+  // near its target it wins in Normal operation while predicting nothing about
+  // a reduction, so it must not keep the starting estimates in control forever.
   if (validation.maeC > 0.35 || validation.maxErrorC > 0.75
-    || validation.maeC > previous.maeC * 1.05 + 0.02
-    || validation.maeC > validation.persistenceMaeC * 0.95 + 0.03)
+    || validation.maeC > previous.maeC * 1.05 + 0.02)
     return { accepted: false, reason: incumbent.validation.accepted ? 'retained-better-predictions' : 'current-holdout-failed',
       incumbent, parameterEvidence: diagnostics.evidence,
       validation: { accepted: false, kind: 'conditional-thermal', maeC: validation.maeC,

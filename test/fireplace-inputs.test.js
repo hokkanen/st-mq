@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Store } from '../src/storage/store.js';
 import { addFireplace, removeFireplace } from '../src/app/fireplace.js';
 import { fireplaceLearningContext, fireplaceWindowContext, withFireplaceInputs, fireplaceEpisodeAffected } from '../src/app/fireplace-inputs.js';
-import { fireplaceIntegral } from '../src/domain/fireplace.js';
+import { fireplaceIntegral, fireplaceRate, fireplaceAffectsLearning, FIREPLACE_ONSET_HOURS, FIREPLACE_RELEVANCE } from '../src/domain/fireplace.js';
 
 const start = Date.UTC(2026, 0, 1), HOUR = 3_600_000;
 
@@ -51,6 +51,34 @@ test('ignition splits preserve electrical energy and source samples while integr
   assert.ok(Math.abs(released - fireplaceIntegral(events, start, start + HOUR)) < 1e-12);
   assert.deepEqual(sample, original);
   assert.equal(projected.fireplaceIgnitions.length, 2);
+});
+
+test('fire onset is never learning evidence, while a modest modelled tail is a known input', () => {
+  const events = [{ id: 1, at: start, kg: 8 }];
+  const window = (fromHours, hours = 0.25) => withFireplaceInputs({ timestamp: start + (fromHours + hours) * HOUR,
+    windowStart: start + fromHours * HOUR, durationHours: hours,
+    inputSegments: [{ start: start + fromHours * HOUR, end: start + (fromHours + hours) * HOUR, durationHours: hours }] },
+  { fireplaceEvents: events, fireplaceStartedAt: start - HOUR });
+  // The onset ends at the release peak, whatever the low early modelled rate.
+  assert.ok(Math.abs(FIREPLACE_ONSET_HOURS - 4.94) < 0.01);
+  const early = window(0);
+  assert.ok(early.fireplaceKgPerHour < FIREPLACE_RELEVANCE.cleanRateKgPerHour);
+  assert.equal(early.fireplaceOnset, true);
+  assert.equal(early.inputSegments[0].fireplaceOnset, true);
+  assert.equal(fireplaceAffectsLearning(early), true);
+  // A window straddling the peak is still onset; one wholly after it is not.
+  assert.equal(window(FIREPLACE_ONSET_HOURS - 0.1).fireplaceOnset, true);
+  const after = window(FIREPLACE_ONSET_HOURS);
+  assert.equal(after.fireplaceOnset, undefined);
+  // Heavy release after the peak stays excluded by its rate; a modest tail does not.
+  assert.ok(after.fireplaceKgPerHour > FIREPLACE_RELEVANCE.cleanRateKgPerHour);
+  assert.equal(fireplaceAffectsLearning(after), true);
+  const tailAt = [...Array(240).keys()].map(i => 5 + i / 2).find(h => fireplaceRate(events, start + h * HOUR, start + (h + 0.25) * HOUR) <= 0.2);
+  const tail = window(tailAt);
+  assert.ok(tail.fireplaceKgPerHour > 0.02 && tail.fireplaceKgPerHour <= 0.2);
+  assert.equal(fireplaceAffectsLearning(tail), false);
+  // A reprojection without the load clears the stale onset marker.
+  assert.equal(withFireplaceInputs(early, { fireplaceEvents: [], fireplaceStartedAt: start - HOUR }).fireplaceOnset, undefined);
 });
 
 test('correction projection retains its logging epoch, removes heat, and can select the original revision', t => {

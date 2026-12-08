@@ -154,7 +154,7 @@ source-map supply inside the provisional 30–50 °C range; B0 reference data do
 make a missing live brine reading known. The fixed future-supply assumption is
 3 °C per degree of ROOM increase. Named savings strategies select among
 admitted cycle choices; they do not predict or guarantee annual savings. Weighted indoor-average
-limits default to ±1.5 °C. The common 60-minute recovery hold is a provisional
+limits default to a 1.0 °C drop and a 1.5 °C rise. The common 60-minute recovery hold is a provisional
 engineering setting, not a measured optimum. The model assigns zero room heat to
 DHW tank, use and recirculation losses; whole-home savings and matched tank service
 remain outside its claims.
@@ -169,6 +169,17 @@ cycle evidence. Examples are a better identifiable slow-state model, measured
 electrical/thermal calibration, and a DHW service model. It should first beat the
 current simpler model on independent completed episodes, including bad outcomes,
 before gaining control authority.
+
+Identified coefficients are fitted jointly by damped Gauss-Newton steps on the
+one-step temperature-rate errors plus a weak pull towards the starting estimates.
+House loss and heating response are strongly correlated in a house held near its
+target; a joint step follows that correlation where one-coefficient searches stall.
+Core coefficients use fire-free intervals and the fireplace response is fitted
+afterwards with them held fixed. A fit is accepted when its later trajectory error
+stays within the absolute limits (0.35 °C mean, 0.75 °C maximum) and is no worse
+than the model planning would otherwise keep. Holding the starting temperature
+is reported for comparison but is not a planning alternative, so it does not
+decide acceptance.
 
 The regression suite checks trajectory fitting, evidence gates, configuration
 resets and deterministic replay using synthetic plants. These establish software

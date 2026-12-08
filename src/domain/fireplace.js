@@ -4,8 +4,17 @@ const HOUR = 3_600_000;
 export const FIREPLACE_HORIZON_MS = 120 * HOUR;
 export const FIREPLACE_RESPONSE = Object.freeze({ version: 1, burnHours: 2, releaseHours: 18, horizonHours: 120 });
 /** Structural tolerances, not statistical confidence limits. A small residual
- * still contributes heat; these only decide when it matters for evidence/control. */
-export const FIREPLACE_RELEVANCE = Object.freeze({ remainingC: 0.1, nextHourC: 0.02, cleanRateKgPerHour: 0.02 });
+ * still contributes heat; these only decide when it matters for evidence/control.
+ * Below cleanRateKgPerHour the pooled release is a known modelled input whose
+ * uncertainty is small beside the house's own heat flows (0.2 kg/h at the
+ * 0.15 °C/kg starting response is 0.03 °C/h). */
+export const FIREPLACE_RELEVANCE = Object.freeze({ remainingC: 0.1, nextHourC: 0.02, cleanRateKgPerHour: 0.2 });
+/** Hours from lighting to the peak of the fixed release curve. Before the peak
+ * the burning fire's direct heat is not represented by the delayed release, so
+ * that onset is never evidence whatever its modelled rate. */
+export const FIREPLACE_ONSET_HOURS = Math.log(FIREPLACE_RESPONSE.releaseHours / FIREPLACE_RESPONSE.burnHours)
+  * FIREPLACE_RESPONSE.releaseHours * FIREPLACE_RESPONSE.burnHours
+  / (FIREPLACE_RESPONSE.releaseHours - FIREPLACE_RESPONSE.burnHours);
 const instant = value => typeof value === 'number' ? value : Date.parse(value);
 const rawCumulative = hours => 1 - (FIREPLACE_RESPONSE.releaseHours * Math.exp(-hours / FIREPLACE_RESPONSE.releaseHours)
   - FIREPLACE_RESPONSE.burnHours * Math.exp(-hours / FIREPLACE_RESPONSE.burnHours))
@@ -28,6 +37,15 @@ export function fireplaceIntegral(events = [], start, end) {
 export function fireplaceRate(events = [], start, end) {
   const hours = (instant(end) - instant(start)) / HOUR;
   return hours > 0 ? fireplaceIntegral(events, start, end) / hours : 0;
+}
+
+/** Whether any load's onset (lighting to release peak) overlaps [start, end). */
+export function fireplaceOnset(events = [], start, end) {
+  const from = instant(start), to = instant(end);
+  return Number.isFinite(from) && Number.isFinite(to) && events.some(event => {
+    const litAt = valid(event) ? instant(event.litAt ?? event.at) : NaN;
+    return litAt < to && litAt + FIREPLACE_ONSET_HOURS * HOUR > from;
+  });
 }
 
 export function fireplaceActive(events = [], at) {
@@ -53,11 +71,13 @@ export function fireplaceInfluence(events = [], at, { gainCPerKg = 0.15, gainUnc
 }
 
 /** Completed-window rates already pool every logged load. Missing rates with an
- * active-fire flag remain excluded; absent legacy logging does not assert no fire. */
+ * active-fire flag remain excluded; absent legacy logging does not assert no fire.
+ * A fire's onset is excluded whatever its modelled release rate. */
 export function fireplaceAffectsLearning(sample) {
   if (!sample) return false;
   const rate = sample.fireplaceKgPerHour;
-  return (Number.isFinite(rate) ? rate > FIREPLACE_RELEVANCE.cleanRateKgPerHour : sample.fireplaceActive === true)
+  return sample.fireplaceOnset === true
+    || (Number.isFinite(rate) ? rate > FIREPLACE_RELEVANCE.cleanRateKgPerHour : sample.fireplaceActive === true)
     || sample.inputSegments?.some(fireplaceAffectsLearning) === true;
 }
 

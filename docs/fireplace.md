@@ -57,9 +57,13 @@ structural uncertainty allowance must be at most 0.1 degrees C, and the next hou
 contribution at most 0.02 degrees C, before an unvalidated tail stops blocking price
 control. This allowance is not a statistical confidence interval. The full release
 curve still enters predictions. For baseline/core learning and cycle assessment,
-release at or below 0.02 kg/hour is negligible; unknown release remains excluded
-when a fire is known active. Significant daily fires can still limit evidence, but
-a tiny residual does not automatically exclude five days. A corrected affected cycle cannot establish savings
+release at or below 0.2 kg/hour is a known modelled input rather than a
+confounder: at the 0.15 °C/kg starting response it is 0.03 °C/hour, small beside
+the house's own heat flows. The onset, from lighting until the release curve peaks
+(about 4.9 hours), is always excluded: the burning fire's direct heat is not
+represented by the delayed release. Unknown release remains excluded when a fire is
+known active. Significant daily fires can still limit evidence, but a modest tail
+does not exclude five days. A corrected affected cycle cannot establish savings
 or certify the original model's control forecasts.
 
 ## Visibility and estimated savings
