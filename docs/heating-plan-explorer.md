@@ -110,8 +110,8 @@ or reopen the window when its response arrives. Reopening shows the saved result
 The main controls remain visible on narrow and wide screens. Less frequently
 changed budget and economic controls are under **Advanced settings**, initially
 folded. Each control has an explanation popup available by click, tap or keyboard.
-Savings strategy changes only the share of the best eligible conservative saving
-to retain; the monetary fields remain independent. Reduction limit without pump
+Savings strategy changes only the share of the best eligible conservative saving,
+after temperature deviation and duration penalties, to retain; the monetary fields remain independent. Reduction limit without pump
 telemetry ends the upper Advanced settings region. A separate **Learning trials**
 box follows, with **Enable learning trials** in its heading. Its two body inputs
 are **One-cycle experiment budget** and **Learning priority price threshold**;

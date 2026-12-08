@@ -97,7 +97,7 @@ async function probeAddon({ restarted = false, restored = false } = {}) {
   assert.equal(status.automation.home.enabled, false);
   assert.equal(status.automation.garage, undefined, 'Garage has manual heating, not economic automation');
   assert.equal(status.input, 'offline');
-  assert.equal(status.settings.comfort.maxDropC, 0.7, 'Options control the preferred drop');
+  assert.equal(status.settings.comfort.maxDropC, 0.7, 'Options control the maximum drop');
   assert.equal(status.contract.periods.at(-1).marginCtPerKwh, 0.37, 'Options control actual price layers');
   assert.equal(status.contract.periods.at(-1).vatRate, 0.255);
   assert.ok(status.prices.length > 0, 'Stored market snapshot is priced by configured rates');
