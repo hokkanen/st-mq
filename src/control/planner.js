@@ -375,19 +375,24 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
         const delta = state.indoorC - targetC, cost = delta * delta * dt;
         discomfort[delta > 0 ? 'hot' : 'cold'] += cost;
         penalty += cost;
-        if (schedule && phase !== 'normal' && uncertaintyC !== null) {
+        if (schedule && phase !== 'normal' && sourceUncertaintyC !== null) {
           const lower = targetC - maxDropC, upper = targetC + maxRiseC;
           // Less delivered heat cannot make the house warmer than Normal, and
           // more delivered heat cannot make it colder. Each phase is tested
           // against the limit it pushes towards, and against any limit the
           // predicted room temperature moves towards relative to Normal. An
           // excursion Normal operation would share is not caused by the action.
+          // The hard limits apply to the predicted path widened by the indoor
+          // source uncertainty. Model error is not added here: the delivered-heat
+          // guard re-predicts from each fresh measurement and ends the treatment
+          // before its own stop path crosses a limit. Model error widens the
+          // economic stress scenarios and the reported envelope instead.
           const actionDeltaC = state.indoorC - nativeState.indoorC;
-          if ((phase !== 'preheat' || actionDeltaC < 0) && state.indoorC - uncertaintyC < lower) {
-            severe = true; violation('indoor-drop-limit', end, state.indoorC - uncertaintyC, lower, lower - state.indoorC + uncertaintyC);
+          if ((phase !== 'preheat' || actionDeltaC < 0) && state.indoorC - sourceUncertaintyC < lower) {
+            severe = true; violation('indoor-drop-limit', end, state.indoorC - sourceUncertaintyC, lower, lower - state.indoorC + sourceUncertaintyC);
           }
-          if ((phase === 'preheat' || actionDeltaC > 0) && state.indoorC + uncertaintyC > upper) {
-            severe = true; violation('indoor-rise-limit', end, state.indoorC + uncertaintyC, upper, state.indoorC + uncertaintyC - upper);
+          if ((phase === 'preheat' || actionDeltaC > 0) && state.indoorC + sourceUncertaintyC > upper) {
+            severe = true; violation('indoor-rise-limit', end, state.indoorC + sourceUncertaintyC, upper, state.indoorC + sourceUncertaintyC - upper);
           }
         }
       }
@@ -451,6 +456,12 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
   return { result, continuation: next };
 }
 
+/** Squared indoor deviation (°C²h) beyond what Normal heating itself would cause. */
+function excessDiscomfort(prediction, referencePrediction) {
+  return Object.entries(prediction.discomfort).reduce((sum, [direction, value]) =>
+    sum + Math.max(0, value - referencePrediction.discomfort[direction]), 0);
+}
+
 /** Shared selection, pending-plan and continuation comparison. Scenarios use
  * the same physical error on both independently simulated action paths. */
 export function economicAdmission({ prediction, referencePrediction, args, schedule, reference = null, settings = {}, continuing = false }) {
@@ -477,15 +488,17 @@ export function economicAdmission({ prediction, referencePrediction, args, sched
   // not a probabilistic confidence bound or a promise of metered savings.
   const uncertaintyCents = Math.max(policy.economicUncertaintyFloorCents, benefitCents - lowerBenefitCents);
   lowerBenefitCents = benefitCents - uncertaintyCents;
-  const discomfort = Object.entries(prediction.discomfort).reduce((sum, [direction, value]) =>
-    sum + Math.max(0, value - referencePrediction.discomfort[direction]), 0);
+  const discomfort = excessDiscomfort(prediction, referencePrediction);
   const activeHours = plan => plan ? Math.max(0, plan.reductionEnd - Math.max(args.intervals[0].start, plan.preheatStart)) / HOUR : 0;
   const extraHours = Math.max(0, activeHours(schedule) - activeHours(reference));
   const minimumCents = continuing ? Math.min(0,policy.minimumHomeBenefitCents) : policy.minimumHomeBenefitCents;
   const discomfortCents = discomfort * policy.homeDiscomfortCentsPerDegreeSquaredHour;
   const burdenCents = policy.cycleHourCostCents * extraHours + (!continuing && schedule && !reference ? policy.cycleStartCostCents : 0);
   const hurdleCents = minimumCents + discomfortCents + burdenCents;
-  return { admitted: !unsafe && lowerBenefitCents > hurdleCents, benefitCents, lowerBenefitCents,
+  // Conservative saving net of the comfort and burden preferences. Selection
+  // maximises it, so deeper deviation is chosen only where it still pays.
+  const netBenefitCents = lowerBenefitCents - discomfortCents - burdenCents;
+  return { admitted: !unsafe && lowerBenefitCents > hurdleCents, benefitCents, lowerBenefitCents, netBenefitCents,
     uncertaintyCents, minimumCents, discomfortCents, burdenCents, hurdleCents, unsafe,
     basis: 'Paired physical stress scenarios; estimated space-heating costs, not measured whole-house savings.' };
 }
@@ -887,15 +900,17 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
   const diagnostics = { configuredMaximumHours: configuredMaximum, validatedMaximumHours: testedMaximum,
     economicMaximumHours: economicMaximum, trialMaximumHours: trialMaximum,
     forecastRejected, comfortRejected, violations: [...rejectedExamples.values()] };
+  const discomfortRate = heatingEconomics(c).homeDiscomfortCentsPerDegreeSquaredHour;
   for (const option of candidates) {
     option.benefit = option.referencePrediction.costCents - option.result.costCents;
+    option.nominalNet = option.benefit - discomfortRate * excessDiscomfort(option.result, option.referencePrediction);
     option.risk = 5;
   }
   const qualified = candidates.filter(o => o.duration <= economicMaximum && !o.result.severe
     && (o.schedule.preheatEnd === o.schedule.preheatStart || o.trialSafety.hotSafe)
     && (readiness.initialReady || actionEvidenceReady(model, 'reduction', o.duration, o.schedule.treatmentKey))
     && (readiness.initialReady || o.schedule.preheatEnd === o.schedule.preheatStart || preheatEvidenceReady(model, o.schedule)))
-    .sort((a,b) => b.benefit - a.benefit);
+    .sort((a,b) => b.nominalNet - a.nominalNet);
   // Each action family gets space: nominal reduction candidates must not crowd
   // out a preheat cycle with a better result under the paired physical stress.
   // The same bounded shortlist is used for every savings strategy.
@@ -911,10 +926,10 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
   diagnostics.economicsAssessed = economicShortlist.length;
   diagnostics.economicsRejected = diagnostics.economicsAssessed - assessed.length;
   diagnostics.economicsAdmitted = assessed.length;
-  const best = assessed.length?Math.max(...assessed.map(o => o.economics.lowerBenefitCents)):0;
+  const best = assessed.length?Math.max(...assessed.map(o => o.economics.netBenefitCents)):0;
   const retainedFraction = heatingStrategy(settings.savingsStrategy).retainedBenefitFraction;
   const retainedBenefit=best>=0?best*retainedFraction:best-Math.abs(best)*(1-retainedFraction);
-  let chosen = assessed.filter(o => o.economics.lowerBenefitCents >= retainedBenefit)
+  let chosen = assessed.filter(o => o.economics.netBenefitCents >= retainedBenefit)
     .sort((a,b) => a.economics.discomfortCents - b.economics.discomfortCents
       || (a.duration + (a.schedule.preheatEnd-a.schedule.preheatStart)/HOUR)
       - (b.duration + (b.schedule.preheatEnd-b.schedule.preheatStart)/HOUR))[0];

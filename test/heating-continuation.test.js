@@ -164,6 +164,24 @@ test('a genuinely cheaper exit is available without a new start penalty or arbit
   assert.ok(result.stoppedCostCents < result.continuedCostCents);
 });
 
+test('the continuation exit weighs the same temperature deviation price that selected the cycle', () => {
+  const { args, schedule } = fixture();
+  // Continuing the reduction through expensive hours saves money, so with no
+  // deviation price the cycle continues. A high price for the deeper drop ends it.
+  args.intervals.forEach((row, i) => { row.price = i < 16 ? 100 : 1; });
+  const reduction = { ...schedule, preheatStart: args.now, preheatEnd: args.now, reductionStart: args.now,
+    reductionEnd: args.now + 4 * HOUR, roomBoostC: 0 };
+  const free = reviseHeatingCycle({ args: { ...args, config: { ...args.config, homeDiscomfortCentsPerDegreeSquaredHour: 0 } },
+    schedule: reduction });
+  assert.equal(free.end, false);
+  assert.equal(free.continuedDiscomfortCents, 0);
+  const priced = reviseHeatingCycle({ args: { ...args, config: { ...args.config, homeDiscomfortCentsPerDegreeSquaredHour: 1e6 } },
+    schedule: reduction });
+  assert.equal(priced.end, true);
+  assert.ok(priced.stoppedCostCents > priced.continuedCostCents, 'ending costs more electricity');
+  assert.ok(priced.stoppedDiscomfortCents < priced.continuedDiscomfortCents);
+});
+
 test('trial continuation uses its funded allowance rather than the original nominal premium', () => {
   const { input, args, schedule, plan } = fixture();
   const trial = { ...plan, trial: true, trialAllowanceCents: 8,

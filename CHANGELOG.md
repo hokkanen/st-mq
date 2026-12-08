@@ -36,10 +36,17 @@ changes from published 0.9.5.
   and release outcomes separately from current GPIO feedback. Sonoff status
   reads and releases allow ten seconds for replies, with a separate 1.8-second
   activation window.
-- Planning tests each phase against the comfort limit it pushes towards and
-  combines independent temperature uncertainties, so longer reductions in
-  expensive hours can pass the same occupied limits. Preheat compares a +2 °C
-  ROOM increase with the configured maximum.
+- Planning tests each phase against the comfort limit it pushes towards. Hard
+  limits apply to the predicted temperature plus indoor sensor uncertainty; the
+  live delivered-heat stop re-predicts from fresh measurements, so model error no
+  longer blocks reductions the stop would keep within limits. Preheat compares a
+  +2 °C ROOM increase with the configured maximum.
+- The default occupied drop is 1.0 °C (`controller.max_drop_c`); the rise stays
+  1.5 °C. Temperature deviation is priced at 5 cents per °C²h by default
+  (`controller.home_discomfort_cents_per_degree_squared_hour`). The planner and the
+  continuation exit maximize the conservative saving net of this price, so a
+  cycle uses the permitted drop only where the saving outweighs it.
+- Home thermal fitting runs about twice as fast with identical results.
 - Recovery confirmation compares the room with the Normal reference, so a room
   cooling towards Normal after a fire no longer delays completion. After 12
   hours an unsettled stored-heat estimate no longer holds a recovered cycle

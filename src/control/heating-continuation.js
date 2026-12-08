@@ -1,5 +1,6 @@
 import { evaluateCycle, evaluateCyclePair, cycleForecastCovered, forecastIntervals, phaseAt } from './planner.js';
 import { homePlanningState } from '../domain/home-model.js';
+import { heatingEconomics } from '../domain/heating-strategy.js';
 
 const HOUR = 3_600_000;
 const finite = Number.isFinite;
@@ -152,7 +153,13 @@ export function reviseHeatingCycle({ args, schedule, preheatHours = 0 }) {
   best ??= { schedule, prediction: incumbent };
   const { prediction: continued, referencePrediction: stopped } = evaluateCyclePair({ ...args, schedule: best.schedule, captureTrajectory: false },
     endTreatmentNow(schedule, args.now));
+  // The same comfort price that selected the cycle weighs its continuation:
+  // both alternatives share one tape, so their squared deviations compare directly.
+  const discomfortRate = heatingEconomics(args.config).homeDiscomfortCentsPerDegreeSquaredHour;
+  const discomfortCents = prediction => discomfortRate * (prediction.discomfort.cold + prediction.discomfort.hot);
   return { schedule: best.schedule, end: (!args.trial || finite(args.approvedExtraCostCents))
-      && costsLess(stopped.costCents + (args.approvedExtraCostCents ?? 0), continued.costCents),
-    continuedCostCents: continued.costCents, stoppedCostCents: stopped.costCents };
+      && costsLess(stopped.costCents + discomfortCents(stopped) + (args.approvedExtraCostCents ?? 0),
+        continued.costCents + discomfortCents(continued)),
+    continuedCostCents: continued.costCents, stoppedCostCents: stopped.costCents,
+    continuedDiscomfortCents: discomfortCents(continued), stoppedDiscomfortCents: discomfortCents(stopped) };
 }

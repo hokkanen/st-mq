@@ -324,9 +324,9 @@ test('matching central temperatures cannot finish forecast recovery while source
 });
 
 test('comfort limits are tested in the direction the action moves the room, not against Normal excursions', () => {
-  // A warm start near the upper limit: Normal and the reduction share the same
+  // A warm start above the upper limit: Normal and the reduction share the same
   // warm room, but withholding heat cannot push it above the upper limit.
-  const warm = fixture({ indoorC: 22.9 });
+  const warm = fixture({ indoorC: 23.05 });
   const reduction = evaluateCycle({ ...warm.args, schedule: { ...warm.schedule, reductionEnd: now + 4 * HOUR } });
   assert.equal(reduction.violations.some(row => row.code === 'indoor-rise-limit'), false);
   // The same start still rejects preheat, which pushes towards that limit.
@@ -339,6 +339,42 @@ test('comfort limits are tested in the direction the action moves the room, not 
   const cooling = evaluateCycle({ ...cold.args, schedule: { ...cold.schedule, reductionEnd: now + 4 * HOUR } });
   assert.equal(cooling.severe, true);
   assert.ok(cooling.violations.some(row => row.code === 'indoor-drop-limit'));
+});
+
+test('hard comfort limits use the predicted path and indoor source uncertainty, not model error', () => {
+  const { args, schedule } = fixture();
+  // A very uncertain model still reports its wide envelope, but its error does
+  // not veto a reduction whose predicted path stays well inside the limits:
+  // the live delivered-heat guard re-predicts from each fresh measurement.
+  args.model.uncertainty = { points: [{ hours: .25, errorC: 3 }], extrapolationCPerHour: 1 };
+  const reduction = { ...schedule, reductionEnd: now + 2 * HOUR };
+  const central = evaluateCycle({ ...args, maxDropC: 1, schedule: reduction });
+  assert.equal(central.severe, false);
+  assert.ok(central.trajectory.some(row => row.uncertaintyC >= 3), 'the reported envelope keeps model error');
+  // Uncertainty about the indoor measurement itself still applies to the limit.
+  const estimated = evaluateCycle({ ...args, maxDropC: 1, schedule: reduction,
+    equipment: { ...args.equipment, indoorEstimated: true, indoorUncertaintyC: 1.2 } });
+  assert.equal(estimated.severe, true);
+  assert.ok(estimated.violations.some(row => row.code === 'indoor-drop-limit'));
+});
+
+test('selection maximises conservative saving net of the temperature deviation price', () => {
+  const plans = [0, 100, 1000].map(rate => {
+    const input = heatingExplorerFixture({ hours: 24, maxReductionHours: 8 });
+    input.settings.savingsStrategy = 'savings';
+    input.config.homeDiscomfortCentsPerDegreeSquaredHour = rate;
+    return chooseCycle(input).plan;
+  });
+  const hours = plan => (plan.schedule.reductionEnd - plan.schedule.reductionStart) / HOUR;
+  assert.ok(plans.every(Boolean));
+  // A higher price for deviation chooses a shallower cycle rather than merely
+  // raising the admission hurdle for the deepest one.
+  assert.ok(hours(plans[0]) > hours(plans[1]) && hours(plans[1]) > hours(plans[2]),
+    plans.map(hours).join(', '));
+  for (const plan of plans) assert.equal(plan.economics.netBenefitCents,
+    plan.economics.lowerBenefitCents - plan.economics.discomfortCents - plan.economics.burdenCents);
+  assert.equal(plans[0].economics.discomfortCents, 0);
+  assert.ok(plans[2].economics.discomfortCents > 0);
 });
 
 test('independent temperature allowances combine in quadrature, not as coincident worst cases', () => {

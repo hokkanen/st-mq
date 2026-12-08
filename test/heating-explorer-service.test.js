@@ -287,7 +287,7 @@ for (const change of ['model', 'forecast', 'observation', 'settings', 'authority
   if (change === 'model') r.engine.checkpoint.model.parameters.lossPerHour *= 1.1;
   if (change === 'forecast') r.store.setState('provider:weather', { fetchedAt: r.now + 1 });
   if (change === 'observation') r.engine.latest.indoor_temperature = { value: 20, sourceTime: r.now + 1 };
-  if (change === 'settings') r.engine.settings.comfort.maxDropC = 1;
+  if (change === 'settings') r.engine.settings.comfort.maxDropC = .75;
   if (change === 'authority') r.revoke();
   if (change === 'expired') r.advance(6 * 60_000);
   assert.throws(() => r.service.apply({ previewId: preview.previewId }), /changed|controller|expired/);

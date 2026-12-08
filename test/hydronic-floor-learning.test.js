@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { estimateHeatPumpPerformance, estimateHydronicHeat } from '../src/domain/heat-pump-performance.js';
+import { estimateHeatPumpPerformance, estimateHydronicHeat, heatPumpHeatKw } from '../src/domain/heat-pump-performance.js';
 import { initialAdaptiveModel, predictThermalStep, evaluateThermalModel, thermalObservationIntervals,
   fitAdaptiveModel, restoreAdaptiveCheckpoint, updateAdaptiveLearningBatch, updateAdaptiveEpisode,
   actionEvidenceReady, thermalUncertaintyC } from '../src/control/adaptive-learning.js';
@@ -35,6 +35,18 @@ test('unsupported brine slope is not invented and missing/extrapolated source po
   assert.equal(outside.withinPlanningRange, false); assert.equal(outside.evaluatedSupplyC, 50);
   assert.equal(outside.supplyC, 60);
   assert.ok(outside.electricalKw > known.electricalKw);
+});
+
+test('the thermal step heat output is exactly the full performance estimate', () => {
+  for (const supplyC of [undefined, null, Number.NaN, 20, 30, 35, 37.25, 45, 50, 60])
+    assert.equal(heatPumpHeatKw(supplyC), estimateHeatPumpPerformance({ supplyC, brineC: 0 }).heatKw, String(supplyC));
+  const model = initialAdaptiveModel();
+  const inputs = { outdoorC: 0, compressorDuty: 0.5, auxKw: 0, solarRadiationWm2: 0 };
+  // Step inputs override the model's own operating point, as the copied estimate did.
+  const own = predictThermalStep({ ...model, performance: { ...model.performance, supplyC: 45 } },
+    { indoorC: 21, reserveC: 21 }, { ...inputs, supplyC: 30 }, 0.25);
+  const direct = predictThermalStep(model, { indoorC: 21, reserveC: 21 }, { ...inputs, supplyC: 30 }, 0.25);
+  assert.equal(own.indoorC, direct.indoorC);
 });
 
 test('compressor and resistance heat use the identical downstream coefficient', () => {

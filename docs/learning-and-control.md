@@ -345,16 +345,22 @@ remain outside the space-heating benefit claim. The future
 supply estimate adds 3 °C per degree of ROOM increase to the current supply. This
 is a fixed planning assumption, not a learned heating curve or a native forecast;
 projected temperatures outside the provisional source-map range reject preheat.
-Occupied indoor-average maximum drop and rise both default to **1.5 °C** around
-the single normal reference; savings preference never changes these hard limits.
-A planned cycle must keep its predicted temperature, widened by the temperature
-uncertainty, inside those limits. Withholding heat cannot make the house warmer
+Occupied indoor-average maximum drop defaults to **1.0 °C** and maximum rise to
+**1.5 °C** around the single normal reference; savings preference never changes
+these hard limits. A planned cycle must keep its predicted temperature, widened by
+the indoor source uncertainty, inside those limits. Model error is not added to
+this hard-limit test: during preheat and reduction the [delivered-heat guard](#accepted-schedules-and-continuation)
+re-predicts from every fresh measurement and ends the treatment before its own
+stop path crosses a limit. Model error instead widens the paired economic stress
+scenarios and the reported temperature envelope. Within the limits, the
+temperature deviation penalty prices squared deviation, so selection uses the
+permitted drop only where the saving outweighs it. Withholding heat cannot make the house warmer
 than Normal, and adding heat cannot make it colder. Reduction and recovery are
 therefore checked against the lower limit, and preheat against the upper limit.
 Either limit also applies wherever the predicted temperature falls below or
-rises above the Normal prediction. The uncertainty combines the trajectory
-envelope with separate source, slab, unvalidated-action, solar and fireplace
-allowances in quadrature, because these error sources are independent.
+rises above the Normal prediction. The reported uncertainty combines the
+trajectory envelope with separate source, slab, unvalidated-action, solar and
+fireplace allowances in quadrature, because these error sources are independent.
 An automatic cycle keeps its original treatment identity through reduction and
 recovery, separately from actual valve mode after the override closes.
 
@@ -433,18 +439,21 @@ contradicts a small Normal-demand estimate; physical duty remains bounded to
 zero through one.
 
 A new cycle's conservative benefit must exceed the configured minimum saving,
-plus the temperature deviation, cycle start and duration penalties. All four
-default to zero, independently of strategy; the temperature penalty measures
-extra hot/cold °C²-hours of the weighted indoor average compared with Normal.
+plus the temperature deviation, cycle start and duration penalties. The
+temperature deviation penalty defaults to 5 cents per °C²h and the other three to
+zero, independently of strategy; the temperature penalty measures extra hot/cold
+°C²-hours of the weighted indoor average compared with Normal.
 These defaults are explicitly overridable through the monetary policy fields in
 [configuration](configuration.md#heating-strategies-and-limits), including zero;
 configured comfort limits and physical stress checks still apply. Continuation excludes
 a positive minimum saving and the cycle start penalty. A reviewed negative minimum
 remains applicable, along with temperature deviation and duration penalties.
-Among admitted choices, the mildest retaining
-at least 60%, 80% or 100% of the best positive conservative benefit is selected,
-ordered by configured temperature deviation penalty then combined preheat and
-reduction duration. With a zero temperature penalty, duration decides. For an
+Each admitted choice is valued by its conservative benefit minus its temperature
+deviation, cycle start and duration penalties. Among admitted choices, the mildest
+retaining at least 60%, 80% or 100% of the best positive net value is selected,
+ordered by temperature deviation penalty then combined preheat and reduction
+duration. A deeper or longer deviation is therefore chosen only where its extra
+saving outweighs its extra penalty. For an
 explicitly reviewed manual minimum below zero that admits estimated extra cost, the retention
 threshold is `best - (1 - retained_fraction) × abs(best)`, which also handles a
 negative best benefit.
@@ -511,7 +520,7 @@ recovery or savings. The recorded evidence and original forecast remain intact.
 | Heat already delivered predicts exceeding the upper limit after removing preheat now | End the boost, retain reduction and use Normal during any scheduled gap. |
 | Warmth during reduction | No upper-temperature veto on reduction. |
 | Delivered cooling requires ending reduction to protect the configured lower bound | End reduction and recover. |
-| Complete economic comparison favors ending treatment | End treatment, including restoration and recovery in both alternatives. |
+| Complete economic comparison favors ending treatment | End treatment, including restoration and recovery in both alternatives. Each alternative's cost includes its temperature deviation penalty, the same price that selected the cycle. |
 | Economic comparison absent or equal | Keep the accepted schedule. |
 | Updated trial exposure exceeds its reservation/cap | Report exposure; this alone does not establish that cancellation saves money. |
 | Command pending, busy, unsent or unconfirmed | Retain intent and reconcile execution/readback through the existing executor. |
