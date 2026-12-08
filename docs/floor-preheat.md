@@ -113,8 +113,9 @@ learning and evidence. Local expiry still applies if the host disappears.
 
 ## Thermal model and control settings
 
-Preheating requests the captured normal ROOM setting plus
-`controller.preheat_room_boost_c` (default **5 °C**), capped at the device's supported
+Preheating requests the captured normal ROOM setting plus either +2 °C or
+`controller.preheat_room_boost_c` (default **5 °C**), whichever the planner finds
+cheaper, never more than the configured increase and capped at the device's supported
 maximum. Renewals maintain that request without adding another increment. This is
 a heat-pump demand setting; automatic planning constrains the occupied indoor-average forecast using the learned
 reference and `max_drop_c` / `max_rise_c` (both default **1.5 °C**).

@@ -257,6 +257,8 @@ export function heatingTrialDetails(result) {
         ? 'The cycle ended using conservative control estimates. Gaps in indoor observations prevent assessment of savings and physical recovery.'
         : outcome.basis === 'unassessed-thermal-input-gap'
           ? 'Recovery met the limits using conservative stored-heat bounds. Gaps in equipment observations leave savings unassessed.'
+        : outcome.basis === 'unassessed-stored-heat-not-settled'
+          ? 'Room temperature recovered, but modelled stored heat had not settled within 12 hours. Savings remain unassessed.'
         : 'A savings assessment is unavailable. Recorded operation alone does not establish savings.'
       : active ? 'Available after the cycle and recovery, if recorded evidence is sufficient.'
         : 'No complete outcome assessment is available. Savings remain unassessed.',

@@ -145,7 +145,7 @@ Closing and reopening the window retains the capture and draft until Refresh.
 | Allowed average temperature drop | `controller.max_drop_c` | 0–35 °C |
 | Allowed average temperature rise | `controller.max_rise_c` | 0.25–35 °C |
 | Maximum preheat | `controller.max_preheat_hours` | 0.25–24 hours |
-| ROOM setting increase | `controller.preheat_room_boost_c` | Whole degrees, 1–5 °C, within native ROOM headroom |
+| Maximum ROOM setting increase | `controller.preheat_room_boost_c` | Whole degrees, 1–5 °C, within native ROOM headroom; the planner also compares +2 °C |
 | Enable learning trials | `controller.learning_trials` | Boolean; reviewed cycle only, independent of saved permission |
 | One-cycle experiment budget | `controller.max_trial_cost_cents` | Nonnegative cents; separate from the automatic daily experiment budget |
 | Minimum estimated saving | `controller.minimum_home_benefit_cents` | Cents; a negative value explicitly permits estimated extra cost |

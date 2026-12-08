@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initialAdaptiveModel, THERMAL_PARAMETER_BOUNDS } from '../src/control/adaptive-learning.js';
+import { initialAdaptiveModel, THERMAL_PARAMETER_BOUNDS, thermalUncertaintyC } from '../src/control/adaptive-learning.js';
 import { initialHomeState } from '../src/domain/home-model.js';
 import { heatingExplorerFixture } from './helpers/heating-explorer-fixture.js';
 import { evaluateCycle, economicAdmission, chooseCycle, trialEnvelope, recoveryPolicy,
@@ -86,7 +86,7 @@ test('strategy retention selects shorter cycles from the same economically admit
   const results = ['gentle', 'balanced', 'savings'].map(savingsStrategy => chooseCycle({ ...input,
     settings: { ...input.settings, savingsStrategy } }));
   const best = results[2].plan.economics.lowerBenefitCents;
-  assert.deepEqual(results.map(row => (row.plan.schedule.reductionEnd - row.plan.schedule.reductionStart) / HOUR), [4, 6, 8]);
+  assert.deepEqual(results.map(row => (row.plan.schedule.reductionEnd - row.plan.schedule.reductionStart) / HOUR), [4, 6, 12]);
   for (const [index, fraction] of [.6, .8, 1].entries()) {
     const result = results[index];
     assert.ok(result.plan.economics.lowerBenefitCents >= best * fraction);
@@ -321,4 +321,37 @@ test('matching central temperatures cannot finish forecast recovery while source
   assert.equal(uncertain.recoveredAt, null);
   assert.equal(uncertain.completeRecoveryPredicted, false);
   assert.ok(uncertain.trajectory.every(row => row.phase === 'recovery'));
+});
+
+test('comfort limits are tested in the direction the action moves the room, not against Normal excursions', () => {
+  // A warm start near the upper limit: Normal and the reduction share the same
+  // warm room, but withholding heat cannot push it above the upper limit.
+  const warm = fixture({ indoorC: 22.9 });
+  const reduction = evaluateCycle({ ...warm.args, schedule: { ...warm.schedule, reductionEnd: now + 4 * HOUR } });
+  assert.equal(reduction.violations.some(row => row.code === 'indoor-rise-limit'), false);
+  // The same start still rejects preheat, which pushes towards that limit.
+  const preheat = evaluateCycle({ ...warm.args, schedule: { ...warm.schedule, preheatEnd: now + HOUR,
+    reductionStart: now + HOUR, reductionEnd: now + 2 * HOUR, roomBoostC: 2, roomSettingC: 23 } });
+  assert.equal(preheat.severe, true);
+  assert.ok(preheat.violations.some(row => row.code === 'indoor-rise-limit'));
+  // A cold start keeps the lower limit for the reduction itself.
+  const cold = fixture({ indoorC: 19.05 });
+  const cooling = evaluateCycle({ ...cold.args, schedule: { ...cold.schedule, reductionEnd: now + 4 * HOUR } });
+  assert.equal(cooling.severe, true);
+  assert.ok(cooling.violations.some(row => row.code === 'indoor-drop-limit'));
+});
+
+test('independent temperature allowances combine in quadrature, not as coincident worst cases', () => {
+  const model = initialAdaptiveModel({ heatPumpModelConfirmed: true });
+  const floorModel = { ...model, floor: { enabled: true } };
+  const inputs = { phase: 'reduction', supplyC: 35, brineC: 0 };
+  const total = thermalUncertaintyC(floorModel, 9, inputs);
+  const trajectory = thermalUncertaintyC(model, 9, { ...inputs, phase: 'normal', solarRadiationWm2: 0 });
+  // Floor, unvalidated-action and missing-solar allowances each widen the
+  // trajectory envelope, yet the total stays well below their linear sum.
+  const linear = trajectory + 0.15 * 3 + 0.1 * 3 + 0.08 * 3;
+  assert.ok(total > trajectory);
+  assert.ok(total < linear - 0.2, `${total} should be well below ${linear}`);
+  assert.ok(thermalUncertaintyC(floorModel, 9, { ...inputs, solarRadiationWm2: 0 }) < total,
+    'Removing one allowance still narrows the combined envelope');
 });

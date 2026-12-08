@@ -328,9 +328,12 @@ to the observed phase, including in the separate Normal counterfactual. Short
 water-temperature transitions after DHW cannot become an hour of asserted AUX
 demand. Conservative preheat stress checks and observed AUX remain independent.
 
-Preheating requests one configured **ROOM increase above the saved normal setting**,
-default **+5 °C** (`controller.preheat_room_boost_c`), and one pooled override across
-configured floor channels. The request stays within the verified native upper
+Preheating requests a **ROOM increase above the saved normal setting** of at most
+the configured increase, default **+5 °C** (`controller.preheat_room_boost_c`), and one
+pooled override across configured floor channels. The planner compares two
+increases: +2 °C and the configured maximum. The moderate step stores heat at a
+lower supply temperature, so a longer cheap-hour preheat can cost less than a
+short maximal one. The request stays within the verified native upper
 bound; repeated commands use the saved baseline and never stack increases.
 ROOM is a native demand setting, not a room-air target. Thermostat-limited loops need
 fresh override evidence; baseline and permanently open paths do not establish
@@ -344,6 +347,14 @@ is a fixed planning assumption, not a learned heating curve or a native forecast
 projected temperatures outside the provisional source-map range reject preheat.
 Occupied indoor-average maximum drop and rise both default to **1.5 °C** around
 the single normal reference; savings preference never changes these hard limits.
+A planned cycle must keep its predicted temperature, widened by the temperature
+uncertainty, inside those limits. Withholding heat cannot make the house warmer
+than Normal, and adding heat cannot make it colder. Reduction and recovery are
+therefore checked against the lower limit, and preheat against the upper limit.
+Either limit also applies wherever the predicted temperature falls below or
+rises above the Normal prediction. The uncertainty combines the trajectory
+envelope with separate source, slab, unvalidated-action, solar and fireplace
+allowances in quadrature, because these error sources are independent.
 An automatic cycle keeps its original treatment identity through reduction and
 recovery, separately from actual valve mode after the override closes.
 
@@ -390,9 +401,17 @@ reduction starts, no reduction is recorded or displayed. The later native
 recovery execution keeps its own clock; dispatch latency cannot become a short
 reduction period.
 
-Recovery confirmation requires one qualifying hour. The uncertainty-adjusted
-indoor temperature may fall by up to 0.15 °C from its highest qualifying
-reading during that hour. The heating integral can delay completion while it
+Recovery confirmation requires one qualifying hour. During that hour the room
+may lose up to 0.15 °C against the Normal reference. The room's lead over
+Normal counts only up to 0.15 °C, so a warmer room cooling towards Normal, for
+example while a fire fades, keeps its qualifying hour. A qualifying reading
+also needs the modelled stored heat (reserve, and the slab when configured)
+within 0.25 °C of the Normal reference. Those latent states are separate model
+integrations that can drift instead of settling. Twelve hours after the
+reduction ends, the measured room alone qualifies. A cycle confirmed that way
+completes without a savings assessment (`unassessed-stored-heat-not-settled`);
+its response evidence remains, but it cannot validate an advance forecast.
+The heating integral can delay completion while it
 is more than 60 °min below its value at cycle start. It resets the confirmation
 hour after 15 consecutive minutes below that threshold. Missing readings or
 sample gaps longer than the H66 freshness limit break the low-reading streak.

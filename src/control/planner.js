@@ -10,7 +10,7 @@ import { trialOpportunity, trialInformation, automaticTrialBlock } from './heati
 import { LEARNING_ALGORITHM } from '../domain/learning-contract.js';
 import { homePlanningState } from '../domain/home-model.js';
 
-const HOUR = 3600000, STEP = 900000;
+const HOUR = 3600000, STEP = 900000, MODERATE_PREHEAT_BOOST_C = 2;
 const number = Number.isFinite;
 const at = value => typeof value === 'number' ? value : Date.parse(value);
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -102,6 +102,19 @@ export function preheatRoomRequest(equipment = {}, config = {}) {
     boostC=Math.min(boostC,Math.max(0,Math.floor((50-supplyC)/3)));
   }
   return { roomSettingC: number(boostC) ? baselineC + boostC : null, roomBoostC: boostC };
+}
+
+/** Supported ROOM increases up to the configured preheat increase. A moderate
+ * step stores heat at a lower supply temperature, so a longer cheap-hour
+ * preheat can cost less than a short maximal one; each remains a request
+ * within the same native limits and supply-range cap as the configured step.
+ * Two levels keep the bounded search cost within the planner's budget. */
+export function preheatRoomOptions(equipment = {}, config = {}) {
+  const maximum = preheatRoomRequest(equipment, config);
+  if (!number(maximum.roomBoostC) || maximum.roomBoostC <= 0) return [];
+  return [...new Set([Math.min(MODERATE_PREHEAT_BOOST_C, maximum.roomBoostC), maximum.roomBoostC])]
+    .sort((a, b) => a - b)
+    .map(roomBoostC => ({ roomSettingC: equipment.roomSettingC + roomBoostC, roomBoostC }));
 }
 
 export function forecastIntervals(prices = [], forecast = [], now, horizonHours = 48) {
@@ -364,10 +377,16 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
         penalty += cost;
         if (schedule && phase !== 'normal' && uncertaintyC !== null) {
           const lower = targetC - maxDropC, upper = targetC + maxRiseC;
-          if (state.indoorC - uncertaintyC < lower) {
+          // Less delivered heat cannot make the house warmer than Normal, and
+          // more delivered heat cannot make it colder. Each phase is tested
+          // against the limit it pushes towards, and against any limit the
+          // predicted room temperature moves towards relative to Normal. An
+          // excursion Normal operation would share is not caused by the action.
+          const actionDeltaC = state.indoorC - nativeState.indoorC;
+          if ((phase !== 'preheat' || actionDeltaC < 0) && state.indoorC - uncertaintyC < lower) {
             severe = true; violation('indoor-drop-limit', end, state.indoorC - uncertaintyC, lower, lower - state.indoorC + uncertaintyC);
           }
-          if (state.indoorC + uncertaintyC > upper) {
+          if ((phase === 'preheat' || actionDeltaC > 0) && state.indoorC + uncertaintyC > upper) {
             severe = true; violation('indoor-rise-limit', end, state.indoorC + uncertaintyC, upper, state.indoorC + uncertaintyC - upper);
           }
         }
@@ -694,10 +713,10 @@ export function revalidatePlan({ plan, now, observations, prices, forecast, chec
   if (!number(targetC)) return rejected('scheduled-cycle-target-unavailable');
   const readiness = learningReadiness(checkpoint,c,equipment), duration = (plan.schedule.reductionEnd-plan.schedule.reductionStart)/HOUR;
   const configuredMaximum = reductionDurationCeiling(c, settings, equipment);
-  const requestedRoom = preheatRoomRequest(equipment, c);
+  const roomOptions = preheatRoomOptions(equipment, c);
   if (duration > configuredMaximum || plan.schedule.preheatEnd - plan.schedule.preheatStart > c.maxPreheatHours * HOUR
-    || plan.schedule.roomSettingC != null
-    && (plan.schedule.roomSettingC !== requestedRoom.roomSettingC || plan.schedule.roomBoostC !== requestedRoom.roomBoostC))
+    || plan.schedule.roomSettingC != null && !roomOptions.some(option =>
+      option.roomSettingC === plan.schedule.roomSettingC && option.roomBoostC === plan.schedule.roomBoostC))
     return rejected('scheduled-cycle-outside-current-limits');
   const initialPlanning = readiness.initialReady;
   const preheatTrial = plan.trial && readiness.trialReady
@@ -859,9 +878,7 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
   for (const option of expansions) {
     const preheats=[...new Set([...(readiness.initialReady||actionEvidenceReady(model,'preheat')?[.25,.5,.75,1,1.5,2,3,4,6,c.maxPreheatHours]:[]),
       ...(preheatTrialReady?[trialPreheat]:[])])].filter(d=>d<=option.delay&&d<=c.maxPreheatHours);
-    const requestedRoom = preheatRoomRequest(equipment, c);
-    if (!number(requestedRoom.roomBoostC)||requestedRoom.roomBoostC<=0) continue;
-    for (const preheat of preheats) addCandidate({...option.schedule,
+    for (const requestedRoom of preheatRoomOptions(equipment, c)) for (const preheat of preheats) addCandidate({...option.schedule,
       preheatStart:option.schedule.reductionStart-preheat*HOUR,...requestedRoom,
       floorOverride:equipment.floorOverrideAvailable === true,treatmentKey:equipment.floorOverrideAvailable ? 'room-boost-floor-v1' : 'room-boost-v1'},option.duration);
   }

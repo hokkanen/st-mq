@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { initialAdaptiveModel, restoreAdaptiveCheckpoint, updateAdaptiveLearning, updateAdaptiveEpisode, thermalObservationIntervals, evaluateThermalModel, predictThermalStep, predictEquipmentDuty, fitEquipmentResponse, equipmentResponseEstimate, actionEvidenceReady, thermalUncertaintyC } from '../src/control/adaptive-learning.js';
 import { initialHomeState, homeModelConfiguration, DEFAULT_HOME_MODEL } from '../src/domain/home-model.js';
 import publicConfiguration from '../config.json' with {type:'json'};
-import { chooseCycle, revalidatePlan, learningReadiness, validatedReductionHours, preheatRoomRequest, evaluateCycle, forecastIntervals, economicAdmission } from '../src/control/planner.js';
+import { chooseCycle, revalidatePlan, learningReadiness, validatedReductionHours, preheatRoomRequest, preheatRoomOptions, evaluateCycle, forecastIntervals, economicAdmission } from '../src/control/planner.js';
 import { controlConfiguration,validateSettings } from '../src/app/config.js';
 import { heatingExplorerFixture } from './helpers/heating-explorer-fixture.js';
 import { Store } from '../src/storage/store.js';
@@ -205,6 +205,9 @@ test('tomorrow price peaks remain visible beyond the first price-change shortlis
 test('a long moderately priced plateau cannot hide a short expensive peak and its useful preheat',()=>{
   const x=startup();x.config=controlConfiguration(publicConfiguration.options.controller);
   x.config.learningTrials=false;x.trialBudgetRemainingCents=0;x.settings=validateSettings();
+  // A one-hour reduction limit keeps a plateau-long reduction out of reach, so
+  // the bounded search has to find the short peak and its coupled preheat.
+  x.config.maxReductionHours=1;
   x.checkpoint={model:initialAdaptiveModel(x.config),baselineC:null,health:{usableSamples:0}};
   Object.assign(x.equipment,{normalSupplyC:35,supplyC:35,maximumSupplyC:45});
   // Invented quarter-hour prices: an early short peak followed by a long
@@ -233,8 +236,11 @@ test('warmer heating water uses a supported smaller ROOM increase instead of los
   assert.equal(preheatRoomRequest(x.equipment,x.config).roomBoostC,3);
   const r=chooseCycle(x);
   assert.ok(r.plan?.schedule.preheatEnd>r.plan?.schedule.preheatStart);
-  assert.equal(r.plan.schedule.roomBoostC,3);
+  assert.deepEqual(preheatRoomOptions(x.equipment,x.config).map(option=>option.roomBoostC),[2,3]);
+  assert.ok([2,3].includes(r.plan.schedule.roomBoostC),'Preheat stays within the supply-capped ROOM increase');
   assert.equal(revalidatePlan({...x,plan:r.plan}).valid,true);
+  assert.equal(revalidatePlan({...x,plan:{...r.plan,schedule:{...r.plan.schedule,
+    roomBoostC:4,roomSettingC:x.equipment.roomSettingC+4}}}).reason,'scheduled-cycle-outside-current-limits');
   x.equipment.maximumSupplyC=45;
   assert.equal(preheatRoomRequest(x.equipment,x.config).roomBoostC,5,
     'A verified native ceiling permits the configured ROOM increase without exceeding its water limit');

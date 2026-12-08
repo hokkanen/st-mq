@@ -289,21 +289,44 @@ test('missing or discontinuous integral samples break the low-reading streak', t
   assert.equal(tracker.active().stableSince, start + 79 * 60_000);
 });
 
-test('a small indoor step preserves the confirmation hour while cooling from its peak resets it', t => {
+test('a small indoor step preserves the confirmation hour while losing ground against Normal resets it', t => {
   const { tracker, plan } = fixture(t, { intervals: intervals(8, { outdoorC: 21 }) });
   tracker.start(plan, neutralSample(start), start);
   const record = (minute, indoorC, indoorTrendCPerHour) => {
     const at = start + minute * 60_000;
     return tracker.record(neutralSample(at, { indoorC, indoorTrendCPerHour }), at);
   };
-  for (const minute of [15, 30, 45, 60, 75]) record(minute, 21.5, 0);
-  record(86, 21.55, 0.3);
-  record(87, 21.5, -3);
+  for (const minute of [15, 30, 45, 60]) record(minute, 21.5, 0);
+  const referenceC = tracker.active().referenceState.indoorC;
+  record(75, referenceC + 0.05, 0);
+  record(86, referenceC + 0.1, 0.3);
   assert.equal(tracker.active().stableSince, schedule.reductionEnd);
-  record(88, 21.4, -6);
-  assert.equal(tracker.active().stableSince, schedule.reductionEnd);
-  record(89, 21.39, -0.6);
-  assert.equal(tracker.active().stableSince, null);
+  record(87, referenceC, -6);
+  assert.equal(tracker.active().stableSince, schedule.reductionEnd, 'A 0.1 °C step keeps the confirmation hour');
+  record(88, referenceC - 0.06, -3);
+  assert.equal(tracker.active().stableSince, null, 'Falling 0.16 °C behind the Normal reference restarts it');
+});
+
+test('a warm room cooling towards Normal, such as a fading fire, keeps its recovery confirmation', t => {
+  const { tracker, plan } = fixture(t, { intervals: intervals(8, { outdoorC: 21 }) });
+  tracker.start(plan, neutralSample(start), start);
+  const record = (minute, indoorC, indoorTrendCPerHour) => {
+    const at = start + minute * 60_000;
+    return tracker.record(neutralSample(at, { indoorC, indoorTrendCPerHour }), at);
+  };
+  for (const minute of [15, 30, 45]) record(minute, 21.5, 0);
+  const referenceC = tracker.active().referenceState.indoorC;
+  record(60, referenceC + 0.8, 0);
+  const since = tracker.active().stableSince;
+  assert.ok(Number.isFinite(since));
+  let episode;
+  for (const [minute, leadC] of [[70, 0.6], [80, 0.4], [90, 0.3], [100, 0.2], [110, 0.2], [120, 0.2]]) {
+    episode = record(minute, referenceC + leadC, -1.2);
+    if (!tracker.active()) break;
+    assert.equal(tracker.active().stableSince, since, `A ${leadC} °C lead over Normal is not an unfinished recovery`);
+  }
+  assert.equal(tracker.active(), null, 'The confirmation hour completes while the room cools 0.6 °C towards Normal');
+  assert.equal(episode.recoveryComplete, true);
 });
 
 test('temperature outages retain real energy accounting and conservative fallback can finish control without validation', t => {

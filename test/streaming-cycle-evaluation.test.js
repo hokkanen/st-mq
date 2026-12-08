@@ -21,12 +21,13 @@ function fixture(kind='normal', count=80) {
 // Fixed current-algorithm results for the invented fixtures above. The v21
 // boundary deliberately changes native projections. Missing native evidence now
 // retains the recovery permission instead of releasing AUX; all scalar and trajectory
-// fields remain exactly equal between whole and streamed evaluation.
+// fields remain exactly equal between whole and streamed evaluation. Independent
+// temperature allowances combine in quadrature, which narrows uncertaintyC.
 const originalDigests = {
- normal: 'ca8f0c673294cf1fac83000001141e29c609cb4b47ad598797465f40c30a50e0',
- reduction: '6bb7747dd5e6bda2f7a169571771ba2ac4dc7814acb75514244c805abdbe8bab',
- preheat: 'e8d83293c0c61a2f52f915caeb765ad933726b4aa4c1f4f93a8e78927c46ea35',
- estimated: 'ad30325de07f6b25b3ff0becee614636263c8d22897ad5324234b47e95d64c0c',
+ normal: '1ef818b8e66fbeec4b3a59925cbd057ac3b77908b1a5cbf88f68f21d7e86e64c',
+ reduction: 'ed8b0a37acda01c83c3d75d808c5deee82014e560c76e8d68a571c3ca76072e1',
+ preheat: 'be2b0ae0a93ac0dcd9deefbcc5ec4b19b50a03c2614e7901425243d48e6c571f',
+ estimated: '57c3f9adb90d532f989f596187bd64c9f350d74df5f8e9e3ca286c87f09b507b',
 };
 const roundtrip = value => JSON.parse(JSON.stringify(value));
 for (const kind of Object.keys(originalDigests)) {
