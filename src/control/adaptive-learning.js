@@ -1,6 +1,6 @@
 /** Small empirical temperature model. Priors permit bounded operation before every
  * actuator is observed; validation never turns assumed electricity into a meter. */
-import { HEAT_PUMP_PERFORMANCE, estimateHeatPumpPerformance, estimateHydronicHeat } from '../domain/heat-pump-performance.js';
+import { HEAT_PUMP_PERFORMANCE, estimateHeatPumpPerformance, estimateHydronicHeat, heatPumpHeatKw } from '../domain/heat-pump-performance.js';
 import { updateComfortLearning, validComfortLearning, validComfortReference, goodQuality, hasEstimatedIndoor } from './learning.js';
 import { fireplaceBurnGroups, fireplaceAffectsLearning, FIREPLACE_RELEVANCE } from '../domain/fireplace.js';
 import { initialHomeState, initialActionResponse, DEFAULT_HOME_MODEL, DEFAULT_HOME_ENERGY, validHomeModelEstimate } from '../domain/home-model.js';
@@ -227,9 +227,22 @@ export function predictThermalStep(model, state, inputs, dtHours) {
 }
 
 function integrateThermalStep(model, state, inputs, dtHours, bound = null) {
-  if (!validModel(model) || !finite(state?.indoorC) || !finite(inputs?.outdoorC)
+  if (!validModel(model)) throw new TypeError('Valid thermal model, temperatures and a bounded positive duration required');
+  return thermalStepResult(model, inputs, dtHours, integrateThermalCore(model, state, inputs, dtHours, bound));
+}
+
+/** The temperature state alone, for fitting and evaluation loops that validate
+ * the model once and read only the propagated temperatures. Arithmetic is the
+ * same as integrateThermalStep. */
+function advanceThermalState(model, state, inputs, dtHours, bound = null) {
+  const core = integrateThermalCore(model, state, inputs, dtHours, bound);
+  return { indoorC: core.indoorC, reserveC: core.reserveC, ...(core.floor ? { slabC: core.slabC } : {}) };
+}
+
+function integrateThermalCore(model, state, inputs, dtHours, bound) {
+  if (!finite(state?.indoorC) || !finite(inputs?.outdoorC)
     || !finite(dtHours) || dtHours <= 0 || dtHours > 72) throw new TypeError('Valid thermal model, temperatures and a bounded positive duration required');
-  const p = model.parameters, phase = PHASES.includes(inputs.phase) ? inputs.phase : 'normal';
+  const p = model.parameters;
   const solarKnown = finite(inputs.solarRadiationWm2) && inputs.solarRadiationWm2 >= 0 && inputs.solarRadiationWm2 <= 2000;
   const solar = solarKnown ? inputs.solarRadiationWm2 / 1000 * p.solarCPerHourPerKwM2 : 0;
   const observedDuty = finite(inputs.compressorDuty) ? clamp(inputs.compressorDuty, 0, 1) : null;
@@ -252,33 +265,36 @@ function integrateThermalStep(model, state, inputs, dtHours, bound = null) {
   const initialReserveC = reserveC;
   let dutyHours = 0, heatC = 0, hydronicKwh = 0, slabInputKwh = 0, groundLossKwh = 0,
     envelopeLossKwh = 0, otherHeatKwh = 0;
+  // Each passive row must retain a nonnegative self-weight. Include the
+  // room-side slab exchange as well as both storage rows; large capacities
+  // do not slow the room's response. Fluxes use the same old state, preserving
+  // energy exactly without temperature clipping. These terms do not change
+  // within one step, so they are evaluated once.
+  const fastestRate = Math.max(p.lossPerHour + p.memoryExchangePerHour
+    + (floor ? p.hydronicCPerKwh * floor.exchangeKwPerC : 0),
+    floor ? p.memoryExchangePerHour / (floor.nativeCapacityKwhPerC * p.hydronicCPerKwh)
+      : 1 / p.reserveTimeHours,
+    floor ? (floor.exchangeKwPerC + floor.groundLossKwPerC) / floor.capacityKwhPerC : 0);
+  // Equivalent to estimateHeatPumpPerformance({ ...model.performance, ...inputs }).heatKw
+  // without copying the inputs for every step.
+  const sourceHeatKw = heatPumpHeatKw(Object.hasOwn(inputs, 'supplyC') ? inputs.supplyC : model.performance?.supplyC);
+  const reserveRatio = floor ? floor.nativeCapacityKwhPerC * p.hydronicCPerKwh
+    : p.memoryExchangePerHour * p.reserveTimeHours;
+  const rates = (room, reserve, slab) => {
+    const duty = observedDuty ?? predictEquipmentDuty(model, { indoorC: room, reserveC: reserve }, inputs, dtHours).compressorDuty;
+    const heat = p.hydronicCPerKwh * (sourceHeatKw * duty + auxiliaryKw);
+    const loss = p.lossPerHour * (room - inputs.outdoorC);
+    const exchange = p.memoryExchangePerHour * (reserve - room);
+    const slabExchangeKw = floor ? floor.exchangeKwPerC * (slab - room) : 0;
+    const slabGroundKw = floor ? floor.groundLossKwPerC * (slab - floor.groundC) : 0;
+    return { duty, heat, loss, slabGroundKw,
+      room: -loss + (1 - SLOW_HEAT_FRACTION) * heat * native
+        + solar + fireplace + internal + exchange + slabExchangeKw * p.hydronicCPerKwh,
+      reserve: (-exchange + SLOW_HEAT_FRACTION * heat * native) / reserveRatio,
+      slab: floor ? (slabAllocation * heat / p.hydronicCPerKwh - slabExchangeKw - slabGroundKw) / floor.capacityKwhPerC : 0 };
+  };
   for (let remaining = dtHours; remaining > 1e-9;) {
-    // Each passive row must retain a nonnegative self-weight. Include the
-    // room-side slab exchange as well as both storage rows; large capacities
-    // do not slow the room's response. Fluxes use the same old state, preserving
-    // energy exactly without temperature clipping.
-    const fastestRate = Math.max(p.lossPerHour + p.memoryExchangePerHour
-      + (floor ? p.hydronicCPerKwh * floor.exchangeKwPerC : 0),
-      floor ? p.memoryExchangePerHour / (floor.nativeCapacityKwhPerC * p.hydronicCPerKwh)
-        : 1 / p.reserveTimeHours,
-      floor ? (floor.exchangeKwPerC + floor.groundLossKwPerC) / floor.capacityKwhPerC : 0);
     const dt = Math.min(0.25, 0.1 / fastestRate, remaining);
-    const source = estimateHeatPumpPerformance({ ...model.performance, ...inputs });
-    const reserveRatio = floor ? floor.nativeCapacityKwhPerC * p.hydronicCPerKwh
-      : p.memoryExchangePerHour * p.reserveTimeHours;
-    const rates = (room, reserve, slab) => {
-      const duty = observedDuty ?? predictEquipmentDuty(model, { indoorC: room, reserveC: reserve }, inputs, dtHours).compressorDuty;
-      const heat = p.hydronicCPerKwh * (source.heatKw * duty + auxiliaryKw);
-      const loss = p.lossPerHour * (room - inputs.outdoorC);
-      const exchange = p.memoryExchangePerHour * (reserve - room);
-      const slabExchangeKw = floor ? floor.exchangeKwPerC * (slab - room) : 0;
-      const slabGroundKw = floor ? floor.groundLossKwPerC * (slab - floor.groundC) : 0;
-      return { duty, heat, loss, slabGroundKw,
-        room: -loss + (1 - SLOW_HEAT_FRACTION) * heat * native
-          + solar + fireplace + internal + exchange + slabExchangeKw * p.hydronicCPerKwh,
-        reserve: (-exchange + SLOW_HEAT_FRACTION * heat * native) / reserveRatio,
-        slab: floor ? (slabAllocation * heat / p.hydronicCPerKwh - slabExchangeKw - slabGroundKw) / floor.capacityKwhPerC : 0 };
-    };
     // SSP Heun is an average of two passive Euler updates. The complete-row
     // bound keeps both stages positive; averaging their physical fluxes retains
     // the same energy identity while reducing partition/timestep error.
@@ -297,6 +313,14 @@ function integrateThermalStep(model, state, inputs, dtHours, bound = null) {
     otherHeatKwh += (solar + fireplace + internal) / p.hydronicCPerKwh * dt;
     remaining -= dt;
   }
+  return { indoorC, reserveC, slabC, floor, initialSlabC, initialReserveC, dutyHours, heatC, hydronicKwh,
+    slabInputKwh, groundLossKwh, envelopeLossKwh, otherHeatKwh, solar, fireplace, solarKnown };
+}
+
+function thermalStepResult(model, inputs, dtHours, core) {
+  const { indoorC, reserveC, slabC, floor, initialSlabC, initialReserveC, dutyHours, heatC, hydronicKwh,
+    slabInputKwh, groundLossKwh, envelopeLossKwh, otherHeatKwh, solar, fireplace, solarKnown } = core;
+  const phase = PHASES.includes(inputs.phase) ? inputs.phase : 'normal';
   const phaseCoverage = model.validation?.phaseSamples?.[phase] ?? 0;
   const checkedPhase = phase === 'normal' ? thermalEvidenceReady(model)
     : (model.validation?.phaseThermalEpisodes?.[phase] ?? 0) >= MIN_PHASE_EPISODES;
@@ -312,16 +336,21 @@ function integrateThermalStep(model, state, inputs, dtHours, bound = null) {
 
 /** Engineering bounds under the current thermal model. No value derived here
  * supplies an observation, a power total or command authority. */
-export function advanceThermalBounds(model, { lower, upper }, inputs, durationHours, missing) {
+export function advanceThermalBounds(model, bounds, inputs, durationHours, missing) {
+  if (!validModel(model)) throw new TypeError('Valid thermal model, temperatures and a bounded positive duration required');
+  return advanceValidatedBounds(model, bounds, inputs, durationHours, missing);
+}
+
+function advanceValidatedBounds(model, { lower, upper }, inputs, durationHours, missing) {
   const step = (state, bound, high) => {
-    const next = integrateThermalStep(model, state, missing ? { ...inputs,
+    const next = integrateThermalCore(model, state, missing ? { ...inputs,
       compressorDuty: inputs.compressorDuty ?? (high ? 1 : 0),
       auxKw: inputs.auxKw ?? (high ? 20 : 0),
       supplyC: inputs.supplyC ?? (high ? 30 : 50),
       solarRadiationWm2: inputs.solarRadiationWm2 ?? (high ? 2000 : 0),
     } : inputs, durationHours, bound);
     return { indoorC: next.indoorC, reserveC: next.reserveC,
-      ...(finite(next.slabC) ? { slabC: next.slabC } : {}) };
+      ...(next.floor && finite(next.slabC) ? { slabC: next.slabC } : {}) };
   };
   return { lower: step(lower, 'lower', false), upper: step(upper, 'upper', true) };
 }
@@ -454,16 +483,22 @@ function usableInputs(segment, observedOnly) {
       && finite(segment.solarRadiationWm2) && !['partial', 'unknown'].includes(segment.floorOverrideMode));
 }
 
+function checkedModel(model) {
+  if (!validModel(model)) throw new TypeError('Valid thermal model, temperatures and a bounded positive duration required');
+  return model;
+}
+
+// Both helpers require a model already checked by validModel.
 function thermalInterval(model, state, segments) {
   let predicted = state;
   for (const segment of segments)
-    predicted = predictThermalStep(model, predicted, segment, (segment.end - segment.start) / HOUR);
+    predicted = advanceThermalState(model, predicted, segment, (segment.end - segment.start) / HOUR);
   return predicted;
 }
 
 function boundedThermalInterval(model, bounds, segments, missing) {
   for (const [index, segment] of segments.entries())
-    bounds = advanceThermalBounds(model, bounds, segment, (segment.end - segment.start) / HOUR, missing[index]);
+    bounds = advanceValidatedBounds(model, bounds, segment, (segment.end - segment.start) / HOUR, missing[index]);
   return bounds;
 }
 
@@ -556,17 +591,37 @@ export function thermalObservationIntervals(samples, targetC = 21) {
   return result;
 }
 
+/** Observation intervals and their input segments for one sample set. A fit
+ * evaluates the same samples many times; preparing them once keeps every
+ * evaluation identical while avoiding repeated interval reconstruction. The
+ * prepared view is read-only and describes exactly the samples it was built from. */
+function prepareThermalObservations(samples, targetC) {
+  const intervals = thermalObservationIntervals(samples, targetC);
+  const segments = new Array(intervals.length).fill(null);
+  return { samples, targetC, intervals,
+    segmentsAt(i) {
+      return segments[i] ??= validSample(intervals[i - 1]) && validSample(intervals[i])
+        ? intervalSegments(intervals[i - 1], intervals[i], targetC) : [];
+    } };
+}
+
 /** Score every observed point in chronological rollouts. A gap closes an eligible
  * fragment. Complete short episodes have their own duration; normal blocks need
  * six hours. Neither raw phase rows nor excluded fragments establish evidence. */
 export function evaluateThermalModel(model, samples, { targetC = 21, scoreFrom = 0,
-  rollout = true, observedOnly = true, completeEpisodes = [], excludeFireplace = false, requireWarmup = false } = {}) {
+  rollout = true, observedOnly = true, completeEpisodes = [], excludeFireplace = false, requireWarmup = false,
+  prepared = null } = {}) {
   const scoreAt = time(samples[scoreFrom]?.timestamp);
-  samples = thermalObservationIntervals(samples, targetC);
+  const view = prepared?.samples === samples && prepared.targetC === targetC
+    ? prepared : prepareThermalObservations(samples, targetC);
+  samples = view.intervals;
   scoreFrom = finite(scoreAt) ? samples.findIndex(sample => time(sample.timestamp) >= scoreAt) : 0;
   if (scoreFrom < 0) scoreFrom = samples.length;
   const completed = new Map(completeEpisodes.map(episode => [episode.id, episode]));
   let state = null, bounds = null, gapMs = 0, block = null, warmupHours = 0, initialCandidates = null;
+  // Validate once, when the first interval is propagated, as the per-step check did.
+  let checked = false;
+  const valid = () => { if (!checked) { checkedModel(model); checked = true; } return model; };
   const requiredWarmupHours = requireWarmup ? thermalWarmupHours(model) : 0;
   const squaredRates = [], predictions = [], blocks = [], excluded = [];
   const finish = reason => {
@@ -585,7 +640,7 @@ export function evaluateThermalModel(model, samples, { targetC = 21, scoreFrom =
   };
   for (let i = 1; i < samples.length; i++) {
     const a = samples[i - 1], b = samples[i], dt = (time(b.timestamp) - time(a.timestamp)) / HOUR;
-    const segments = validSample(a) && validSample(b) ? intervalSegments(a, b, targetC) : [];
+    const segments = view.segmentsAt(i);
     const missing = segments.map(segment => !usableInputs(segment, observedOnly));
     let missingMs = 0;
     const bounded = segments.every((segment, index) => {
@@ -615,9 +670,9 @@ export function evaluateThermalModel(model, samples, { targetC = 21, scoreFrom =
         if (missingMs || candidate.bounds) {
           const pair = candidate.bounds ?? { lower: { ...candidate.state }, upper: { ...candidate.state } };
           pair.lower.indoorC = pair.upper.indoorC = a.indoorC;
-          candidate.bounds = boundedThermalInterval(model, pair, segments, missing);
+          candidate.bounds = boundedThermalInterval(valid(), pair, segments, missing);
           candidate.state = midpoint(candidate.bounds);
-        } else candidate.state = thermalInterval(model, candidate.state, segments);
+        } else candidate.state = thermalInterval(valid(), candidate.state, segments);
         if (!unscored) candidate.error += Math.abs(candidate.state.indoorC - b.indoorC) * dt;
       }
       warmupHours += unscored ? 0 : dt;
@@ -643,9 +698,9 @@ export function evaluateThermalModel(model, samples, { targetC = 21, scoreFrom =
       initializationSupported: warmupHours >= requiredWarmupHours, warmupHours };
     const before = { ...state };
     if (missingMs || bounds) {
-      bounds = boundedThermalInterval(model, bounds ?? { lower: state, upper: state }, segments, missing);
+      bounds = boundedThermalInterval(valid(), bounds ?? { lower: state, upper: state }, segments, missing);
       state = midpoint(bounds);
-    } else state = thermalInterval(model, state, segments);
+    } else state = thermalInterval(valid(), state, segments);
     if (unscored) continue;
     warmupHours += dt;
     if (!scoring || b.temperatureObservationFresh === false) continue;
@@ -700,8 +755,8 @@ function independentVariation(vector, others) {
   return clamp(dot(residual, residual) / norm, 0, 1);
 }
 
-function parameterEvidence(model, samples, targetC, episodes, excludeFireplace = false) {
-  const baseline = evaluateThermalModel(model, samples, { targetC, rollout: false, excludeFireplace, requireWarmup: true });
+function parameterEvidence(model, samples, targetC, episodes, excludeFireplace = false, prepared = null) {
+  const baseline = evaluateThermalModel(model, samples, { targetC, rollout: false, excludeFireplace, requireWarmup: true, prepared });
   const rows = baseline.predictions;
   const independentIntervals=rows.reduce((sum,row)=>sum+(row.weight??1),0);
   const days = new Set(rows.map(row => Math.floor(time(row.timestamp) / (24 * HOUR))));
@@ -716,7 +771,7 @@ function parameterEvidence(model, samples, targetC, episodes, excludeFireplace =
     const perturbed = structuredClone(model), value = model.parameters[name];
     const changed = clamp(value + Math.max(name === 'fireplaceCPerKg' ? 0.05 : 0.001, value * 0.1), ...BOUNDS[name]);
     perturbed.parameters[name] = changed === value ? value * 0.9 : changed;
-    const predictions = evaluateThermalModel(perturbed, samples, { targetC, rollout: false, excludeFireplace, requireWarmup: true }).predictions;
+    const predictions = evaluateThermalModel(perturbed, samples, { targetC, rollout: false, excludeFireplace, requireWarmup: true, prepared }).predictions;
     vectors[name] = predictions.map((row, i) => (row.predictedC - rows[i].predictedC) / row.dt * Math.sqrt(rows[i].weight ?? 1));
     inputVectors[name] = rows.map(row => row.segments.reduce((sum, segment) => {
       const value = name === 'lossPerHour' ? row.indoorC - segment.outdoorC
@@ -879,20 +934,22 @@ export function fitAdaptiveModel(cp, config = {}) {
   const phaseEpisodes = Object.fromEntries(PHASES.map(phase => [phase,
     trainingEpisodes.filter(episode => episode.phases.includes(phase)).length]));
   const targetC = cp.baselineC ?? (finite(config.targetC) ? config.targetC : 21);
-  const diagnostics = parameterEvidence(cp.model, training, targetC, trainingEpisodes);
+  const preparedTraining = prepareThermalObservations(training, targetC);
+  const preparedSamples = prepareThermalObservations(samples, targetC);
+  const diagnostics = parameterEvidence(cp.model, training, targetC, trainingEpisodes, false, preparedTraining);
   const firePresent = samples.some(hasFireplace);
   // Uncertain internal heat must not be absorbed into the house-loss or heat-pump
   // response coefficients. Their objective and evidence use fire-free/negligible
   // intervals. An established anchor can identify wood from varying daily loads
   // without manufacturing a new multi-day no-fire requirement.
   if (firePresent) {
-    const clean = parameterEvidence(cp.model, training, targetC, trainingEpisodes, true);
+    const clean = parameterEvidence(cp.model, training, targetC, trainingEpisodes, true, preparedTraining);
     for (const name of Object.keys(diagnostics.evidence)) if (name !== 'fireplaceCPerKg')
       diagnostics.evidence[name] = clean.evidence[name];
   }
   const tunable = Object.keys(diagnostics.evidence).filter(name => diagnostics.evidence[name].status === 'identified');
   const assessmentOptions = { targetC, scoreFrom, completeEpisodes: cp.episodeArchive, requireWarmup: true,
-    excludeFireplace: firePresent && !fireplaceEvidenceReady(cp.model) };
+    excludeFireplace: firePresent && !fireplaceEvidenceReady(cp.model), prepared: preparedSamples };
   const assessed = evaluateThermalModel(cp.model, samples, assessmentOptions);
   const earlyIncumbent = assessed.samples >= 3 ? { validation: { ...cp.model.validation,
     accepted: assessed.maeC <= 0.35 && assessed.maxErrorC <= 0.75, kind: 'conditional-thermal',
@@ -903,7 +960,7 @@ export function fitAdaptiveModel(cp, config = {}) {
   let candidate = structuredClone(cp.model);
   const objective = (model, fireplace = false) => {
     const error = evaluateThermalModel(model, training, { targetC, rollout: false,
-      excludeFireplace: firePresent && !fireplace, requireWarmup: true }).mse;
+      excludeFireplace: firePresent && !fireplace, requireWarmup: true, prepared: preparedTraining }).mse;
     const penalty = tunable.reduce((sum, key) => sum
       + ((model.parameters[key] - prior.parameters[key]) / Math.max(0.02, prior.parameters[key])) ** 2, 0) * 0.0001;
     return error + penalty;
@@ -922,7 +979,8 @@ export function fitAdaptiveModel(cp, config = {}) {
     }
   }
   const validationOptions = { targetC, scoreFrom, completeEpisodes: cp.episodeArchive, requireWarmup: true,
-    excludeFireplace: firePresent && !tunable.includes('fireplaceCPerKg') && !fireplaceEvidenceReady(cp.model) };
+    excludeFireplace: firePresent && !tunable.includes('fireplaceCPerKg') && !fireplaceEvidenceReady(cp.model),
+    prepared: preparedSamples };
   const validation = evaluateThermalModel(candidate, samples, validationOptions);
   if (validation.samples < 3) return { accepted: false, reason: 'collecting-later-validation', parameterEvidence: diagnostics.evidence };
   const previous = evaluateThermalModel(cp.model, samples, validationOptions);
@@ -938,7 +996,8 @@ export function fitAdaptiveModel(cp, config = {}) {
       incumbent, parameterEvidence: diagnostics.evidence,
       validation: { accepted: false, kind: 'conditional-thermal', maeC: validation.maeC,
         maxErrorC: validation.maxErrorC, previousMaeC: previous.maeC, previousMaxErrorC: previous.maxErrorC, samples: validation.samples } };
-  const holdoutRows = evaluateThermalModel(candidate, samples, { targetC, scoreFrom, rollout: false, requireWarmup: true }).predictions;
+  const holdoutRows = evaluateThermalModel(candidate, samples, { targetC, scoreFrom, rollout: false, requireWarmup: true,
+    prepared: preparedSamples }).predictions;
   const trainingBurns = observedBurns(diagnostics.rows);
   const validationBurns = observedBurns(holdoutRows).filter(burn =>
     !trainingBurns.some(previousBurn => Math.abs(burn.startedAt - previousBurn.startedAt) < 24 * HOUR));
@@ -1018,7 +1077,8 @@ export function fitAdaptiveModel(cp, config = {}) {
     limitation: 'Thermal evidence is conditional on observed space-heating inputs; action response and full-cycle economics require separate validation' };
   candidate.lastAcceptedValidation = structuredClone(candidate.validation);
   candidate.provenance.status = thermalEvidenceReady(candidate) ? 'checked-conditional-thermal-estimates' : 'partial-thermal-evidence';
-  const reconstruction = evaluateThermalModel(candidate, samples, { targetC, rollout: false, observedOnly: false });
+  const reconstruction = evaluateThermalModel(candidate, samples, { targetC, rollout: false, observedOnly: false,
+    prepared: preparedSamples });
   const reconstructed = reconstruction.state;
   return { accepted: true, model: candidate, state: reconstructed
     ? { indoorC: reconstruction.lastEndpointFresh ? samples.at(-1).indoorC : reconstructed.indoorC,
@@ -1098,7 +1158,7 @@ function appendAdaptiveSample(cp, sample, { nowAt, config }, finish = true) {
     const segments = validSample(previous) && dt >= 1 / 12 && dt <= 2
       ? intervalSegments(previous, normalized, cp.baselineC ?? 21) : [];
     const predicted = segments.length && segments.every(segment => usableInputs(segment, false))
-      ? thermalInterval(cp.model, cp.state ?? initialHomeState(cp.model, previous.indoorC, sample.outdoorC, sample.solarRadiationWm2), segments)
+      ? thermalInterval(checkedModel(cp.model), cp.state ?? initialHomeState(cp.model, previous.indoorC, sample.outdoorC, sample.solarRadiationWm2), segments)
       : initialHomeState(cp.model, sample.indoorC, sample.outdoorC, sample.solarRadiationWm2);
     const refreshed = genuineEndpoint(cp.lastObservedEndpoint ?? previous, normalized);
     cp.state = { indoorC: refreshed || !finite(predicted.indoorC) ? sample.indoorC : predicted.indoorC,

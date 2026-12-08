@@ -696,19 +696,22 @@ configuration defaults.
 ## Heating strategies and limits
 
 Home `controller.savings_strategy` selects Gentle, Balanced or More savings;
-More savings is the default. These choices retain at least 60%, 80% or 100% of the
-best eligible positive conservative saving, respectively. Among those choices,
-the planner prefers the lowest configured temperature deviation penalty, then
-the shortest combined preheat and reduction duration. With a zero temperature
-penalty, duration decides. Strategy never changes monetary settings. These are
+More savings is the default. Each admitted cycle is valued by its conservative
+saving minus its temperature deviation and duration penalties. These choices retain
+at least 60%, 80% or 100% of the best positive net value, respectively. Among those
+choices, the planner prefers the lowest temperature deviation penalty, then the
+shortest combined preheat and reduction duration. Strategy never changes monetary settings. These are
 decision rules, not annual savings predictions.
 Optional nonnegative overrides make each monetary policy explicit:
 `controller.minimum_home_benefit_cents`,
 `controller.home_discomfort_cents_per_degree_squared_hour`,
 `controller.cycle_start_cost_cents`, `controller.cycle_hour_cost_cents` and
-`controller.economic_uncertainty_floor_cents`. Omitted values use a zero minimum
-saving, temperature deviation penalty, cycle start and duration penalties, and
-configured minimum uncertainty deduction, independently of strategy. Zero removes the
+`controller.economic_uncertainty_floor_cents`. The shared default temperature
+deviation penalty is **5 c/°C²h**: deeper and longer deviation from the normal
+reference costs progressively more, so a cycle uses the permitted drop only where
+the saving still outweighs it. Omitted values use a zero minimum saving, temperature
+deviation penalty, cycle start and duration penalties, and configured minimum
+uncertainty deduction, independently of strategy. Zero removes the
 corresponding penalty or configured minimum deduction; it does not
 remove configured temperature bounds, physical stress cases or restoration.
 These are preferences and engineering margins, not measured electricity charges.

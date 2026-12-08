@@ -4,6 +4,7 @@ import { Worker } from 'node:worker_threads';
 import { exploreHeatingPlan, validateExplorerOverrides, applyExplorerOverrides } from '../src/control/heating-explorer.js';
 import { chooseCycle, evaluateCycle, forecastIntervals, revalidatePlan } from '../src/control/planner.js';
 import { heatingExplorerFixture } from './helpers/heating-explorer-fixture.js';
+import { initialHomeState } from '../src/domain/home-model.js';
 
 const HOUR = 3_600_000;
 const options = { includePlan: true, includeOpportunities: false };
@@ -314,7 +315,7 @@ test('shared evaluator reports the weighted indoor boundary and conservative tem
   const schedule = { preheatStart: input.now, preheatEnd: input.now, reductionStart: input.now,
     reductionEnd: input.now + HOUR, roomBoostC: 0, treatmentKey: 'reduction-only-v1' };
   const args = { schedule, model: input.checkpoint.model,
-    intervals: forecastIntervals(input.prices, input.forecast, input.now), initialState: input.thermalState,
+    intervals: forecastIntervals(input.prices, input.forecast, input.now), initialState: initialHomeState(input.checkpoint.model, 20.85, 0),
     targetC: 21, maxDropC: .1, maxRiseC: 2, equipment: input.equipment };
   const result = evaluateCycle(args), violation = result.violations.find(row => row.code === 'indoor-drop-limit');
   assert.equal(result.severe, true);
@@ -358,11 +359,13 @@ test('a useful relaxation explains the duration ceiling against fresh and actual
 });
 
 test('two interacting policy limits produce a combined opportunity only after individual probes fail', () => {
-  const input = heatingExplorerFixture({ maxReductionHours: .5, maxDropC: .48 });
+  // Four hours fit the predicted 0.25 °C drop; a longer reduction needs more
+  // drop, and more drop alone cannot lengthen the reduction beyond four hours.
+  const input = heatingExplorerFixture({ hours: 24, maxReductionHours: 4, maxDropC: .25 });
   const result = exploreHeatingPlan(input);
   assert.equal(result.computation.plannerRuns, 4);
   assert.equal(result.opportunities.length, 1);
-  assert.deepEqual(result.opportunities[0].overrides, { maxReductionHours: 1, maxDropC: .98 });
+  assert.deepEqual(result.opportunities[0].overrides, { maxReductionHours: 8, maxDropC: .75 });
   assert.ok(result.opportunities[0].additionalBenefitCents > 10);
 });
 

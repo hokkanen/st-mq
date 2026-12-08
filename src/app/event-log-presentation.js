@@ -125,7 +125,10 @@ export function presentGeneral(type, payload) {
   }
   if (type === 'heating-plan-adjusted' && p.comparison) out.details.push(
     ...detail('Continue remaining cycle', reading(p.comparison.continuedCostCents, 'c')),
-    ...detail('End treatment and recover', reading(p.comparison.stoppedCostCents, 'c')));
+    ...detail('End treatment and recover', reading(p.comparison.stoppedCostCents, 'c')),
+    ...(p.comparison.continuedDiscomfortCents > 0 || p.comparison.stoppedDiscomfortCents > 0 ? [
+      ...detail('Continue: temperature deviation penalty', reading(p.comparison.continuedDiscomfortCents, 'c')),
+      ...detail('End: temperature deviation penalty', reading(p.comparison.stoppedDiscomfortCents, 'c'))] : []));
   if (type === 'heating-automation-changed') out = fixed('home', p.enabled === true ? 'Automatic heating enabled' : p.enabled === false ? 'Automatic heating paused' : 'Heating permission recorded', 'A durable dashboard choice was recorded. Its current scope is shown on the dashboard.', { evidence: 'Saved instruction' });
   if (type === 'heating-pause-changed') { out = fixed('home', 'Heating Pause changed', 'The dashboard Pause scope was recorded.', { evidence: 'Saved instruction' }); out.details.push(...detail('Resume at', validTime(p.pause?.expiresAt) ? new Date(p.pause.expiresAt).toISOString() : p.pause?.expiresAt === null ? 'No scheduled end' : 'Not recorded')); }
   if (type === 'heating-pause-ended') out = fixed('home', 'Scheduled heating Pause ended', 'The saved Pause deadline resumed Automatic heating for the same equipment. This does not establish heat delivery.', { evidence: 'Saved instruction expiry' });

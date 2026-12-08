@@ -169,7 +169,7 @@ test('economic disclosures keep fractional independent hurdles, negative benefit
   const row = display.policyRows.find(item => item.key === 'Worthwhile cycle threshold');
   assert.equal(row.value, '-0.25 ct minimum + 1.25 ct start');
   assert.match(JSON.stringify(row.calculation), /cost_floor = 0.5 ct/);
-  assert.match(JSON.stringify(row.calculation), /best_B_low −.*\|best_B_low\|/);
+  assert.match(JSON.stringify(row.calculation), /best_N −.*\|best_N\|/);
   assert.match(JSON.stringify(row.calculation), /positive minimum.*omitted.*negative minimum remains in force/);
   const missing = learningDisplay({}, { settings: { savingsStrategy: 'gentle' } })
     .policyRows.find(item => item.key === row.key);

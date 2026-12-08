@@ -9,14 +9,22 @@ export const HEAT_PUMP_PERFORMANCE = Object.freeze({
   basis: 'manufacturer-two-point-estimate; not measured heat or electricity',
 });
 
+/** Evaluated water temperature: the supported 30–50 C range, W35 when unknown. */
+const evaluatedWaterC = supplyC => Number.isFinite(supplyC) ? Math.max(30, Math.min(50, supplyC)) : 35;
+
+/** Heating output alone, for the thermal step; identical to estimateHeatPumpPerformance().heatKw. */
+export function heatPumpHeatKw(supplyC) {
+  return 9.40 - 0.016 * (evaluatedWaterC(supplyC) - 35);
+}
+
 export function estimateHeatPumpPerformance({ supplyC, brineC, modelConfirmed = false } = {}) {
   const supplied = Number.isFinite(supplyC), brineKnown = Number.isFinite(brineC);
   // Only the modest 30–50 C extension is provisionally supported. Preserve the
   // actual point and reject economic use outside it; never evaluate hot W60 as
   // cheap W35. A boundary estimate is still useful for degraded-state display.
   const withinPlanningRange = supplied && supplyC >= 30 && supplyC <= 50;
-  const waterC = supplied ? Math.max(30, Math.min(50, supplyC)) : 35;
-  const heatKw = 9.40 - 0.016 * (waterC - 35);
+  const waterC = evaluatedWaterC(supplyC);
+  const heatKw = heatPumpHeatKw(supplyC);
   const electricalKw = 9.40 / 4.24 + ((9.24 / 3.51 - 9.40 / 4.24) / 10) * (waterC - 35);
   const extrapolationC = Math.max(0, 35 - waterC, waterC - 45);
   const uncertaintyReasons = [

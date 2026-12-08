@@ -42,7 +42,7 @@
       "log_level": "info",
       "web_token": "",
       "web_family_token": "",
-      "max_drop_c": 1.5,
+      "max_drop_c": 1.0,
       "max_rise_c": 1.5,
       "savings_strategy": "savings",
       "preheat_room_boost_c": 5,
@@ -103,6 +103,7 @@
         "calibration_id": "thermal-initial-v1"
       },
       "learning_priority_price_cents": 15,
+      "home_discomfort_cents_per_degree_squared_hour": 5,
       "cycle_start_cost_cents": 0,
       "cycle_hour_cost_cents": 0,
       "economic_uncertainty_floor_cents": 0

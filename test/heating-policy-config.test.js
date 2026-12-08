@@ -87,7 +87,7 @@ test('heating preference boundaries preserve hard temperature limits and baselin
     const value = validateSettings({ savingsStrategy });
     assert.equal(value.savingsStrategy, savingsStrategy);
     assert.equal(value.comfort.maxRiseC, 1.5);
-    assert.equal(value.comfort.maxDropC, 1.5);
+    assert.equal(value.comfort.maxDropC, 1.0);
     assert.equal(value.preheatRoomBoostC, 5);
   }
   for (const value of [0, 50, 100, 'conservative', 'Balanced', '', null, false, {}, NaN, Infinity]) assert.throws(() => validateSettings({ savingsStrategy: value }));

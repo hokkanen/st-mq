@@ -156,7 +156,7 @@ test('admin preview validates and conceals private source values without applyin
   assert.equal(review.imported, false);
   assert.deepEqual(review.restartRequired, []);
   assert.deepEqual(review.changes.find(row => row.path === 'controller.max_drop_c'),
-    { path: 'controller.max_drop_c', before: 1.5, after: 0.5, redacted: false });
+    { path: 'controller.max_drop_c', before: 1, after: 0.5, redacted: false });
   assert.equal(review.changes.find(row => row.path === 'garage.protection.pipeWallMm').after, 1.2);
   for (const path of ['mqtt.pw', 'mqtt.address', 'geoloc.latitude', 'geoloc.longitude', 'teslamate.carId']) {
     const row = review.changes.find(row => row.path === path);
@@ -211,7 +211,7 @@ test('reviewed apply rejects changes on disk and baseline replacements before re
   const stale = await apply(first.reviewId);
   assert.equal(stale.status, 409);
   assert.equal(restores, 0);
-  assert.equal(app.engine.settings.comfort.maxDropC, 1.5);
+  assert.equal(app.engine.settings.comfort.maxDropC, 1);
   const [old, fresh] = await Promise.all([preview().then(r => r.json()), preview().then(r => r.json())]);
   assert.equal((await apply(fresh.reviewId)).status, 200);
   assert.equal(app.engine.settings.comfort.maxDropC, 0.7);
@@ -346,7 +346,7 @@ test('a failed reconnect restores the previous configuration and rate history wi
   assert.equal(response.status, 400);
   const failure = await response.json();
   assert.match(failure.error, /previous configuration was restored/);
-  assert.equal(app.engine.settings.comfort.maxDropC, 1.5);
+  assert.equal(app.engine.settings.comfort.maxDropC, 1);
   assert.deepEqual(app.engine.contract(), originalContract);
   assert.equal(app.engine.executor.closed, false);
   assert.equal(mqtt.clients[0].endCalls, 1);

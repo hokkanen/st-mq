@@ -58,7 +58,7 @@ export function validateSettings(input = {}) {
   const settings = {
     savingsStrategy: heatingStrategy(input.savingsStrategy).id,
     preheatRoomBoostC: input.preheatRoomBoostC ?? 5,
-    comfort: { targetC: null, maxDropC: 1.5, maxRiseC: 1.5, severeDropC: 2, ...(input.comfort ?? {}) },
+    comfort: { targetC: null, maxDropC: 1.0, maxRiseC: 1.5, severeDropC: 2, ...(input.comfort ?? {}) },
     occupancy: input.occupancy ?? { mode: 'occupied' },
   };
   const { targetC, maxDropC, maxRiseC } = settings.comfort;
@@ -420,7 +420,7 @@ function buildConfiguration(options, env, cwd, configuration, source, { bootstra
     h66Verification: !mirrorSlave && verification ? resolve(addon ? '/config' : cwd, verification) : undefined,
     settings: validateSettings({ savingsStrategy: options.controller?.savings_strategy,
       preheatRoomBoostC: options.controller?.preheat_room_boost_c ?? 5,
-      comfort: { targetC: null, maxRiseC: options.controller?.max_rise_c ?? 1.5, maxDropC: env.STMQ_MAX_DROP_C == null ? options.controller?.max_drop_c ?? 1.5 : Number(env.STMQ_MAX_DROP_C) } }) };
+      comfort: { targetC: null, maxRiseC: options.controller?.max_rise_c ?? 1.5, maxDropC: env.STMQ_MAX_DROP_C == null ? options.controller?.max_drop_c ?? 1.0 : Number(env.STMQ_MAX_DROP_C) } }) };
   config.pair = pairConfiguration(options.pair, env, config);
   if (config.topology === 'pair' && [config.web.httpsPort, config.web.lanHttpPort].includes(config.pair.port))
     throw new Error('Pair, HTTPS and LAN HTTP ports must differ.');
