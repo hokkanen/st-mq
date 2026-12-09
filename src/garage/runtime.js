@@ -10,6 +10,7 @@ import { garageTargetIdentity } from './contract.js';
 import { temperatureReportMaxAge } from '../domain/temperature-reports.js';
 import { mqttSourceIdentity } from '../pairing/mqtt-source-context.js';
 import { observationTimeAdmitted } from '../domain/time-evidence.js';
+import { outdoorReadingStatus } from '../app/temperature-status.js';
 
 const finite = Number.isFinite;
 const copy = value => structuredClone(value);
@@ -238,7 +239,11 @@ export class GarageRuntime {
       warmingWarning: selection?.warmingWarning?.until > now ? copy(selection.warmingWarning) : null,
       controlAvailable: !reason, controlReason: reason, regulationReason,
       nativeControls: this.nativeControls(now, feedback), protection,
-      observations: { rear: row('garage_temperature'), front: row('garage_temperature_2'), outdoor: row('outdoor_temperature') },
+      // Outdoor weather arrives every ~10 minutes; it uses the shared outdoor
+      // freshness rule (as the slave view does), not the local-sensor age limit.
+      // Read-only: the engine keeps its selected outdoor reading in `latest`.
+      observations: { rear: row('garage_temperature'), front: row('garage_temperature_2'),
+        outdoor: outdoorReadingStatus(this.engine.latest.outdoor_temperature, now) },
       doors: Object.fromEntries(GARAGE_DOOR_SIGNALS.map(signal => { const observed = this.engine.latest[signal];
         return [signal, { open: confirmedGarageDoor(observed, now) ? observed.value === 1 : null,
           observedAt: observed?.sourceTime ?? null }]; })),

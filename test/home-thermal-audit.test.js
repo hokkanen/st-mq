@@ -153,6 +153,16 @@ test('hourly endpoint evidence cannot claim measured quarter-hour or half-hour s
   assert.equal(thermalErrorEnvelope({ blocks: [{ hours: 2, errors: [] }], horizons: [2], maxErrorC: 0 }), null);
 });
 
+test('a recovery outlasting the comparison window keeps fresh coverage while current data exists', () => {
+  const schedule = { preheatStart: start, preheatEnd: start, reductionStart: start, reductionEnd: start + HOUR };
+  const late = start + 4 * HOUR;
+  const intervals = [{ start: late, end: late + HOUR / 4, price: 2, outdoorC: -3 }];
+  assert.equal(cycleForecastCovered(intervals, schedule, late), true, 'The passed window is not missing data.');
+  assert.equal(cycleForecastCovered([], schedule, late), false, 'The present interval must still be covered.');
+  assert.equal(cycleForecastCovered([{ ...intervals[0], price: null }], schedule, late), false);
+  assert.equal(cycleForecastCovered(intervals, { ...schedule, reductionEnd: null }, late), false);
+});
+
 test('required recovery coverage cannot become a five-cent trial with missing prices', () => {
   const schedule = { preheatStart: start, preheatEnd: start, reductionStart: start, reductionEnd: start + HOUR / 2 };
   const intervals = [{ start, end: start + HOUR / 4, price: 2, outdoorC: 10 }];

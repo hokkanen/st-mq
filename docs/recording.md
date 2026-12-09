@@ -897,7 +897,9 @@ Old development import records with absent publication metadata are unsupported.
 
 Prices retain their publication identity and revision across fetches. Within one
 source document, a later fetch of a lower revision cannot replace a higher one.
-ENTSO-E is primary; Elering fills uncovered periods. Equally authoritative
+ENTSO-E is primary; Elering fills uncovered periods. ENTSO-E requests may take
+up to 60 seconds, because its API normally answers a day-ahead query only after
+30–50 seconds; other provider requests keep the 10-second deadline. Equally authoritative
 conflicting prices leave the overlap unavailable. Omission from a partial
 publication does not establish withdrawal of earlier periods.
 

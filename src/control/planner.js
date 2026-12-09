@@ -144,8 +144,11 @@ export function forecastIntervals(prices = [], forecast = [], now, horizonHours 
 /** One coverage contract for admission, active continuation and trial exposure.
  * Two complete recovery hours are the minimum assessment window. */
 export function cycleForecastCovered(intervals, schedule, from = intervals?.[0]?.start) {
-  const until = schedule?.reductionEnd + 2 * HOUR;
-  if (!number(from) || !number(until) || until <= from) return false;
+  if (!number(from) || !number(schedule?.reductionEnd)) return false;
+  const windowEnd = schedule.reductionEnd + 2 * HOUR;
+  // A long recovery can outlast the comparison window. The passed window is not
+  // missing data: current feeds then need to cover only the present interval.
+  const until = Math.max(windowEnd, from + 1);
   let cursor = from;
   for (const interval of intervals ?? []) {
     if (interval.end <= cursor) continue;

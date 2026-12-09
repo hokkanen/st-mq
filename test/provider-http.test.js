@@ -84,6 +84,28 @@ test('body and lifetime bounds apply without Content-Length; pending requests st
   await assert.rejects(aborted.json('https://api.easee.com'), /closed/);
 });
 
+test('a request may extend its own deadline within the client bound without changing other requests', async () => {
+  const pending = [];
+  const http = createHttp({ timeoutMs: 20, fetchImpl: (url, { signal, timeoutMs }) => new Promise((resolve, reject) => {
+    assert.equal(timeoutMs, undefined, 'the deadline is not forwarded to fetch');
+    pending.push({ resolve, signal });
+    signal.addEventListener('abort', () => reject(new Error('aborted')));
+  }) });
+  try {
+    const slow = http.text('https://web-api.tp.entsoe.eu/api', { timeoutMs: 200 });
+    const ordinary = http.text('https://dashboard.elering.ee/api/nps/price');
+    await assert.rejects(ordinary, error => error.code === 'provider-request-timeout');
+    assert.equal(pending[0].signal.aborted, false, 'the extended request outlives the client default');
+    pending[0].resolve(new Response('synthetic-slow-body'));
+    assert.equal(await slow, 'synthetic-slow-body');
+    await assert.rejects(http.text('https://web-api.tp.entsoe.eu/api', { timeoutMs: 20 }),
+      error => error.code === 'provider-request-timeout');
+    for (const timeoutMs of [0, 1.5, 60_001, '60000', null])
+      await assert.rejects(http.text('https://web-api.tp.entsoe.eu/api', { timeoutMs }),
+        error => error.code === 'invalid-provider-timeout');
+  } finally { http.close(); }
+});
+
 test('a provider deadline is distinguished from caller cancellation without exposing transport details', async () => {
   const http = createHttp({ timeoutMs: 10, fetchImpl: (url, { signal }) => new Promise((resolve, reject) => {
     signal.addEventListener('abort', () => reject(new Error('synthetic-private-transport-detail')));
