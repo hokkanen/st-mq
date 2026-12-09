@@ -722,7 +722,10 @@ export class Executor {
     // A price-timed DHW hold keeps only its own reduced DHW thresholds; any
     // other native ownership is restored first. The hold renews its bounded
     // lease each update and lapses to native thresholds if updates stop.
-    const native0 = this.h66?.status(now);
+    // Readiness is read at dispatch time, like the other phases: a periodic
+    // report that arrived after the tick captured its time is current evidence,
+    // not a reason to restore and reapply the hold.
+    const native0 = this.h66?.status(this.clock());
     const holdDhw = phase === 'normal' && Number.isFinite(dhwPriceHoldUntil) && native0?.controlsReady === true
       && native0.writesEnabled === true && native0.restorationPending !== true;
     const owned = Object.keys(native0?.obligations ?? {}).filter(index => !holdDhw || !DHW_PRICE_HOLD_SETTINGS.includes(index));

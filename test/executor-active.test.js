@@ -168,6 +168,22 @@ test('a price-timed Normal DHW hold applies only reduced DHW thresholds and ends
   assert.deepEqual(r.h66.status().obligations,{});
 });
 
+test('a gateway report arriving during a control tick does not drop the Normal DHW hold',async t=>{
+  const r=rig(t);
+  const hold={dhwPriceHold:{active:true,reason:'cheaper-period-ahead'}};
+  await r.run('normal',1800000,hold);
+  assert.deepEqual(r.values,{'0203':19,'0212':45,'0208':50,'2201':1});
+  const writes=r.log.filter(row=>row.native).length;
+  // The tick captured its time; the periodic snapshot then arrived before dispatch.
+  const tickStart=r.now;
+  r.advance(5000);
+  await r.executor.execute({phase:'normal',action:'normal',commands:['normal'],expiresAt:tickStart+1800000,...hold},
+    {automationEnabled:true,now:tickStart});
+  assert.equal(r.log.filter(row=>row.native).length,writes,'Newer readings are not a reason to restore and reapply the hold');
+  assert.deepEqual(r.values,{'0203':19,'0212':45,'0208':50,'2201':1});
+  assert.deepEqual(Object.keys(r.h66.status().obligations).sort(),['0208','0212']);
+});
+
 test('a Normal DHW hold takes over a recovery hold without keeping AUX restricted',async t=>{
   const r=rig(t);
   await r.run('reduction');
