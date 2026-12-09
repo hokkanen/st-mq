@@ -25,15 +25,21 @@ function retryDelay(value) {
   return Number.isFinite(delay) && delay >= 0 ? Math.min(24 * 3600_000, Math.max(1000, delay)) : null;
 }
 
+export const MAX_PROVIDER_TIMEOUT_MS = 60_000;
+const validTimeout = value => Number.isInteger(value) && value >= 1 && value <= MAX_PROVIDER_TIMEOUT_MS;
+
 /** Finite requests with sanitized errors: URLs, authorization and response bodies
- * are deliberately excluded because providers sometimes echo credentials. */
+ * are deliberately excluded because providers sometimes echo credentials.
+ * A request may name its own deadline (`timeoutMs`) within the same bound, for a
+ * provider whose normal response time exceeds the client default. */
 export function createHttp({ fetchImpl = globalThis.fetch, timeoutMs = 10_000, maxBytes = 2 * 1024 * 1024,
   allowChargerScheduling = false, allowChargerTakeover = false, allowOcppSetup = false, canControl = () => true } = {}) {
-  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) throw new Error('Invalid provider timeout');
+  if (!validTimeout(timeoutMs)) throw new Error('Invalid provider timeout');
   if (!Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 8 * 1024 * 1024) throw new Error('Invalid provider response limit');
   const pending = new Set();
   let closed = false;
-  async function text(urlInput, options = {}) {
+  async function text(urlInput, { timeoutMs: requestTimeoutMs, ...options } = {}) {
+    if (requestTimeoutMs !== undefined && !validTimeout(requestTimeoutMs)) throw new ProviderError('invalid-provider-timeout');
     let url;
     try { url = new URL(urlInput); } catch { throw new ProviderError('invalid-provider-url'); }
     if (url.protocol !== 'https:' || !ALLOWED_HOSTS.has(url.hostname) || url.username || url.password || (url.port && url.port !== '443')) throw new ProviderError('provider-origin-not-allowed');
@@ -94,7 +100,7 @@ export function createHttp({ fetchImpl = globalThis.fetch, timeoutMs = 10_000, m
     if (closed) throw new ProviderError('provider-client-closed');
     const controller = new AbortController();
     pending.add(controller);
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), requestTimeoutMs ?? timeoutMs);
     const signal = options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal;
     let reader, response;
     // Fetch cancellation after headers is not sufficient on every supported

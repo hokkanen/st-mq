@@ -173,6 +173,11 @@ function failed(source, error, signal) {
   throw clean;
 }
 
+/** ENTSO-E's API routinely takes 30-50 s to answer a day-ahead query (measured
+ * 2026-12-09: connection under 0.2 s, first byte after 29-48 s), so the shared
+ * 10 s provider deadline would always fail and leave Elering selected. */
+export const ENTSOE_TIMEOUT_MS = 60_000;
+
 /** Direct original providers also exported for explicitly opted-in live verification. */
 export async function fetchEntsoe({ connections, now, http, signal } = {}) {
   const range = windowFor(now), { domain } = marketLocation(connections);
@@ -183,7 +188,8 @@ export async function fetchEntsoe({ connections, now, http, signal } = {}) {
   url.search = new URLSearchParams({ securityToken: connections.entsoe.token, documentType: 'A44', 'contract_MarketAgreement.type': 'A01',
     in_Domain: domain, out_Domain: domain, periodStart: format(range.start), periodEnd: format(range.end) });
   try {
-    return boundedResult(decodeEntsoe(await http.text(url.toString(), { method: 'GET', signal }), { fetchedAt: range.fetchedAt, domain }), range);
+    return boundedResult(decodeEntsoe(await http.text(url.toString(), { method: 'GET', signal, timeoutMs: ENTSOE_TIMEOUT_MS }),
+      { fetchedAt: range.fetchedAt, domain }), range);
   } catch (error) { failed('entsoe', error, signal); }
 }
 

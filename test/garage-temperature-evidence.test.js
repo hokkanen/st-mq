@@ -40,6 +40,21 @@ test('the engine retains outage history and cannot turn saved probe history into
   assert.equal(f.engine.latest[signal].value, null);
 });
 
+test('Garage reports outdoor weather with the shared outdoor freshness, not the local-sensor age limit', t => {
+  const f = engineFixture(t);
+  f.engine.ingest({ source: 'fmi', device: 'invented-station', signal: 'outdoor_temperature', value: -3, unit: 'degC',
+    sourceTime: start, receivedAt: start + 60_000, quality: [] });
+  for (const at of [start + 10 * 60_000, start + 29 * 60_000, start + 31 * 60_000]) {
+    f.now(at);
+    const garage = f.engine.garage.status(at).observations.outdoor, shared = f.engine.outdoorObservation(at);
+    assert.equal(garage.value, -3);
+    assert.equal(garage.stale, shared.stale, `Garage and the shared outdoor view agree at +${(at - start) / 60_000} min`);
+  }
+  assert.equal(f.engine.garage.status(start + 10 * 60_000).observations.outdoor.stale, false,
+    'A 10-minute-old weather reading is current, although older than the 3-minute Garage sensor limit.');
+  assert.equal(f.engine.garage.status(start + 31 * 60_000).observations.outdoor.stale, true);
+});
+
 test('rejected Shelly notification clocks preserve original Garage reports but never hide a probe fault', t => {
   const f = engineFixture(t), publications = [];
   const settings = equipmentConfiguration({ devices: [{ id: 'garage', kind: 'temperature', connection: 'shelly:invented-garage',

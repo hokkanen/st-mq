@@ -12,6 +12,8 @@ changes from published 0.9.5.
 
 ### Home heating
 
+- A recovery lasting more than two hours after its reduction keeps using current
+  prices and weather instead of reporting retained estimates for unavailable feeds.
 - Home starts with calibrated thermal defaults and initial estimates of how the
   equipment responds. It can plan preheat, reduction and recovery while it
   learns from local observations. The planner shows which estimates have local
@@ -115,11 +117,16 @@ changes from published 0.9.5.
   read retry. Movement is estimated from reports.
 - Garage heating shows current native confirmation independently of an earlier
   command receipt. Its equipment fold keeps the scroll position on phones.
+- Garage status judges the outdoor weather reading by the shared 30-minute
+  outdoor freshness, so a normal 10-minute-old reading is no longer shown as stale.
 - Paired dashboards use master and slave consistently. Event history resumes
   after browser suspension, and late chart warming results cannot restore
   the status of an earlier configuration.
 - Runtime logs show timestamped startup and role summaries and summarize
   repeated failures. Optional debug detail includes bounded OCPP startup phases.
+- ENTSO-E price requests wait up to 60 seconds. Its API normally takes 30–50
+  seconds to answer, so the shared 10-second deadline always failed and Elering
+  was used instead.
 
 ### Installation and compatibility
 

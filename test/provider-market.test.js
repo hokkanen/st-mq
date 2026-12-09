@@ -94,6 +94,7 @@ test('GET helper uses existing country/token, UTC bounds, injected HTTP and sani
     assert.equal(parsed.searchParams.get('in_Domain'), options.domain);
     assert.equal(parsed.searchParams.get('contract_MarketAgreement.type'), 'A01');
     assert.equal(opts.method, 'GET');
+    assert.equal(opts.timeoutMs, 60_000, 'ENTSO-E answers in 30-50 s, beyond the shared provider deadline');
     return xml;
   } } });
   assert.equal(calls, 1);
