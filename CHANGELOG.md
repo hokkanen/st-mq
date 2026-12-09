@@ -67,6 +67,9 @@ changes from published 0.9.5.
 - Recovery in plans now only repays heat the cycle withheld. It had been
   simulated at full output whatever the deficit, so even a zero-length reduction
   looked worth about 30 cents and plans favoured token cycles.
+- The price-timed hot-water hold no longer flaps. A heat-pump report that
+  arrived while a control update was running made the pump look not ready, so
+  the hold was restored and reapplied every few minutes.
 - Recovery confirmation compares the room with the Normal reference, so a room
   cooling towards Normal after a fire no longer delays completion. After 12
   hours an unsettled stored-heat estimate no longer holds a recovered cycle
