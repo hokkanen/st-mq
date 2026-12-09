@@ -13,20 +13,25 @@ const deferred = () => Promise.withResolvers();
 async function fixture(t) {
   const directory = await mkdtemp('/tmp/stmq-startup-authority-'), nodes = [], events = [];
   t.after(async () => { await Promise.all(nodes.map(node => node.pair.close())); await rm(directory, { recursive: true, force: true }); });
-  async function create(name, platform, { role = 'master', timeoutMs = testCompletionLimit(1000) } = {}) {
+  async function create(name, platform, { role = 'master', timeoutMs = testCompletionLimit(1000), startupInterfaceWait } = {}) {
     const databasePath = join(directory, `${name}.sqlite`);
     if (role === 'master') new Store(databasePath).close();
-    const node = { name, owned: false, starts: 0, stopError: null, releaseError: null, restore: [] };
+    const node = { name, owned: false, starts: 0, stopError: null, releaseError: null, releaseErrors: [], releases: 0, restore: [] };
     const pair = new PairManager({ config: { directory: join(directory, name), databasePath,
       snapshotDirectory: join(directory, `${name}-snapshots`), pairId: 'fixture-pair', platform,
       token: 'synthetic-startup-authority-token-0123456789abcdef', listenHost: '127.0.0.1', port: 0,
       peerUrl: 'http://127.0.0.1:1', timeoutMs, intervalMs: 60000, vip: {} },
-    announcements: () => null, reportStartupFailure: () => {}, vip: {
+    announcements: () => null, reportStartupFailure: () => {}, ...(startupInterfaceWait ? { startupInterfaceWait } : {}), vip: {
       acquire: async () => {
         assert.equal(nodes.some(other => other !== node && other.owned), false, 'no second host may acquire the address');
         node.owned = true; events.push(`${name}:acquire`);
       },
-      release: async () => { if (node.releaseError) throw failure(node.releaseError); node.owned = false; events.push(`${name}:release`); },
+      release: async () => {
+        node.releases++;
+        const queued = node.releaseErrors.shift();
+        if (queued || node.releaseError) throw failure(queued ?? node.releaseError);
+        node.owned = false; events.push(`${name}:release`);
+      },
       status: () => ({ owned: node.owned, ready: node.owned, error: node.releaseError }),
     }, hooks: {
       startPrimary: async () => { node.starts++; events.push(`${name}:start`); },
@@ -138,6 +143,37 @@ test('a non-master role without current release proof never authorizes startup',
   assert.equal(returning.starts, 0);
   assert.equal(returning.pair.state.value.role, 'protected');
   assert.equal(returning.pair.status().error, 'timed_out');
+});
+
+test('a slave starting before its network interface exists waits for it instead of becoming protected', async t => {
+  const f = await fixture(t);
+  const slave = await f.create('slave', 'ubuntu', { role: 'slave', startupInterfaceWait: { timeoutMs: 1000, retryMs: 1 } });
+  slave.releaseErrors.push('vip_interface_missing', 'vip_interface_missing');
+  await slave.start();
+  assert.equal(slave.releases, 3);
+  assert.equal(slave.pair.state.value.role, 'slave');
+  assert.equal(slave.pair.status().error, null);
+  assert.equal(slave.starts, 0);
+});
+
+test('a network interface that stays missing past the startup wait still protects the slave', async t => {
+  const f = await fixture(t);
+  const slave = await f.create('slave', 'ubuntu', { role: 'slave', startupInterfaceWait: { timeoutMs: 20, retryMs: 5 } });
+  slave.releaseError = 'vip_interface_missing';
+  await slave.start();
+  assert.ok(slave.releases > 1);
+  assert.equal(slave.pair.state.value.role, 'protected');
+  assert.equal(slave.pair.state.value.reason, 'vip_release_failed');
+  assert.equal(slave.pair.status().error, 'vip_interface_missing');
+});
+
+test('other address release failures protect the slave without waiting', async t => {
+  const f = await fixture(t);
+  const slave = await f.create('slave', 'ubuntu', { role: 'slave', startupInterfaceWait: { timeoutMs: 1000, retryMs: 1 } });
+  slave.releaseError = 'vip_release_failed';
+  await slave.start();
+  assert.equal(slave.releases, 1);
+  assert.equal(slave.pair.state.value.role, 'protected');
 });
 
 for (const problem of ['release', 'stop']) test(`failed peer ${problem} is reported instead of acknowledging startup fencing`, async t => {

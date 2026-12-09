@@ -100,10 +100,12 @@ export function operationFailureDiagnostics(error) {
 /** Node-local authority is deliberately never part of the mirrored application DB. */
 export class PairManager {
   constructor({ config, hooks = {}, clock = Date.now, vip, peer, state, snapshots, announcements,
+    startupInterfaceWait = { timeoutMs: 120_000, retryMs: 2_000 },
     reportStartupFailure = diagnostic => runtimeLog.error(diagnostic),
     reportPeerFailure = diagnostic => runtimeLog.error(diagnostic),
     reportHandoverFailure = diagnostic => runtimeLog.error(diagnostic) }) {
     this.config = config;
+    this.startupInterfaceWait = startupInterfaceWait;
     configurePublicationRoots(config.snapshotDirectory, [config.directory,
       config.databasePath ? dirname(config.databasePath) : null]);
     this.hooks = hooks;
@@ -215,7 +217,7 @@ export class PairManager {
       if (this.state.value.role === 'master' && !this.state.value.transition) await this.startPrimary();
       else {
         if (this.state.value.role === 'master') await this.state.update({ role: 'protected', reason: 'interrupted_handover' });
-        try { await this.releaseTransport(); this.controlReleased = true; }
+        try { await this.releaseTransportAtStartup(); this.controlReleased = true; }
         catch (error) {
           // A broken address helper must not make protected history and setup
           // diagnostics inaccessible. No controller is started on this path.
@@ -305,6 +307,21 @@ export class PairManager {
     // Never acknowledge release before all VIP-owned connections have closed.
     await this.hooks.stopTransport?.();
     await this.vip.release();
+  }
+
+  /** After a power cut the service can start before the LAN interface exists.
+   * Only that specific report is retried, for a bounded time; release must
+   * still succeed, and any other or lasting failure keeps the computer protected. */
+  async releaseTransportAtStartup() {
+    const { timeoutMs, retryMs } = this.startupInterfaceWait;
+    const deadline = this.clock() + timeoutMs;
+    for (;;) {
+      try { return await this.releaseTransport(); }
+      catch (error) {
+        if (error?.code !== 'vip_interface_missing' || this.stopping || this.closed || this.clock() >= deadline) throw error;
+        await delay(retryMs, undefined, { signal: this.abort.signal }).catch(() => { throw error; });
+      }
+    }
   }
 
   async startPrimary() {
