@@ -14,15 +14,15 @@ import { LiveLearning } from '../src/app/live-learning.js';
 import { assessCycle, rebuildCycleWorking } from '../src/app/cycle-evaluation.js';
 
 const START = Date.parse('2026-01-01T00:00:00Z'), HOUR = 3600000;
-function fixture(t,{file=false,reductionHours=72,equipment={nativeAuxAllowed:false},floor=false,preheatMinutes=0,integral}={}) {
+function fixture(t,{file=false,reductionHours=72,equipment={nativeAuxAllowed:false},floor=false,preheatMinutes=0,integral,config={},price=0}={}) {
   const directory = file ? mkdtempSync(join(tmpdir(),'stmq-cycle-evidence-')) : null;
   const store = new Store(file ? join(directory,'synthetic.sqlite') : ':memory:');
   t.after(async()=>{await store.close();if(directory)rmSync(directory,{recursive:true,force:true});});
-  const tracker = new CycleTracker({store,input:'synthetic',config:{recoveryTimeoutHours:8}});
+  const tracker = new CycleTracker({store,input:'synthetic',config:{recoveryTimeoutHours:8,...config}});
   const model = initialAdaptiveModel(floor?{floorThermalPriors:{capacityKwhPerC:2}}:{});
   const plan = {model,initialState:{indoorC:21,reserveC:21,...(floor?{slabC:21}:{}),...(integral===undefined?{}:{integral})},targetC:21,reference:null,
     referenceLabel:'continuous normal operation',occupancy:{mode:'occupied'},maxDropC:1,
-    intervals:[{start:START,end:START+HOUR,outdoorC:21,solarRadiationWm2:0,price:0}],
+    intervals:[{start:START,end:START+HOUR,outdoorC:21,solarRadiationWm2:0,price}],
     equipment,
     schedule:{preheatStart:START,preheatEnd:START+preheatMinutes*60000,reductionStart:START+preheatMinutes*60000,
       reductionEnd:START+reductionHours*HOUR,roomBoostC:floor?1:0,
@@ -282,6 +282,49 @@ test('terminal header, pointer and working-cache removal publish atomically',t=>
   try{assert.throws(()=>tracker.save(cycle),/Synthetic pointer failure/);}finally{store.setState=setState;}
   assert.deepEqual(tracker.active(),before);assert.deepEqual(store.checkpoint(),checkpoint);
   assert(store.getState(tracker.workingKey(before)),'The previous valid cache remains selected');
+});
+
+const PLANT = { heatPumpCompressorKw: 3, circulationKw: 0.08, auxRatedKw: 9 };
+const gapInputs = { powerKw: null, thermalCompressorDuty: null, thermalAuxKw: null };
+function runGapCycle(t, gapMinutes) {
+  const { store, tracker } = fixture(t, { reductionHours: .25, config: PLANT, price: 20 });
+  const priced = changes => sample(0, { priceCents: 20, ...changes });
+  const before = START + 6 * 60_000, returned = before + gapMinutes * 60_000;
+  tracker.record({ ...priced(), timestamp: before }, before);
+  tracker.record({ ...priced(gapInputs), timestamp: returned }, returned);
+  const id = tracker.active().id;
+  let episode;
+  for (let minutes = 30; minutes <= 300 && tracker.active(); minutes += 15) {
+    const at = START + minutes * 60_000;
+    episode = tracker.record({ ...priced(), timestamp: at }, at) ?? episode;
+  }
+  return { cycle: store.cycleById({ id }), episode };
+}
+
+test('a short equipment-evidence gap reports a savings range bounded by maximum plant input over the gap', t => {
+  const { cycle, episode } = runGapCycle(t, 5);
+  const a = cycle.assessment, gapHours = 5 / 60;
+  assert.equal(cycle.status, 'completed');
+  assert.equal(a.basis, 'estimated-space-heating-with-bounded-input-gap');
+  const width = (3 + 0.08 + 9) * gapHours * 20;
+  assert.ok(Math.abs(a.profitRangeCents.highCents - a.profitRangeCents.lowCents - width) < 1e-9);
+  assert.ok(Math.abs(a.profitRangeCents.missingInputHours - gapHours) < 1e-9);
+  assert.equal(a.profitRangeCents.highCents, a.referenceCostCents - cycle.actual.spaceHeatingCostCents,
+    'The high end assumes no space-heating input during the gap');
+  assert.equal(a.profitCents, (a.profitRangeCents.lowCents + a.profitRangeCents.highCents) / 2);
+  assert.ok(a.uncertaintyCents >= width / 2, 'Uncertainty covers half the range');
+  assert.equal(a.actualSpaceHeatingCostCents, null, 'The gap remains unmeasured');
+  assert.equal(a.recoveryErrorCents, null);
+  assert.equal(episode.complete, false, 'Bounded evidence still cannot calibrate energy');
+  assert.equal(episode.responseComplete, true);
+  assert.equal(episode.forecastValidation.eligible, false);
+});
+
+test('an equipment-evidence gap longer than ten minutes stays without a savings figure', t => {
+  const { cycle } = runGapCycle(t, 11);
+  assert.notEqual(cycle.assessment?.basis, 'estimated-space-heating-with-bounded-input-gap');
+  assert.equal(cycle.assessment?.profitCents ?? null, null);
+  assert.equal(cycle.assessment?.profitRangeCents, undefined);
 });
 
 test('a 38-second handover gap retains recovery bounds across reconstruction and preserves source evidence', t => {

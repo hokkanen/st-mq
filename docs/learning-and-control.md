@@ -521,8 +521,14 @@ the range of missing compressor, auxiliary and floor-routing inputs. Fresh
 observations resume the comparison. Recovery needs one covered hour with the
 lower stored-heat estimates meeting the same limits as a fully observed cycle.
 The observation tape retains the gap. Covered equipment response can contribute
-to learning, while the cycle supplies no full-cycle savings or advance forecast
-check. Command readiness and native deadlines still require their original
+to learning, while the cycle supplies no advance forecast check or energy
+calibration. Under the owner-approved 2026-12-09 rule its saving is reported as
+a range instead of a single value: the high end assumes no space-heating input
+during the unmeasured intervals, and the low end charges the frozen maximum
+plant input (compressor, circulation and electric heater) at each interval's
+price without crediting the heat it would store. The midpoint is the estimate,
+its uncertainty includes half the range, and the gap itself stays unmeasured.
+A gap longer than ten minutes still leaves the cycle without a saving. Command readiness and native deadlines still require their original
 feedback and authority.
 
 If an evidence gap makes the cycle's stored-heat state or Normal reference

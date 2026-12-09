@@ -38,7 +38,8 @@ export function getHeatingBenefit({ store, input = 'offline', range, now = Date.
       json_extract(data,'$.assessment.referenceCostCents') AS referenceCost,
       json_extract(data,'$.assessment.actualSpaceHeatingCostCents') AS actualCost,
       status='completed' AND ended_at>started_at
-        AND json_extract(data,'$.assessment.basis')='estimated-space-heating-execution-and-reference'
+        AND json_extract(data,'$.assessment.basis') IN ('estimated-space-heating-execution-and-reference',
+          'estimated-space-heating-with-bounded-input-gap')
         AND COALESCE(json_extract(data,'$.fireplaceCorrectionRevision'),0)=0
         AND NOT recoveryExcluded
         AND json_type(data,'$.assessment.profitCents') IN ('integer','real') AS assessed

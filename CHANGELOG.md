@@ -67,6 +67,9 @@ changes from published 0.9.5.
 - Recovery in plans now only repays heat the cycle withheld. It had been
   simulated at full output whatever the deficit, so even a zero-length reduction
   looked worth about 30 cents and plans favoured token cycles.
+- A heating cycle with equipment-reading gaps of at most ten minutes now
+  reports its saving as a range (no input to full plant input during the gap)
+  instead of leaving it unassessed. Longer gaps are unchanged.
 - A slave that starts before its network interface is up, as after a power
   cut, waits up to two minutes for it instead of locking itself into protected
   recovery.
