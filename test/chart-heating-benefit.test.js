@@ -172,3 +172,15 @@ test('historical worker cache follows assessment edits without telemetry and ign
   assert.equal(result.heatingBenefit.valueEuro, null);
   assert.equal(result.heatingBenefit.counts.unassessed, 1);
 });
+
+test('a cycle with a bounded equipment-reading gap counts with its midpoint and widened uncertainty', t => {
+  const store = new Store(':memory:'); t.after(() => store.close());
+  save(store, 'bounded-gap', { assessment: { profitCents: 20, uncertaintyCents: 23, referenceCostCents: 300,
+    actualSpaceHeatingCostCents: null, profitRangeCents: { lowCents: 2, highCents: 38, missingInputHours: 0.1, maximumInputKw: 12.08 },
+    basis: 'estimated-space-heating-with-bounded-input-gap' } });
+  const result = summary(store);
+  assert.equal(result.valueEuro, 0.2);
+  assert.equal(result.counts.assessed, 1);
+  assert.deepEqual(result.estimateRange, { lowerEuro: -0.03, upperEuro: 0.43 });
+  assert.equal(result.actualSpaceHeatingCostEuro, null, 'The unmeasured gap is not reported as a measured cost');
+});

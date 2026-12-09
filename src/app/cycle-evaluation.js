@@ -184,6 +184,12 @@ const recoveryTotals = (target, trajectory, observations) => {
   return target;
 };
 
+/** Maximum electrical space-heating input of the frozen plant configuration. */
+export function maximumSpaceHeatingKw(config) {
+  const values = [config?.heatPumpCompressorKw, config?.circulationKw, config?.auxRatedKw];
+  return values.every(value => number(value) && value >= 0) ? values.reduce((sum, value) => sum + value, 0) : null;
+}
+
 export function matchesFloorLeaseExpiry(cycle, expiry) {
   const schedule = cycle.executionSchedule ?? cycle.plan.schedule;
   return expiry && cycle.plan.schedule.floorOverride === true && schedule.floorOverride === true
@@ -208,6 +214,8 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [], store
   const originalRecovery = { costCents: 0, energyKwh: 0, auxiliaryKwh: 0 };
   const calibratedRecovery = { costCents: 0, energyKwh: 0, auxiliaryKwh: 0 };
   let firePresent = false, floorTreatmentComparable = true, trajectoryHours = 0, temperatureErrorHours = 0;
+  // Unmeasured energy intervals: bounded later by the frozen maximum plant input.
+  let missingInputHours = 0, missingInputPriceHours = 0;
   let predictedMinimum = Infinity, observedMinimum = Infinity;
   const phaseSet = new Set();
   let after = -1;
@@ -225,6 +233,10 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [], store
     const predictionIntervals = [];
     for (const row of rows) {
       phaseSet.add(row.phase);
+      if (row.eligible === false) {
+        const hours = (row.end - row.start) / HOUR;
+        missingInputHours += hours; missingInputPriceHours += hours * row.price;
+      }
       firePresent ||= fireplaceAffectsLearning({ fireplaceKgPerHour: fireplaceRate(fireplaceEvents,row.start,row.end),
         fireplaceOnset: fireplaceOnset(fireplaceEvents,row.start,row.end) });
       // The confirmed native expiry and the host plan use different clocks.
@@ -262,17 +274,32 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [], store
   if (!originalCoverage) predicted = null;
   const originalRecoveryAvailable = Boolean(predicted);
   const boundedRecovery = Boolean(cycle.observerState?.upper);
-  const comparableSpace = !boundedRecovery && !storedHeatUnsettled && floorTreatmentComparable && a.routeMissingHours <= 0.001 && a.routeCoveredHours > 0
+  const comparableExecution = !storedHeatUnsettled && floorTreatmentComparable && a.routeMissingHours <= 0.001 && a.routeCoveredHours > 0
     && !cycle.fireplaceCorrectionRevision && (!firePresent || fireplaceEvidenceReady(cycle.plan.model));
+  const comparableSpace = !boundedRecovery && comparableExecution;
+  // A bridged gap (each at most MAX_THERMAL_INPUT_GAP_MS) leaves its input
+  // unknown, not zero. Recovery was confirmed on the lower stored-heat bounds,
+  // so no input bounds the saving from above; the frozen maximum plant input
+  // bounds it from below without crediting the heat that input would store.
+  const plantKw = maximumSpaceHeatingKw(cycle.modelConfig);
+  const savingsRange = boundedRecovery && comparableExecution && missingInputHours > 0 && plantKw !== null ? {
+    highCents: reference.spaceHeatingCostCents - a.spaceHeatingCostCents,
+    lowCents: reference.spaceHeatingCostCents - a.spaceHeatingCostCents - plantKw * missingInputPriceHours,
+    missingInputHours, maximumInputKw: plantKw } : null;
+  const baseUncertaintyCents = Math.max(5, reference.uncertaintyCents + (a.metered ? 0 : Math.abs(a.costCents) * 0.35));
   const phases = [...phaseSet];
-      cycle.assessment = { profitCents: comparableSpace ? reference.spaceHeatingCostCents - a.spaceHeatingCostCents : null,
+      cycle.assessment = { profitCents: comparableSpace ? reference.spaceHeatingCostCents - a.spaceHeatingCostCents
+          : savingsRange ? (savingsRange.lowCents + savingsRange.highCents) / 2 : null,
+        ...(savingsRange ? { profitRangeCents: { lowCents: savingsRange.lowCents, highCents: savingsRange.highCents,
+          missingInputHours: savingsRange.missingInputHours, maximumInputKw: savingsRange.maximumInputKw } } : {}),
         wholeCycleProfitCents:null, wholeCycleProfitReason:'DHW demand, delivery and tank recovery are not counterfactually modelled.',
         referenceCostCents: reference.spaceHeatingCostCents, actualCostCents: a.missingHours > 0 ? null : a.costCents,
         actualSpaceHeatingCostCents: a.routeMissingHours > 0 || a.missingHours > 0 ? null : a.spaceHeatingCostCents,
         dhwCostCents: a.routeMissingHours > 0 || a.missingHours > 0 ? null : a.dhwCostCents,
         recoveryErrorCents: originalRecoveryAvailable && comparableSpace ? Math.abs(originalRecovery.costCents - a.spaceHeatingRecoveryCostCents) : null,
-        uncertaintyCents: Math.max(5, reference.uncertaintyCents + (a.metered ? 0 : Math.abs(a.costCents) * 0.35)),
+        uncertaintyCents: baseUncertaintyCents + (savingsRange ? (savingsRange.highCents - savingsRange.lowCents) / 2 : 0),
         basis: comparableSpace ? 'estimated-space-heating-execution-and-reference'
+          : savingsRange ? 'estimated-space-heating-with-bounded-input-gap'
           : boundedRecovery ? 'unassessed-thermal-input-gap'
           : storedHeatUnsettled ? 'unassessed-stored-heat-not-settled'
           : !floorTreatmentComparable ? 'unassessed-floor-treatment-not-confirmed'

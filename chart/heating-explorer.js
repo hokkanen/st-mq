@@ -251,7 +251,9 @@ export function heatingTrialDetails(result) {
         ?? (typeof value === 'boolean' ? value ? 'On' : 'Off' : typeof value === 'number' ? decimal(value) : humanize(value));
       return [control?.label ?? humanize(key), `${shown}${control?.unit ? ` ${control.unit}` : ''}`];
     }),
-    assessment: outcome ? Number.isFinite(outcome.profitCents)
+    assessment: outcome ? Number.isFinite(outcome.profitCents) && outcome.profitRangeCents
+      ? 'A short gap in equipment readings left some heating input unknown. The saving is a range: no input during the gap at the high end, full heat-pump and electric-heater input at the low end.'
+      : Number.isFinite(outcome.profitCents)
       ? 'Based on recorded operation and an estimated Normal heating reference.'
       : outcome.basis === 'unassessed-indoor-observation-gap'
         ? 'The cycle ended using conservative control estimates. Gaps in indoor observations prevent assessment of savings and physical recovery.'
@@ -265,6 +267,7 @@ export function heatingTrialDetails(result) {
     metrics: outcome ? [
       [outcome.profitCents < 0 ? 'Estimated extra cost' : 'Estimated space-heating saving',
         money(Number.isFinite(outcome.profitCents) ? Math.abs(outcome.profitCents) : null)],
+      ...(outcome.profitRangeCents ? [['Saving range', `${money(outcome.profitRangeCents.lowCents)} to ${money(outcome.profitRangeCents.highCents)}`]] : []),
       ['Recovery cost forecast error', money(outcome.recoveryErrorCents)],
       ['Cost uncertainty', money(outcome.uncertaintyCents)],
     ] : [],

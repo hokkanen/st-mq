@@ -175,7 +175,10 @@ export function presentGeneral(type, payload) {
     const a = p.assessment;
     if (a && typeof a === 'object') {
       const cents = Number.isFinite(a.profitCents) ? `${number(a.profitCents / 100)} €` : 'Unavailable';
-      out.details.push(...detail('Estimated space-heating saving', cents), ...detail('Uncertainty allowance', Number.isFinite(a.uncertaintyCents) ? `${number(a.uncertaintyCents / 100)} €` : null));
+      const range = a.profitRangeCents && Number.isFinite(a.profitRangeCents.lowCents) && Number.isFinite(a.profitRangeCents.highCents)
+        ? `${number(a.profitRangeCents.lowCents / 100)} € to ${number(a.profitRangeCents.highCents / 100)} €` : null;
+      out.details.push(...detail('Estimated space-heating saving', cents), ...detail('Saving range with equipment-reading gap', range),
+        ...detail('Uncertainty allowance', Number.isFinite(a.uncertaintyCents) ? `${number(a.uncertaintyCents / 100)} €` : null));
       if (a.profitCents === null) out.summary = 'The cycle ended, but retained evidence did not support a saving assessment.';
     }
   }
