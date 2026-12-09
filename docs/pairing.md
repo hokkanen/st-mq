@@ -933,7 +933,7 @@ does not clear protection or promote the computer automatically.
 | Address helper permission denied | Give the application user access to the helper socket's configured group, then start a fresh login/session. |
 | Address policy invalid | Check `/etc/st-mq-vip/policy.json`, root ownership and permissions using the setup instructions above. |
 | Address policy mismatch | Match its interface, address and prefix to this computer's pairing settings. |
-| Network interface missing | Use the actual LAN interface on this computer; the other computer can use a different interface name. |
+| Network interface missing | Use the actual LAN interface on this computer; the other computer can use a different interface name. A starting slave or protected computer first waits up to two minutes for the interface, as after a power cut, and stays protected only if it is still missing. |
 | Address assignment or announcement failed | Check the helper's network capabilities and the installed `iproute2` / `iputils-arping` tools. |
 | Address release failed | Keep this computer protected. Check the helper and address ownership before promoting either computer. |
 | MQTT broker must be local | Point this controller at its local broker, such as `mqtt://127.0.0.1`, with credentials in the separate MQTT fields. Devices use the virtual IP. |

@@ -67,6 +67,9 @@ changes from published 0.9.5.
 - Recovery in plans now only repays heat the cycle withheld. It had been
   simulated at full output whatever the deficit, so even a zero-length reduction
   looked worth about 30 cents and plans favoured token cycles.
+- A slave that starts before its network interface is up, as after a power
+  cut, waits up to two minutes for it instead of locking itself into protected
+  recovery.
 - The price-timed hot-water hold no longer flaps. A heat-pump report that
   arrived while a control update was running made the pump look not ready, so
   the hold was restored and reapplied every few minutes.
