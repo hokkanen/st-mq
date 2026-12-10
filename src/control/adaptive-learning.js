@@ -1132,7 +1132,19 @@ function updateThermalPosterior(model, prior, samples, posterior, { targetC, pre
     };
     const priorBlock = index.map(i => index.map(j => information[i][j]));
     const offset = values => index.map((i, k) => unitOffset(i, values[k], centre[i]));
+    // Columns depend only on the candidate, the rows and the held starts. The
+    // loop replaces rather than mutates them, so a repeated request for the
+    // same objects (iteration 0 after selection, or after a final failed
+    // iteration) reuses the identical columns instead of re-evaluating them.
+    let lastColumns = null;
     const columnsAt = (candidate, list) => {
+      if (lastColumns?.candidate === candidate && lastColumns.list === list && lastColumns.starts === starts)
+        return lastColumns.columns;
+      const columns = computeColumns(candidate, list);
+      lastColumns = { candidate, list, starts, columns };
+      return columns;
+    };
+    const computeColumns = (candidate, list) => {
       const columns = [];
       for (const [k, key] of group.entries()) {
         const [lower, upper] = BOUNDS[key], value = candidate.parameters[key];
