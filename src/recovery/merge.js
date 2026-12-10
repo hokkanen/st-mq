@@ -276,7 +276,63 @@ export class HistoryMerge {
       this.insert('import_rows', { ...row, import_id: mapped.id }); return { disposition: 'missing', at: row.source_time };
     }, { query: 'SELECT * FROM active_import_rows AS import_rows ORDER BY import_id,row_number', map: false });
   }
-  observationOverlap(row, raw, { pendingAt = Math.max(this.now, Date.now()) } = {}) {
+  /** Answer whether usable recorded intervals overlap many rows with one scan
+   * per logical stream. A restore needs only that existence, not the matching
+   * row; one full-history query per recovered interval made restores take
+   * minutes. Add rows first, then finish; rows outside the interval branch
+   * or not added return undefined. */
+  recordedOverlaps() {
+    const keyOf = (row, raw) => {
+      if (reportBoundary(row, raw) || !instant(raw?.intervalStart) || !instant(raw?.intervalEnd)
+        || raw.intervalEnd <= raw.intervalStart) return null;
+      const hourly = raw.timeBasis === 'completed-hour', physical = !hourly && ENERGY_SIGNALS.includes(row.signal);
+      return JSON.stringify([physical ? row.source === 'simulation' : null, physical ? null : row.device, row.signal, hourly]);
+    };
+    const streams = new Map(), answers = new Map();
+    const add = (row, raw) => {
+      const key = keyOf(row, raw);
+      if (key === null) return;
+      const hourly = raw.timeBasis === 'completed-hour';
+      const stream = streams.get(key) ?? { physical: !hourly && ENERGY_SIGNALS.includes(row.signal),
+        simulation: row.source === 'simulation', device: row.device, signal: row.signal, hourly, from: Infinity, to: -Infinity };
+      stream.from = Math.min(stream.from, raw.intervalStart); stream.to = Math.max(stream.to, raw.intervalEnd);
+      streams.set(key, stream);
+    };
+    const finish = () => {
+      for (const [key, stream] of streams) {
+        // The same predicate as the per-row query over the union of the rows'
+        // intervals. SQLite orders TEXT after every number: a text start never
+        // precedes an end, while a text end follows every start.
+        const namespace = stream.physical ? `source${stream.simulation ? '=' : '<>'}'simulation'` : 'device=?';
+        const candidates = [];
+        for (const candidate of this.target.db.prepare(`SELECT value,quality,json_extract(raw,'$.intervalStart') interval_start,
+            CASE WHEN json_valid(raw) THEN json_extract(raw,'$.intervalEnd') END interval_end
+          FROM active_observations AS observations WHERE ${namespace} AND signal=? AND value IS NOT NULL
+          AND json_valid(raw) AND json_extract(raw,'$.intervalStart')<?
+          AND (CASE WHEN json_valid(raw) THEN json_extract(raw,'$.intervalEnd') END)>?
+          AND COALESCE(json_extract(raw,'$.timeBasis')='completed-hour',0)=?`)
+          .iterate(...(stream.physical ? [] : [stream.device]), stream.signal, stream.to, stream.from, Number(stream.hourly))) {
+          if (usable(candidate) && typeof candidate.interval_start === 'number')
+            candidates.push([candidate.interval_start, typeof candidate.interval_end === 'number' ? candidate.interval_end : Infinity]);
+        }
+        candidates.sort((a, b) => a[0] - b[0]);
+        const starts = candidates.map(([start]) => start), reach = [];
+        for (const [, end] of candidates) reach.push(Math.max(reach.at(-1) ?? -Infinity, end));
+        answers.set(key, (start, end) => {
+          // Candidates starting before this end; does any of them end after its start?
+          let low = 0, high = starts.length;
+          while (low < high) { const middle = (low + high) >> 1; if (starts[middle] < end) low = middle + 1; else high = middle; }
+          return low > 0 && reach[low - 1] > start;
+        });
+      }
+      return (row, raw) => {
+        const key = keyOf(row, raw);
+        return key === null || !answers.has(key) ? undefined : answers.get(key)(raw.intervalStart, raw.intervalEnd);
+      };
+    };
+    return { add, finish };
+  }
+  observationOverlap(row, raw, { pendingAt = Math.max(this.now, Date.now()), recordedOverlap } = {}) {
     const db = this.target.db;
     if (reportBoundary(row, raw)) {
       // Master receipt decisions, intervening outages, contrary values and
@@ -340,7 +396,10 @@ export class HistoryMerge {
       // Physical chart/model streams have one logical installation scope. A
       // changed native device ID or acquisition provider cannot overlap it.
       const namespace = physical ? `source${row.source === 'simulation' ? '=' : '<>'}'simulation'` : 'device=?';
-      const recorded = firstUsable(db.prepare(`SELECT * FROM active_observations AS observations WHERE ${namespace} AND signal=? AND value IS NOT NULL
+      // An existence-only caller may answer from recordedOverlaps; the result
+      // is then true rather than the matching row.
+      const known = recordedOverlap?.(row, raw);
+      const recorded = known !== undefined ? known || null : firstUsable(db.prepare(`SELECT * FROM active_observations AS observations WHERE ${namespace} AND signal=? AND value IS NOT NULL
         AND json_valid(raw) AND json_extract(raw,'$.intervalStart')<?
         AND (CASE WHEN json_valid(raw) THEN json_extract(raw,'$.intervalEnd') END)>?
         AND COALESCE(json_extract(raw,'$.timeBasis')='completed-hour',0)=? ORDER BY id DESC`)

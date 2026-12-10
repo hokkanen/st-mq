@@ -164,6 +164,9 @@ changes from published 0.9.5.
   compactly for later drawing passes instead of reading them again (a 22-day
   chart: 19 s to 14 s), and the household reference reads voltage changes
   only within each imported day (44 s to 33 s). Results are unchanged.
+- Restore reviews check recovered energy intervals against recorded history with
+  one pass per stream instead of one full-history query per interval, so a
+  review of thousands of intervals takes seconds instead of minutes.
 
 ### Installation and compatibility
 

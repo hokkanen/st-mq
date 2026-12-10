@@ -259,10 +259,21 @@ async function restorationConflicts({ apply = false } = {}) {
   current.db.exec('BEGIN');
   try {
     const merge = new HistoryMerge({ target: current, donor: current, donorDigest: '', input });
+    const members = after => db.prepare(`SELECT o.* FROM observations o JOIN recovery_members m ON m.table_name='observations'
+        AND m.record_key=CAST(o.id AS TEXT) WHERE m.recovery_id=? AND o.id>? ORDER BY o.id LIMIT 64`).all(workerData.recoveryId, after);
+    // Conflicts need only whether recorded intervals overlap. Answer all
+    // recovered intervals with one scan per stream in this same snapshot.
+    const overlaps = merge.recordedOverlaps();
+    for (let after = 0, rows; (rows = members(after)).length; after = rows.at(-1).id) {
+      for (const row of rows)
+        if (!current.db.prepare('SELECT 1 FROM active_observations WHERE id=?').get(row.id))
+          overlaps.add(row, row.raw === null ? null : JSON.parse(row.raw));
+      await yieldTurn();
+    }
+    const recordedOverlap = overlaps.finish();
     let after = 0, token = null, maximumAt = -Infinity;
     for (;;) {
-      const rows = db.prepare(`SELECT o.* FROM observations o JOIN recovery_members m ON m.table_name='observations'
-        AND m.record_key=CAST(o.id AS TEXT) WHERE m.recovery_id=? AND o.id>? ORDER BY o.id LIMIT 64`).all(workerData.recoveryId, after);
+      const rows = members(after);
       if (!rows.length) break;
       for (const row of rows) {
         // Every overlap predicate is bounded by a source or receipt clock in
@@ -272,7 +283,7 @@ async function restorationConflicts({ apply = false } = {}) {
         maximumAt = Math.max(maximumAt, row.received_at, row.source_time ?? -Infinity,
           Number.isFinite(raw?.intervalEnd) ? raw.intervalEnd : -Infinity);
         const own = current.db.prepare('SELECT 1 FROM active_observations WHERE id=?').get(row.id);
-        const old = own ? null : merge.observationOverlap(row, raw, { pendingAt: merge.now });
+        const old = own ? null : merge.observationOverlap(row, raw, { pendingAt: merge.now, recordedOverlap });
         if (apply && old) {
           const rejected = [row.id];
           if (/^(property|ev1|ev2)_energy_l[123]$/.test(row.signal)) {
