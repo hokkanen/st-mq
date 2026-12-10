@@ -226,6 +226,20 @@ export function predictThermalStep(model, state, inputs, dtHours) {
   return integrateThermalStep(model, state, inputs, dtHours);
 }
 
+/** predictThermalStep for repeated steps of one model that its caller does not
+ * mutate meanwhile, such as one plan simulation. The model is checked on the
+ * first step, exactly as predictThermalStep checks it, instead of on every step. */
+export function thermalStepper(model) {
+  let checked = false;
+  return (state, inputs, dtHours) => {
+    if (!checked) {
+      if (!validModel(model)) throw new TypeError('Valid thermal model, temperatures and a bounded positive duration required');
+      checked = true;
+    }
+    return thermalStepResult(model, inputs, dtHours, integrateThermalCore(model, state, inputs, dtHours, null));
+  };
+}
+
 function integrateThermalStep(model, state, inputs, dtHours, bound = null) {
   if (!validModel(model)) throw new TypeError('Valid thermal model, temperatures and a bounded positive duration required');
   return thermalStepResult(model, inputs, dtHours, integrateThermalCore(model, state, inputs, dtHours, bound));

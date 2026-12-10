@@ -45,8 +45,10 @@ function verify({ db, checkpoint }) {
   progress({ phase: 'checking-dependencies', processed: 0, checkpoint }, true);
   validateRecoveryDependencies(db, processed => progress({ phase: 'checking-dependencies', processed, unit: 'records', checkpoint }));
   progress({ phase: 'checking-integrity', processed: 0, checkpoint }, true);
+  // Full contract validation above already ran PRAGMA foreign_key_check in this
+  // same pinned read transaction, so it is not repeated here.
   const integrity = db.prepare('PRAGMA integrity_check').all();
-  if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get())
+  if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok')
     throw fail('database_integrity_failed');
   const hash = createHash('sha256');
   const add = value => { const text = JSON.stringify(value); hash.update(String(Buffer.byteLength(text))); hash.update(':'); hash.update(text); };

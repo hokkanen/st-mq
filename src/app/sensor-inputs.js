@@ -42,8 +42,10 @@ export function findSensorEntry(store, input, { kind, id, requestId, targetId })
     .get(...source.bindings, id ?? requestId ?? targetId, ...(requestId === undefined ? [] : [source.epoch]));
   return row ? { ...row, payload: JSON.parse(row.payload) } : null;
 }
-const reversals = (store, input, epoch) => sensorEntries(store, input, epoch)
+const reversalRows = entries => entries
   .filter(row => row.payload.value.sensorRevert).map(row => ({ id: row.id, at: row.at, target: row.payload.value.sensorRevert.id }));
+const reversals = (store, input, epoch) => reversalRows(sensorEntries(store, input, epoch));
+const revertedTargets = (rows, revision) => [...new Set(rows.filter(row => row.id <= revision).map(row => row.target))];
 
 // Additions are consumed in journal order. Only a retrospective correction
 // invalidates an already replayed prefix.
@@ -51,18 +53,22 @@ export function sensorRevision(store, input) {
   return reversals(store, input).at(-1)?.id ?? 0;
 }
 
-export function sensorLearningContext(store, input, revision = sensorRevision(store, input), { epoch } = {}) {
+export function sensorLearningContext(store, input, revision, { epoch } = {}) {
+  const all = reversals(store, input, epoch);
+  // The default revision is the current epoch's; one selection serves both
+  // only when this context is also read from the current epoch.
+  if (revision === undefined) revision = epoch === undefined ? all.at(-1)?.id ?? 0 : sensorRevision(store, input);
   bound(revision);
-  const rows = reversals(store, input, epoch).filter(row => row.id <= revision);
+  const rows = all.filter(row => row.id <= revision);
   return { sensorRevision: rows.at(-1)?.id ?? 0, revertedSensorChanges: [...new Set(rows.map(row => row.target))] };
 }
 
 /** Display the original events even after reversal. The revision selects the
  * corrected interpretation, while at bounds the original measurement time. */
 export function sensorChangeEvents(store, input, { at = Number.MAX_SAFE_INTEGER, limit = -1, revision } = {}) {
-  revision ??= sensorRevision(store, input);
-  bound(revision);
   const entries = sensorEntries(store, input), reverted = new Map();
+  revision ??= reversalRows(entries).at(-1)?.id ?? 0;
+  bound(revision);
   for (const row of entries) {
     const reversal = row.payload.value.sensorRevert;
     if (reversal && row.id <= revision) reverted.set(reversal.id, Math.min(reverted.get(reversal.id) ?? Infinity, row.at));
@@ -76,12 +82,16 @@ export function sensorChangeEvents(store, input, { at = Number.MAX_SAFE_INTEGER,
   });
 }
 
-export function sensorBoundaries(store, input, at, { revision = sensorRevision(store, input) } = {}) {
+export function sensorBoundaries(store, input, at, { revision } = {}) {
   // Resolve reversals once within this input/epoch. A correlated lookup through
   // the journal view can choose the global row-ID index and scan every older
   // sample (including other inputs) for each context during every status poll.
-  const reverted = new Set(sensorLearningContext(store, input, revision).revertedSensorChanges);
-  const rows = sensorEntries(store, input).filter(row => row.payload.value.sensorChange && row.at <= at)
+  // One selection supplies the revision, its reversals and the changes.
+  const entries = sensorEntries(store, input), all = reversalRows(entries);
+  if (revision === undefined) revision = all.at(-1)?.id ?? 0;
+  bound(revision);
+  const reverted = new Set(revertedTargets(all, revision));
+  const rows = entries.filter(row => row.payload.value.sensorChange && row.at <= at)
     .map(row => ({ id: row.id, at: row.at, signal: row.payload.value.sensorChange.signal }));
   const boundaries = new Map();
   for (const row of rows) if (!reverted.has(row.id))

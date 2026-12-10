@@ -688,7 +688,7 @@ export function* replayLearningJournalSteps(store, input, checkpoint = null,
     selection: store.db.prepare('SELECT generation FROM history_selection WHERE id=1').get().generation,
     fireplaceRevision: fireplaceContext.fireplaceRevision ?? 0, sensorRevision: fireplaceContext.sensorRevision ?? 0 };
   const projection = coefficientProjectionAt(store, { input, cursor: next?.journalCursor ?? 0 });
-  let publishRevision=reusedPrefixCursor!==undefined;
+  let publishRevision=reusedPrefixCursor!==undefined, unsealed=false;
   for (;;) {
     const entries = store.learningJournal({ input, after: next?.journalCursor ?? 0, limit: pageSize, algorithmVersion: LEARNING_ALGORITHM })
       .filter(entry => entry.id <= through);
@@ -700,7 +700,10 @@ export function* replayLearningJournalSteps(store, input, checkpoint = null,
         fireplaceHydrated = true;
       }
       const prior = next;
-      next = applyLearningRecord(next, entry, fireplaceContext, { digest: entry === entries.at(-1) });
+      // Only a persisted page needs its own digest; otherwise only the result does.
+      const digest = persistCheckpoint && entry === entries.at(-1);
+      next = applyLearningRecord(next, entry, fireplaceContext, { digest });
+      unsealed = !digest;
       const event = projectCoefficientTransition(projection, entry, prior, next);
       if (event) events.push({ ...event, projection: compactCoefficientProjection(projection) });
     }
@@ -714,5 +717,6 @@ export function* replayLearningJournalSteps(store, input, checkpoint = null,
     publishRevision=false;
     yield batch;
   }
+  if (unsealed) sealLearningCheckpoint(next);
   return next ?? restoreAdaptiveCheckpoint(null);
 }

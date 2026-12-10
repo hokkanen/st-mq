@@ -1,6 +1,6 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { DatabaseSync } from 'node:sqlite';
-import { applyLearningRecord, LEARNING_ALGORITHM } from './committed-learning.js';
+import { applyLearningRecord, sealLearningCheckpoint, LEARNING_ALGORITHM } from './committed-learning.js';
 import { fireplaceRevision } from './fireplace.js';
 import { fireplaceLearningContext } from './fireplace-inputs.js';
 import { sensorLearningContext, sensorRevision } from './sensor-inputs.js';
@@ -84,7 +84,7 @@ async function replay(message) {
       if (!entries.length) break;
       const events=[];
       for (const entry of entries) {
-        const prior=checkpoint;checkpoint=applyLearningRecord(checkpoint,entry,source,{digest:entry===entries.at(-1)});
+        const prior=checkpoint;checkpoint=applyLearningRecord(checkpoint,entry,source,{digest:false});
         const event=projectCoefficientTransition(projection,entry,prior,checkpoint);
         if(event)events.push({...event,projection:compactCoefficientProjection(projection)});
       }
@@ -95,6 +95,8 @@ async function replay(message) {
     if (stale()) {
       parentPort.postMessage({ type: 'stale', ...requested }); return;
     }
+    // Intermediate pages are not published, so only the replayed result is sealed.
+    if (processed) sealLearningCheckpoint(checkpoint);
     parentPort.postMessage({ type: 'ready', ...selection, checkpoint, processed, head: after, coefficientGeneration });
   } catch {
     parentPort.postMessage({ type: 'failed', ...requested, error: 'Model replay failed.' });

@@ -5,7 +5,7 @@ import { storageStep } from '../storage/worker-admission.js';
 import { Store } from '../storage/store.js';
 import { RECOVERABLE_TABLES, recoveryRecordKey } from '../storage/schema.js';
 import { selectedHistory, recoverySource, recoveryEvidenceVersion, recoveryCoverageEvidence } from './ledger.js';
-import { applyLearningRecord, learningVersion, LEARNING_ALGORITHM } from '../app/committed-learning.js';
+import { applyLearningRecord, sealLearningCheckpoint, learningVersion, LEARNING_ALGORITHM } from '../app/committed-learning.js';
 import { fireplaceLearningContext } from '../app/fireplace-inputs.js';
 import { sensorRevision } from '../app/sensor-inputs.js';
 import { HistoryMerge } from './merge.js';
@@ -463,7 +463,7 @@ async function remapAndReplay(after = prefix?.cursor??0) {
     const events=[];
     for (const row of rows) {
       const prior=checkpoint,entry=decode(row);
-      checkpoint=applyLearningRecord(prior,entry,source,{digest:row===rows.at(-1)});
+      checkpoint=applyLearningRecord(prior,entry,source,{digest:false});
       const event=projectCoefficientTransition(coefficients,entry,prior,checkpoint);
       if(event)events.push({...event,projection:compactCoefficientProjection(coefficients)});
       after=row.id;replayed++;
@@ -471,6 +471,8 @@ async function remapAndReplay(after = prefix?.cursor??0) {
     store.transaction(()=>appendCoefficientEvents(store,coefficientGeneration,{events,projection:compactCoefficientProjection(coefficients)}));
     progress('rebuilding', { processed: replayed, total, unit: 'entries' }); await yieldTurn();
   }
+  // Intermediate pages are not published, so only the replayed result is sealed.
+  sealLearningCheckpoint(checkpoint);
 }
 
 async function catchup() {
