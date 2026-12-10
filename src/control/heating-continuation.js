@@ -51,7 +51,7 @@ export function continuationInput(input, plan, schedule = plan.schedule) {
   // Missing water/source telemetry cannot erase the accepted source assumption.
   for (const key of ['supplyC', 'normalSupplyC', 'brineC', 'nativeAuxAllowed'])
     if (equipment[key] == null) equipment[key] = previous?.equipment?.[key] ?? plan.equipment?.[key];
-  if (evidenceMissing) for (const key of ['h66Available', 'reductionTelemetryAvailable', 'preheatAvailable', 'floorOverrideAvailable'])
+  if (evidenceMissing) for (const key of ['h66Available', 'reductionTelemetryAvailable', 'preheatAvailable', 'floorOverrideAvailable', 'recoveryStartAvailable'])
     if (equipment[key] !== true && (previous?.equipment?.[key] ?? plan.equipment?.[key]) === true) equipment[key] = true;
   return { now: input.now, intervals, model, initialState, targetC: input.settings?.comfort?.targetC ?? plan.targetC,
     config: input.config ?? plan.config, equipment, occupancy: input.settings?.occupancy ?? plan.occupancy,

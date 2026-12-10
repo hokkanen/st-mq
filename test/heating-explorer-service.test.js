@@ -28,19 +28,19 @@ function fixture(t) {
   t.after(async () => { await service.close(); store.close(); });
   return { engine, store, service, worker, capture, get now() { return now; }, advance(ms) { now += ms; },
     revoke() { authority = false; }, setActive(value) { active = value; },
-    async preview(limits = { maxReductionHours: 8 }) { const view = await service.view(); return service.simulate({ snapshotId: view.snapshotId, limits }); } };
+    async preview(limits = { maxReductionHours: 6 }) { const view = await service.view(); return service.simulate({ snapshotId: view.snapshotId, limits }); } };
 }
 
 test('hypothetical comparison caches identical frozen inputs without changing storage, settings, pending plans or learning', async t => {
   const r = fixture(t), before = r.store.db.prepare('SELECT * FROM state ORDER BY key').all();
   const view = await r.service.view();
-  const payload = { snapshotId: view.snapshotId, limits: { maxReductionHours: 8 } };
+  const payload = { snapshotId: view.snapshotId, limits: { maxReductionHours: 6 } };
   const [a, b] = await Promise.all([r.service.simulate(payload), r.service.simulate(payload)]);
   assert.equal(r.worker.calls, 2);
   assert.equal(a.snapshotId, b.snapshotId); assert.equal(a.application.allowed, true);
   assert.equal(a.executablePlan, undefined); assert.equal(a.binding, undefined);
   assert.deepEqual(r.store.db.prepare('SELECT * FROM state ORDER BY key').all(), before);
-  assert.equal(r.engine.pendingPlan, undefined); assert.equal(r.engine.control.maxReductionHours, 12);
+  assert.equal(r.engine.pendingPlan, undefined); assert.equal(r.engine.control.maxReductionHours, 8);
   assert.equal(r.store.learningJournal({ input: 'simulated' }).length, 0);
   await assert.rejects(r.service.simulate({ ...payload, surprise: true }), /Unsupported/);
   await assert.rejects(r.service.simulate({ ...payload, limits: { severeDropC: 9 } }), /Unsupported/);
@@ -58,7 +58,7 @@ test('invalid planning clocks cannot provide fresh comparison snapshots', async 
 test('a source-invalidated capture explicitly requires a fresh calculation even when its frozen comparison is cached', async t => {
   const r = fixture(t), preview = await r.preview();
   r.engine.checkpoint.model = { ...r.engine.checkpoint.model, sourceRevision: 'synthetic-new-model' };
-  const stale = await r.service.simulate({ snapshotId: preview.snapshotId, limits: { maxReductionHours: 8 } });
+  const stale = await r.service.simulate({ snapshotId: preview.snapshotId, limits: { maxReductionHours: 6 } });
   assert.equal(stale.application.allowed, false);
   assert.equal(stale.application.needsRefresh, true);
   assert.match(stale.application.reason, /source evidence changed/);
@@ -74,13 +74,13 @@ test('approval publishes the selected plan after commit without waiting for anot
   r.worker.run = async (input, limits) => ({ ...await run(input, limits),
     current: { schedule: input.currentPlan?.schedule ?? null, approvalId: input.currentPlan?.userTrial?.id ?? null,
       config: input.currentConfig, settings: input.currentSettings } });
-  const original = structuredClone(r.service.input), preview = await r.preview({ maxReductionHours: 8, maxDropC: 2 });
+  const original = structuredClone(r.service.input), preview = await r.preview({ maxReductionHours: 6, maxDropC: 2 });
   r.advance(9000);
   const approved = r.service.apply({ previewId: preview.previewId });
   const refreshed = await r.service.view();
   assert.equal(refreshed.current.approvalId, approved.activeTrial.id);
   assert.deepEqual(refreshed.current.schedule, r.service.trial().plan.schedule);
-  assert.equal(refreshed.current.config.maxReductionHours, 8);
+  assert.equal(refreshed.current.config.maxReductionHours, 6);
   assert.equal(refreshed.current.settings.comfort.maxDropC, 2);
   assert.equal(r.service.input.config.maxReductionHours, original.config.maxReductionHours);
   assert.equal(r.service.input.settings.comfort.maxDropC, original.settings.comfort.maxDropC);
@@ -145,7 +145,7 @@ test('pending cancellation immediately removes its captured selection and reques
   r.service.cancel({ approvalId: approved.id });
   assert.equal(r.engine.pendingPlan, null);
   assert.equal(r.service.input.currentPlan, null);
-  assert.equal(r.service.input.currentConfig.maxReductionHours, 12);
+  assert.equal(r.service.input.currentConfig.maxReductionHours, 8);
   assert.equal(r.service.input.now, clock);
   assert.equal(updates, 1);
   assert.equal(invalidations, 1);
@@ -295,11 +295,11 @@ for (const change of ['model', 'forecast', 'observation', 'settings', 'authority
 });
 
 test('one reviewed schedule is durable and one-shot; cancellation shortens the actual cycle while retaining recovery ownership', async t => {
-  const r = fixture(t), settings = structuredClone(r.engine.settings), preview = await r.preview({ maxReductionHours: 8, maxDropC: 2 });
+  const r = fixture(t), settings = structuredClone(r.engine.settings), preview = await r.preview({ maxReductionHours: 6, maxDropC: 2 });
   const result = r.service.apply({ previewId: preview.previewId }), trial = result.activeTrial;
   assert.equal(trial.status, 'pending'); assert.equal(trial.limits.maxDropC, 2);
   assert.equal(trial.plan, undefined); assert.equal(trial.binding, undefined); assert.equal(trial.scopeBinding, undefined);
-  assert.deepEqual(r.engine.settings, settings); assert.equal(r.engine.control.maxReductionHours, 12);
+  assert.deepEqual(r.engine.settings, settings); assert.equal(r.engine.control.maxReductionHours, 8);
   assert.equal(r.engine.pendingPlan.userTrial.id, trial.id);
   assert.throws(() => r.service.apply({ previewId: preview.previewId }), /expired/);
   const cycle = { id: 'simulated:cycle', startedAt: r.now, plan: r.engine.pendingPlan };
@@ -381,7 +381,7 @@ test('family can inspect and simulate, but only admin can approve or cancel, inc
     method: payload === undefined ? 'GET' : 'POST', headers: { Authorization: `Bearer synthetic-${role}`, 'Content-Type': 'application/json' },
     ...(payload === undefined ? {} : { body: JSON.stringify(payload) }) });
   const view = await (await request('/api/heating/explorer')).json();
-  const simulation = await request('/api/heating/explorer/simulate', 'family', { snapshotId: view.snapshotId, limits: { maxReductionHours: 8 } });
+  const simulation = await request('/api/heating/explorer/simulate', 'family', { snapshotId: view.snapshotId, limits: { maxReductionHours: 6 } });
   assert.equal(simulation.status, 200); const preview = await simulation.json();
   assert.equal((await request('/api/heating/explorer/apply', 'family', { previewId: preview.previewId })).status, 403);
   assert.equal((await request('/api/heating/explorer/cancel', 'family', {})).status, 403);
@@ -529,12 +529,12 @@ test('routine pump operation and new journal input do not erase an otherwise unc
     controls:{room:21},readings:{'0001':{value:29,available:true},'0002':{value:35,available:true},
       '8105':{value:-100,available:true},'6C60':{value:100,available:true}}};
   r.engine.h66Status=()=>native;
-  const view=await r.service.view(),preview=await r.service.simulate({snapshotId:view.snapshotId,limits:{maxReductionHours:8}});
+  const view=await r.service.view(),preview=await r.service.simulate({snapshotId:view.snapshotId,limits:{maxReductionHours:6}});
   r.engine.checkpoint.journalCursor++;
   Object.assign(r.engine.latest,{downstairs_temperature:{value:20.1},supply_temperature:{value:35.1},return_temperature:{value:29.1},integral:{value:-99},compressor_hours:{value:101},dhw_routing:{value:1}});
   native={...native,readings:{'0001':{value:29.1,available:true},'0002':{value:35.1,available:true},
     '8105':{value:-99,available:true},'6C60':{value:101,available:true}}};
-  const refreshed=await r.service.simulate({snapshotId:view.snapshotId,limits:{maxReductionHours:8}});
+  const refreshed=await r.service.simulate({snapshotId:view.snapshotId,limits:{maxReductionHours:6}});
   assert.equal(refreshed.application.allowed,true);
   assert.equal(r.service.apply({previewId:preview.previewId}).activeTrial.status,'pending');
   assert.deepEqual(r.engine.pendingPlan.schedule,r.service.trial().plan.schedule,

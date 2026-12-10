@@ -1,6 +1,6 @@
 # Finnish electricity-price predictions
 
-`electricity.forecast_enabled` enables the free Energy Price Forecast EU feed.
+`electricity.forecast_enabled` enables the free Nordpool Predict FI feed.
 It defaults to `true`. To disable it, set it to `false` in the existing
 configuration source and apply the reviewed configuration, or restart. It requires
 the Finnish market, including
@@ -8,38 +8,39 @@ any explicit ENTSO-E bidding zone. The setting owns acquisition, display and
 forecast availability for normal and extra-day charging plans; it does not grant
 charger control permission or change configured ready-by times.
 
-The integration is for each user's own private, non-commercial installation.
-Each active master fetches directly from the provider, without credentials.
-ST-MQ does not operate a shared redistribution service. Commercial deployments,
-customer projects and redistribution require separate provider permission.
-The provider's [free access conditions](https://energypriceforecast.eu/en/private-pro/)
-and [commercial access page](https://energypriceforecast.eu/en/api-for-business/)
-describe that boundary. Availability and predicted savings are not guaranteed.
+[Nordpool Predict FI](https://github.com/vividfog/nordpool-predict-fi) is an
+open-source project under the MIT licence. It publishes its predictions as
+static files on [Sähkövatkain](https://sahkovatkain.web.app/). Each active master
+fetches them directly, without credentials; ST-MQ does not operate a shared
+redistribution service. Availability and predicted savings are not guaranteed.
+It replaced Energy Price Forecast EU on 2026-12-10, after that feed stalled
+repeatedly and was less accurate over November–December 2026 (typical hourly
+error about 3.1 against 3.95 c/kWh). There is one provider; the old feed has no
+compatibility path.
 
 ## Acquisition and evidence
 
-The [current OpenAPI](https://energypriceforecast.eu/openapi/integration-api.json)
-and a public native Finnish response were checked on 2026-10-08. ST-MQ uses the
-documented `/api/v1/home-assistant/prices` endpoint on the fixed HTTPS host
-`api.energypriceforecast.eu`, with `country=fi`, `hours=48`,
-`mode=forecast_only`, `resolution=native` and `price_mode=base`. The public
-endpoint is keyless. Its free request limit depends on the endpoint; ST-MQ does
-not assume the paid plan's allowance applies to anonymous access.
+ST-MQ fetches `prediction.json` and `prediction_scaled.json` from the fixed
+HTTPS host `sahkovatkain.web.app`. The format was checked on 2026-12-10: each file
+is a JSON array of `[UTC epoch milliseconds, c/kWh]` pairs on whole UTC hours,
+covering about seven days from the previous evening. Values are Finnish spot
+prices **including 25.5 % VAT**. ST-MQ divides by 1.255 at the acquisition
+boundary, so the household price calculation applies margin, tax, VAT and
+transfer once. Genuine zero and negative prices remain valid.
 
-Native predictions are hourly EUR/kWh excluding VAT. They become c/kWh excluding
-VAT at the acquisition boundary. Genuine zero and negative prices remain valid.
-Currency, country, offset-bearing instants, native duration, source and requested
-price mode are validated. Duplicate or overlapping intervals, impossible time
-ranges and malformed values reject the complete response. Gaps stay gaps.
-An unknown or changed external format fails closed; there are no old-format
-decoders, database migrations or price backfills.
+Rows must be ordered, unique, hour-aligned and finite within −100…500 c/kWh;
+any malformed row rejects the complete response. Gaps stay gaps. An unknown or
+changed external format fails closed; there are no old-format decoders, database
+migrations or price backfills. `prediction_scaled.json` holds spike-risk values
+for hours the project's model flags, and `null` elsewhere. It only widens
+uncertainty (below); if it is missing or malformed, the main forecast is still
+used without it.
 
-The requested horizon is 48 hours, or a shorter provider entitlement, measured
-from the request rather than the last official price. The inspected service
-begins at the next whole UTC hour. ST-MQ retains the complete final supplied
-hour, admitting its end up to that next whole hour plus the permitted horizon.
-It never extends a supplied interval or invents the missing current half hour.
-UTC native intervals preserve both occurrences of a repeated Finnish autumn hour.
+The horizon is 48 hours, measured from the request rather than the last official
+price. ST-MQ keeps predicted hours that end after receipt and start before the
+next whole UTC hour plus 48 hours, retaining each complete final hour. It never
+extends a supplied interval. UTC native intervals preserve both occurrences of a
+repeated Finnish autumn hour.
 
 The service keeps one bounded snapshot in RAM. It fetches on live master startup
 and every 30 minutes, even when both chargers are unplugged and Automatic is off.
@@ -50,14 +51,14 @@ previous snapshot. Retries start after 30 minutes, increase to at most six hours
 and honor a bounded `Retry-After` of up to 24 hours. Diagnostics retain only
 approved error codes, never response bodies or arbitrary provider messages.
 
-`fetchedAt` records receipt; provider `generated_at` is the response-generation
-time, not a claim of a new model issue. Where supplied,
-`source.firestore.updated_at` is retained separately as `modelUpdatedAt`; absent
-model time stays unknown. Availability expires 90 minutes after receipt or
-response generation, and at six hours of model age when that clock is supplied.
-These are conservative local admission limits, not provider accuracy guarantees.
-Expired predictions disappear from the forward chart and charging outlook;
-an outage does not invalidate an already authorized session deadline.
+`fetchedAt` records receipt. The file's HTTP `Last-Modified` time is its
+publication time, retained as `generatedAt` and `modelUpdatedAt`; a response
+without it is rejected. The project normally publishes every few hours.
+Availability ends 12 hours after publication, so a stalled model disappears
+instead of being presented as current. This is a conservative local admission
+limit, not a provider accuracy guarantee. Expired predictions disappear from the
+forward chart and charging outlook; an outage does not invalidate an already
+authorized session deadline.
 
 ## Price and storage boundaries
 
@@ -71,9 +72,14 @@ the four quarters are not independent model predictions.
 Normal charging and both alternatives in **One extra day** use this same
 charging outlook. No deadline extension is needed to schedule with a fresh
 forecast. Both plans keep estimated all-in cash cost separate from a conservative
-uncertainty allowance of **2 c/kWh** on predicted slots, including negative-price
-intervals. The allowance is a decision penalty, not an invoiced charge or measured
-forecast error. Published slots have no uncertainty allowance. A comparison
+uncertainty allowance on predicted slots, including negative-price intervals.
+The feed compresses price swings: over November–December 2026 its day-ahead
+values followed about 0.49 × actual + 1.9 c, so cheap hours came out slightly high
+and expensive hours 6–12 c too low. The allowance is therefore 2 c/kWh excluding
+VAT, plus 0.75 c for each cent the predicted spot price exceeds 4 c. On hours with
+a spike-risk value it is at least 2 c plus the gap up to that value. VAT is added
+at the household rate and the total is capped at **10 c/kWh**. The allowance is a
+decision penalty, not an invoiced charge or measured forecast error. Published slots have no uncertainty allowance. A comparison
 changes only the selected charger's deadline; it does not unlock a new price
 source. Its risk-adjusted benefit accounts for the uncertainty allowance in each
 plan, so unchanged forecast exposure cancels out.
@@ -106,8 +112,8 @@ failure cannot delay loading recorded history.
 **Electricity prices** separates **Prices** from **Price forecast**, with each
 section's explanation below its heading. The **48-hour price forecast** has its
 own availability and plain-text provider attribution. Forecast metadata shows
-**Fetched** with the original acquisition time and age, plus **Model updated**
-when supplied. Weather forecasts use the same clock presentation, retaining
+**Fetched** with the original acquisition time and age, plus **Published**
+from the file's publication time. Weather forecasts use the same clock presentation, retaining
 separate issue times and backup solar provenance. A status refresh never renews
 these clocks. A forecast outage does not change published-price availability.
 An enabled feed that is unavailable or out of date shows **Needs attention**,

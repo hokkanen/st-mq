@@ -572,3 +572,21 @@ test('a brief post-DHW water transient cannot create an hour of AUX demand and a
   assert.equal(hot.severe, true, 'Real excessive indoor warmth remains unsafe');
   assert(hot.violations.some(v => v.code === 'indoor-rise-limit'));
 });
+
+test('without an immediate start, planned recovery waits for the native integral; with one it heats at once', () => {
+  const config = { compressorIntegralA1: -100, compressorHysteresisC: 10, auxHysteresisC: 30 };
+  const longSchedule = { ...schedule, reductionEnd: start + 3 * HOUR };
+  const args = common({ schedule: longSchedule, intervals: intervals(12), config, equipment: { normalSupplyC: 30 } });
+  const waiting = evaluateCycle(args);
+  const started = evaluateCycle({ ...args, equipment: { ...args.equipment, recoveryStartAvailable: true } });
+  // Idle supply 25 °C against a 30 °C target: (100 + 100) / 5 = 40 minutes.
+  const recovery = prediction => prediction.trajectory.filter(row => row.phase === 'recovery');
+  assert.deepEqual(recovery(waiting).slice(0, 2).map(row => row.compressorDuty), [0, 0]);
+  assert.ok(recovery(waiting)[2].compressorDuty > 0, 'heating resumes once the integral reaches its start level');
+  assert.ok(recovery(started)[0].compressorDuty > 0);
+  const lowest = prediction => Math.min(...prediction.trajectory.map(row => row.indoorC));
+  assert.ok(lowest(waiting) < lowest(started), 'the delay deepens the predicted dip');
+  // Unknown native start thresholds add no invented delay.
+  const unknown = evaluateCycle({ ...args, config: {} });
+  assert.ok(recovery(unknown)[0].compressorDuty > 0);
+});

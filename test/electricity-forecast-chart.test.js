@@ -13,8 +13,8 @@ const contract = { periods: [{ from: '2026-01-01T00:00:00Z', marginCtPerKwh: 1, 
   tariff: 'day-night', transferRates: { vatIncluded: true, dayCtPerKwh: 3, nightCtPerKwh: 1,
     winterDayCtPerKwh: 4, otherCtPerKwh: 2 } }] };
 const interval = (start, value) => ({ start, end: start + HOUR, nativeStart: start, nativeEnd: start + HOUR,
-  nativeResolutionMinutes: 60, spotCtPerKwh: value, source: 'energypriceforecast', predicted: true, unit: 'c/kWh', vatIncluded: false });
-const snapshot = () => ({ enabled: true, available: true, status: 'available', source: 'energypriceforecast',
+  nativeResolutionMinutes: 60, spotCtPerKwh: value, source: 'nordpool-predict-fi', predicted: true, unit: 'c/kWh', vatIncluded: false });
+const snapshot = () => ({ enabled: true, available: true, status: 'available', source: 'nordpool-predict-fi',
   fetchedAt: now, generatedAt: now - 1000, modelUpdatedAt: now - HOUR, expiresAt: now + 2 * HOUR,
   intervals: [interval(now, 20), interval(now + HOUR, 0), interval(now + 3 * HOUR, -10)] });
 const range = { from: now - HOUR, to: now + 6 * HOUR };
@@ -38,7 +38,7 @@ test('price chart forecasts append after official prices and preserve tariff, ze
   const first = displayed.spot_price.find(point => point.priceForecast);
   assert.equal(first.intervalEnd - first.intervalStart, HOUR);
   const label = historyTooltipLabel({ dataset: { key: 'spot_price', label: 'Spot price', unit: 'c/kWh' }, raw: first, parsed: first });
-  assert.match(label, /Energy Price Forecast EU.*Forecast.*60-minute native prediction.*fetched/);
+  assert.match(label, /Nordpool Predict FI.*Forecast.*60-minute native prediction.*fetched/);
   assert.equal(withElectricityForecast(series, view, range, view.expiresAt), series, 'Expired cache never appears as history');
 });
 
@@ -98,7 +98,7 @@ test('Electricity prices lists the independent feed without confusing official a
   assert.equal(group.display.state, 'Available');
   assert.equal(group.datasets.at(-1).label, '48-hour price forecast');
   assert.equal(group.datasets.at(-1).state, 'Available');
-  assert.equal(group.datasets.at(-1).source, 'Energy Price Forecast EU');
+  assert.equal(group.datasets.at(-1).source, 'Nordpool Predict FI');
   assert.equal(group.datasets.at(-1).sourceUrl, undefined);
   assert.deepEqual(group.sections.map(section => section.title), ['Prices', 'Price forecast']);
   assert.deepEqual(group.sections[0].datasets.map(row => row.signals[0]), ['spot_price', 'all_in_price']);
@@ -106,7 +106,7 @@ test('Electricity prices lists the independent feed without confusing official a
   assert.match(group.sections[1].description, /Hourly estimates.*charging schedules and the one-extra-day comparison.*Recorded costs and heating use published prices/);
   assert.equal(group.datasets.at(-1).description, undefined, 'Description belongs to the section heading');
   assert.equal(group.datasets.at(-1).reported,
-    `Fetched ${options.formatTime(now)} (just now) · Model updated ${options.formatTime(now - HOUR)} (1 h ago)`);
+    `Fetched ${options.formatTime(now)} (just now) · Published ${options.formatTime(now - HOUR)} (1 h ago)`);
   status.providers.electricityForecast.available = false;
   group = dashboardProviders(status, options).find(row => row.key === 'market');
   assert.equal(group.display.state, 'Needs attention');

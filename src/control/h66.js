@@ -669,11 +669,35 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
       } finally { attempt?.finish(); }
     });
   }
-  async function setPhase({ phase, roomBoostC = 5, normalRoomC, validateActivation, compressorOnly = false, holdDhwReduced = false, now = clock(), expiresAt, activationExpiresAt = expiresAt, manual = false, pauseId = null } = {}) {
+  /** A brief ROOM increase at recovery start. It owns ROOM through the normal
+   * obligation and expiry; a failed write never fails the recovery hold. */
+  async function applyRecoveryStart({ roomBoostC, expiresAt }, now) {
+    if (!Number.isInteger(roomBoostC) || roomBoostC < 1 || roomBoostC > 5)
+      throw failure('H66_BOOST_INVALID', 'Recovery start ROOM increase must be 1–5°C.');
+    const owned = Boolean(state.obligations['0203']);
+    // Like Preheat, a start needs the confirmed normal ROOM after the tariff
+    // release; a delayed reduced reading must never become the baseline.
+    if (!owned && !normalRoomReady()) return { applied: false, reason: 'normal-room-unconfirmed' };
+    const base = owned ? state.baseline['0203'] : current('0203').value;
+    const roomSettingC = Math.min(LIMITS['0203'][1], base + roomBoostC);
+    const validate = () => {
+      if (liveTariff()?.mode !== 'normal')
+        throw failure('H66_TARIFF_UNCONFIRMED', 'Normal tariff relay readback was lost before the recovery start.');
+    };
+    try {
+      const changed = await apply({ '0203': roomSettingC }, { now, reason: 'recovery-start', expiresAt, validateActivation: validate });
+      return { applied: true, roomSettingC, roomBoostC: roomSettingC - base, changed };
+    } catch (error) {
+      return { applied: false, reason: 'command-failed', code: error.code ?? 'H66_WRITE_FAILED' };
+    }
+  }
+  async function setPhase({ phase, roomBoostC = 5, normalRoomC, validateActivation, compressorOnly = false, holdDhwReduced = false, recoveryStart = null, now = clock(), expiresAt, activationExpiresAt = expiresAt, manual = false, pauseId = null } = {}) {
     if (!['normal', 'recovery', 'preheat', 'reduction'].includes(phase)) throw failure('H66_PHASE_INVALID', 'Unknown H66 control phase.');
     if (pauseId !== null && (!manual || typeof pauseId !== 'string' || !pauseId))
       throw failure('H66_MANUAL_CONFLICT', 'A held heating selection requires its active pause.');
     if (phase === 'normal' && compressorOnly) throw failure('H66_PHASE_INVALID', 'Normal operation cannot restrict AUX.');
+    if (recoveryStart !== null && (phase !== 'recovery' || !holdDhwReduced || manual))
+      throw failure('H66_PHASE_INVALID', 'A recovery start belongs to an automatic recovery hold.');
     if ((phase === 'normal' || phase === 'recovery' && !compressorOnly) && !holdDhwReduced) return restore({ now, reason: phase, phase });
     return exclusive(async () => {
       if (state.manualMode && (!manual || state.pauseId !== pauseId))
@@ -694,19 +718,26 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
         // The first command persists these baselines with its restoration
         // obligation after write admission; a baseline alone grants no control.
       }
-      let changed = [];
+      let changed = [], startResult = null;
       if (phase === 'recovery' || phase === 'normal') {
         // Space heating resumes immediately. DHW demand and AUX have separate
         // ownership so a cold-room fallback can permit AUX without ending the hold.
         // Normal can hold only the reduced DHW pair, timed by price; the native
         // tank still starts at that active start threshold.
-        for (const index of ['0203', ...(!holdDhwReduced ? ['0212', '0208'] : []), ...(!compressorOnly ? ['2201'] : [])]) if (state.obligations[index])
+        // An active recovery start keeps its ROOM obligation; otherwise ROOM returns first.
+        for (const index of [...(recoveryStart ? [] : ['0203']), ...(!holdDhwReduced ? ['0212', '0208'] : []), ...(!compressorOnly ? ['2201'] : [])]) if (state.obligations[index])
           changed.push(...await apply({ [index]: state.baseline[index] }, { now, reason: phase, restoring: true }));
         const values = { ...(holdDhwReduced ? { '0212': Math.min(REDUCED_DHW_TARGETS.startMaximumC, state.baseline['0212']),
           '0208': REDUCED_DHW_TARGETS.stopC } : {}),
           ...(compressorOnly ? { '2201': config.compressorOnlyMode ?? 2 } : {}) };
         if (Object.keys(values).length) changed.push(...await apply(values, { now,
           reason: phase === 'normal' ? 'dhw-price-hold' : 'recovery-hold', expiresAt, activationExpiresAt }));
+        // Applied last: the shared native expiry then ends with the start,
+        // so a stopped controller restores ROOM within its short deadline.
+        if (recoveryStart) {
+          startResult = await applyRecoveryStart(recoveryStart, now);
+          changed.push(...startResult.changed ?? []);
+        }
       } else if (phase === 'preheat') {
         if (state.phase === 'reduction') throw failure('H66_PHASE_CONFLICT', 'Restore normal operation before starting preheat.');
         if (!Number.isFinite(roomBoostC) || roomBoostC < 0 || roomBoostC > 5) throw failure('H66_BOOST_INVALID', 'Preheat ROOM increase must be 0–5°C after device limits.');
@@ -739,6 +770,7 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
           baseValue: state.baseline['0203'], roomSettingC: Math.min(LIMITS['0203'][1], state.baseline['0203'] + roomBoostC),
           roomBoostC, expiresAt: state.expiresAt, pauseId, at: now };
         const result = { status: 'confirmed', phase, changed, expiresAt: state.expiresAt,
+          ...(startResult ? { recoveryStart: (({ changed: _, ...rest }) => rest)(startResult) } : {}),
           ...(phase === 'preheat' ? { roomSettingC: Math.min(LIMITS['0203'][1], state.baseline['0203'] + roomBoostC),
             roomBoostC: Math.min(LIMITS['0203'][1] - state.baseline['0203'], roomBoostC) } : {}),
           limitation: phase === 'reduction' || holdDhwReduced ? 'DHW stop setting may apply only to auxiliary operation; compressor DHW cutoff is not established.' : undefined };

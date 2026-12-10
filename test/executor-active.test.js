@@ -951,3 +951,100 @@ test('Normal ROOM is captured before a pending Reduction request invalidates ear
   assert.equal(context.normalC, 19);
   assert.equal(context.awaitingNormal, true);
 });
+
+const startConfig = { compressorHysteresisC: 10, auxHysteresisC: 30 };
+async function idleAfterReduction(r) {
+  Object.assign(r.values, { '0107': 10, '0002': 25, '1A01': 0, '1A07': 0 });
+  r.advance(0);
+  await r.run('reduction');
+  r.advance(60_000);
+  r.values['0107'] = 30;
+}
+const startHold = { recoveryHoldActive: true, recoveryCompressorOnly: true, owner: 'synthetic-cycle' };
+
+test('an immediate recovery start raises ROOM once and returns it when the compressor runs', async t => {
+  const r = rig(t, { config: startConfig });
+  const events = [];
+  r.store.event = (type, detail, at) => events.push({ type, detail, at });
+  await idleAfterReduction(r);
+  await r.run('recovery', 1_800_000, startHold);
+  assert.equal(r.values['0203'], 19, 'no start before the normal ROOM is confirmed after the tariff release');
+  assert.equal(r.executor.status().recoveryStart.status, 'pending');
+  r.advance(30_000);
+  const started = await r.run('recovery', 1_800_000, startHold);
+  assert.equal(r.values['0203'], 22, 'a 5 °C shortfall needs 3 ROOM degrees to pass the 10 °C hysteresis');
+  assert.deepEqual(started.native.recoveryStart, { applied: true, roomSettingC: 22, roomBoostC: 3 });
+  const active = r.executor.status().recoveryStart;
+  assert.equal(active.status, 'active');
+  assert.equal(active.until, r.now + 15 * 60_000);
+  assert.equal(r.h66.status().expiresAt, r.now + 20 * 60_000, 'a stopped controller restores ROOM within the bounded expiry');
+  assert.deepEqual(r.values, { '0203': 22, '0212': 45, '0208': 50, '2201': 2, '0107': 30, '0002': 25, '1A01': 0, '1A07': 0 });
+  r.advance(60_000);
+  await r.run('recovery', 1_800_000, startHold);
+  assert.equal(r.values['0203'], 22, 'the start holds while the compressor has not run');
+  r.values['1A01'] = 1; r.advance(30_000);
+  await r.run('recovery', 1_800_000, startHold);
+  assert.equal(r.values['0203'], 19);
+  assert.equal(r.h66.status().obligations['0203'], undefined);
+  assert.ok(r.h66.status().obligations['0212'], 'the recovery hold continues');
+  assert.equal(r.h66.status().expiresAt, r.executor.status().recoveryHoldUntil);
+  assert.equal(r.executor.status().recoveryStart.reason, 'compressor-started');
+  r.values['1A01'] = 0; r.advance(5 * 60_000);
+  await r.run('recovery', 1_800_000, startHold);
+  assert.equal(r.values['0203'], 19, 'one start per recovery');
+  assert.deepEqual(events.filter(row => row.type === 'heating-recovery-start').map(row => [row.detail.outcome, row.detail.reason ?? null]),
+    [['started', null], ['ended', 'compressor-started']]);
+});
+
+test('a recovery start ends at its time limit and is skipped while the compressor already runs', async t => {
+  const r = rig(t, { config: startConfig });
+  await idleAfterReduction(r);
+  await r.run('recovery', 1_800_000, startHold);
+  r.advance(30_000); await r.run('recovery', 1_800_000, startHold);
+  assert.equal(r.values['0203'], 22);
+  r.advance(15 * 60_000); await r.run('recovery', 1_800_000, startHold);
+  assert.equal(r.values['0203'], 19);
+  assert.equal(r.executor.status().recoveryStart.reason, 'time-limit');
+
+  const running = rig(t, { config: startConfig });
+  await idleAfterReduction(running);
+  running.values['1A01'] = 1;
+  await running.run('recovery', 1_800_000, startHold);
+  running.advance(30_000); await running.run('recovery', 1_800_000, startHold);
+  assert.equal(running.values['0203'], 19);
+  assert.deepEqual(running.executor.status().recoveryStart, { owner: 'synthetic-cycle', policy: true, status: 'ended',
+    reason: 'compressor-running', endedAt: running.now });
+});
+
+test('a recovery start needs configured native thresholds and an owner', async t => {
+  const r = rig(t);
+  await idleAfterReduction(r);
+  await r.run('recovery', 1_800_000, startHold);
+  r.advance(30_000); await r.run('recovery', 1_800_000, startHold);
+  assert.equal(r.values['0203'], 19);
+  assert.equal(r.executor.status().recoveryStart.reason, 'unavailable');
+  const anonymous = rig(t, { config: startConfig });
+  await idleAfterReduction(anonymous);
+  const unowned = { recoveryHoldActive: true, recoveryCompressorOnly: true };
+  await anonymous.run('recovery', 1_800_000, unowned);
+  anonymous.advance(30_000); await anonymous.run('recovery', 1_800_000, unowned);
+  assert.equal(anonymous.values['0203'], 19);
+  assert.equal(anonymous.executor.status().recoveryStart, null);
+});
+
+test('an active recovery start survives restart and its native expiry restores ROOM without the controller', async t => {
+  const r = rig(t, { config: startConfig });
+  await idleAfterReduction(r);
+  await r.run('recovery', 1_800_000, startHold);
+  r.advance(30_000); await r.run('recovery', 1_800_000, startHold);
+  assert.equal(r.values['0203'], 22);
+  const restarted = new Executor({ input: 'mqtt', store: r.store, h66: r.h66, config: startConfig,
+    commandTransport: r.transport, clock: () => r.now, monotonicClock: () => 0 });
+  t.after(() => { clearTimeout(restarted.timer); restarted.closed = true; });
+  assert.equal(restarted.status().recoveryStart.status, 'active', 'the start and its deadline are durable');
+  // The controller stops issuing decisions: the shared native expiry ends the start.
+  r.advance(21 * 60_000);
+  await r.h66.reconcile({ now: r.now });
+  assert.equal(r.values['0203'], 19);
+  assert.deepEqual(r.h66.status().obligations, {});
+});

@@ -51,7 +51,7 @@ configuration:
         name: Maximum occupied temperature drop (°C)
         description: >-
           Largest drop of the configured indoor average below its learned normal-heating
-          reference that an occupied cycle may plan (default 1.0). Cycles use this budget only
+          reference that an occupied cycle may plan (default 0.5). Cycles use this budget only
           where the saving outweighs the temperature deviation penalty.
           Away periods have no comfort-drop limit. Away and Pause deadlines
           are dashboard controls, not configuration defaults.
@@ -225,10 +225,10 @@ configuration:
       forecast_enabled:
         name: Enable Finnish price forecast
         description: >-
-          Fetch the free Energy Price Forecast EU hourly predictions for up to
-          48 hours. Private, non-commercial installations only. Used for the
-          forward price chart and optional charging flexibility, never heating
-          or recorded costs. Predictions are kept temporarily in memory.
+          Fetch the free, open-source Nordpool Predict FI hourly predictions
+          (MIT licence) for up to 48 hours. Used for the forward price chart and
+          optional charging flexibility, never heating or recorded costs.
+          Predictions are kept temporarily in memory.
       effective_date:
         name: Rate effective date
         description: >-

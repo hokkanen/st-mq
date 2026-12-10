@@ -147,7 +147,7 @@ function syntheticElectricityForecast(f) {
     fetchedAt: initialNow, generatedAt: initialNow, expiresAt: initialNow + 6 * HOUR,
     intervals: Array.from({ length: 48 }, (_, index) => ({ start: initialNow + index * HOUR,
       end: initialNow + (index + 1) * HOUR, spotCtPerKwh: 1, unit: 'c/kWh', vatIncluded: false,
-      predicted: true, source: 'energypriceforecast' })) }) };
+      predicted: true, source: 'nordpool-predict-fi' })) }) };
   return value => { available = value; };
 }
 

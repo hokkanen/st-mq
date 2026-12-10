@@ -29,7 +29,7 @@ test('Home defaults to More savings and Garage rejects every automatic savings s
 
 test('shared duration and monetary defaults keep existing configuration keys and explicit overrides', () => {
   const defaults = controlConfiguration({});
-  assert.equal(defaults.maxReductionHours, 12);
+  assert.equal(defaults.maxReductionHours, 8);
   assert.equal(defaults.maxAwayReductionHours, 24);
   assert.equal(defaults.maxUnobservedReductionHours, .5);
   assert.deepEqual(heatingEconomics(defaults), { minimumHomeBenefitCents: 0,
@@ -86,8 +86,8 @@ test('heating preference boundaries preserve hard temperature limits and baselin
   for (const savingsStrategy of ['gentle', 'balanced', 'savings']) {
     const value = validateSettings({ savingsStrategy });
     assert.equal(value.savingsStrategy, savingsStrategy);
-    assert.equal(value.comfort.maxRiseC, 1.5);
-    assert.equal(value.comfort.maxDropC, 1.0);
+    assert.equal(value.comfort.maxRiseC, 1.0);
+    assert.equal(value.comfort.maxDropC, 0.5);
     assert.equal(value.preheatRoomBoostC, 5);
   }
   for (const value of [0, 50, 100, 'conservative', 'Balanced', '', null, false, {}, NaN, Infinity]) assert.throws(() => validateSettings({ savingsStrategy: value }));

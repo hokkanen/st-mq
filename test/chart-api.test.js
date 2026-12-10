@@ -73,8 +73,8 @@ test('transient forecast API is authenticated, charger-independent and cannot al
   const { base, headers, engine, store, now } = await fixture(t);
   const hour = 3_600_000;
   const row = (start, price) => ({ start, end: start + hour, spotCtPerKwh: price, unit: 'c/kWh', vatIncluded: false,
-    source: 'energypriceforecast', predicted: true, nativeStart: start, nativeEnd: start + hour, nativeResolutionMinutes: 60 });
-  const forecast = { enabled: true, available: true, source: 'energypriceforecast', fetchedAt: now,
+    source: 'nordpool-predict-fi', predicted: true, nativeStart: start, nativeEnd: start + hour, nativeResolutionMinutes: 60 });
+  const forecast = { enabled: true, available: true, source: 'nordpool-predict-fi', fetchedAt: now,
     expiresAt: now + hour, intervals: [row(now, -10), row(now + hour, 0), row(now + 2 * hour, 5)] };
   store.setState('provider:market', { fetchedAt: now, intervals: [{ ...row(now, 10), source: 'elering', predicted: false }] });
   const original = store.getState('provider:market');
@@ -86,7 +86,7 @@ test('transient forecast API is authenticated, charger-independent and cannot al
   assert.deepEqual(result.intervals.map(row => row.spotCtPerKwh), [0, 5]);
   assert.equal(result.publishedThrough, now + hour);
   const historical = await fetch(`${base}/api/chart?start=2026-09-07&view=power`, { headers }).then(response => response.json());
-  assert(!JSON.stringify(historical).includes('energypriceforecast'));
+  assert(!JSON.stringify(historical).includes('nordpool-predict-fi'));
   assert(!Object.values(historical.series).some(points => points.some(point => point.priceForecast)));
   assert.deepEqual(store.getState('provider:market'), original);
 });

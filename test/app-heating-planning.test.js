@@ -274,3 +274,53 @@ test('small learned-reference drift in effective settings does not repeatedly se
   r.planner.choose(current);
   assert.equal(r.requests.length, 2, 'An explicit owner target change still refreshes promptly');
 });
+
+test('a momentary cheaper-stop verdict is withdrawn; a sustained one ends the cycle after 15 minutes', async t => {
+  const r = rig(t), plan = chooseCycle(r.input).plan;
+  const base = continuationInput(r.input, plan), t0 = base.now;
+  let revision = 0;
+  // Each verdict uses a changed numerical source so a new comparison is due.
+  const verdict = async (at, end) => {
+    const args = { ...base, now: at, intervals: base.intervals.map((row, index) => index ? row : { ...row, price: row.price + ++revision * 0.01 }) };
+    assert.equal(r.planner.continue(args, plan.schedule, 'accepted-owner'), null);
+    r.requests.at(-1).resolve({ continuation: { schedule: plan.schedule, end, continuedCostCents: 10, stoppedCostCents: end ? 5 : 12 } });
+    await r.planner.continuation.promise;
+    return r.planner.continue(args, plan.schedule, 'accepted-owner');
+  };
+  const first = await verdict(t0, true);
+  assert.equal(first.end, false, 'one cheaper verdict does not end the cycle');
+  assert.deepEqual(first.schedule, plan.schedule);
+  assert.deepEqual(first.stopPending, { since: t0, at: t0, confirmAfter: t0 + 15 * 60_000 });
+  const blip = await verdict(t0 + 5 * 60_000, false);
+  assert.equal(blip.end, false);
+  assert.deepEqual(blip.stopWithdrawn, { since: t0, at: t0 + 5 * 60_000 });
+  const restarted = await verdict(t0 + 20 * 60_000, true);
+  assert.equal(restarted.end, false, 'the earlier verdict cannot confirm a later one across a continue verdict');
+  assert.equal(restarted.stopPending.since, t0 + 20 * 60_000);
+  const early = await verdict(t0 + 30 * 60_000, true);
+  assert.equal(early.end, false, '10 minutes of agreement is not enough');
+  assert.equal(early.stopPending.since, t0 + 20 * 60_000);
+  const confirmed = await verdict(t0 + 35 * 60_000, true);
+  assert.equal(confirmed.end, true);
+  assert.equal(confirmed.stopConfirmedSince, t0 + 20 * 60_000);
+  assert.equal(r.planner.stopConfirmation, null);
+});
+
+test('cheaper-stop verdicts separated by a long evidence gap restart their confirmation', async t => {
+  const r = rig(t), plan = chooseCycle(r.input).plan;
+  const base = continuationInput(r.input, plan), t0 = base.now;
+  const verdict = async at => {
+    const args = { ...base, now: at };
+    assert.equal(r.planner.continue(args, plan.schedule, 'accepted-owner'), null);
+    r.requests.at(-1).resolve({ continuation: { schedule: plan.schedule, end: true, continuedCostCents: 10, stoppedCostCents: 5 } });
+    await r.planner.continuation.promise;
+    return r.planner.continue(args, plan.schedule, 'accepted-owner');
+  };
+  assert.equal((await verdict(t0)).stopPending.since, t0);
+  const late = await verdict(t0 + 45 * 60_000);
+  assert.equal(late.end, false);
+  assert.equal(late.stopPending.since, t0 + 45 * 60_000);
+  // A different cycle or schedule never inherits a pending stop.
+  r.planner.continue({ ...base, now: t0 + 46 * 60_000 }, plan.schedule, 'other-owner');
+  assert.equal(r.planner.stopConfirmation, null);
+});

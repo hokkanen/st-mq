@@ -78,6 +78,9 @@ export function controlObservations({ latest, now, observations, outlook, checkp
     reductionTelemetryAvailable: connected === true && h.writesEnabled === true
       && Object.keys(H66_SETTING_LIMITS).every(index => h.readings?.[index]?.available === true),
     preheatAvailable: h.controlsReady === true && h.writesEnabled === true,
+    // An immediate recovery start needs ROOM writes and both native start thresholds.
+    recoveryStartAvailable: h.controlsReady === true && h.writesEnabled === true
+      && finite(config?.compressorHysteresisC) && finite(config?.auxHysteresisC),
     nativeAuxAllowed: nativeMode === 2 ? false : nativeMode === 1 ? true : null,
     roomSettingC: h.baseline?.['0203'] ?? h.readings?.['0203']?.value ?? null,
     roomSettingMaximumC: Math.min(35, h.controls?.['0203']?.max ?? 35),

@@ -38,10 +38,10 @@ try {
     app.store.setState('contract:offline', { periods: [{ from: '2026-01-01T00:00:00Z', marginCtPerKwh: 1, taxCtPerKwh: 2,
       vatRate: .2, tariff: 'day-night', transferRates: { vatIncluded: true, dayCtPerKwh: 3, nightCtPerKwh: 1,
         winterDayCtPerKwh: 4, otherCtPerKwh: 2 } }] });
-    forecast = { enabled: true, available: true, status: 'ok', source: 'energypriceforecast', fetchedAt: now,
+    forecast = { enabled: true, available: true, status: 'ok', source: 'nordpool-predict-fi', fetchedAt: now,
       generatedAt: now, modelUpdatedAt: now - hour, expiresAt: now + hour, horizonEnd: now + 48 * hour,
       intervals: Array.from({ length: 47 }, (_, i) => ({ ...row(startAt + (i + 1) * hour, i % 5 - 1),
-        source: 'energypriceforecast', predicted: true, nativeStart: startAt + (i + 1) * hour,
+        source: 'nordpool-predict-fi', predicted: true, nativeStart: startAt + (i + 1) * hour,
         nativeEnd: startAt + (i + 2) * hour, nativeResolutionMinutes: 60 })).filter((_, i) => i !== 7) };
     app.engine.electricityForecast = { snapshot: () => forecast, status: () => {
       const { intervals, ...health } = forecast; return health;
@@ -107,13 +107,13 @@ try {
   const initialPresets = await evaluate("[...document.querySelectorAll('[id^=range-]')].map(node=>node.id)");
   assert(!initialPresets.some(id => /48|forecast/.test(id)));
   assert.equal(await evaluate("document.querySelectorAll('.charging-flexibility-entry:not([hidden])').length"), 0);
-  assert.equal(await evaluate("document.querySelector('[data-provider=market] [data-series=electricity_price_forecast]')?.textContent.includes('Energy Price Forecast EU')"), true);
+  assert.equal(await evaluate("document.querySelector('[data-provider=market] [data-series=electricity_price_forecast]')?.textContent.includes('Nordpool Predict FI')"), true);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-provider=market] .provider-source-title')].map(node=>node.textContent)"), ['Prices', 'Price forecast']);
   assert.equal(await evaluate("document.querySelector('[data-provider=market] [data-source-section=forecast] .provider-source-description').textContent.includes('Hourly estimates')"), true);
   assert.equal(await evaluate("document.querySelector('[data-series=electricity_price_forecast] .provider-series-description').hidden"), true);
   assert.equal(await evaluate("document.querySelectorAll('[data-provider=market] .provider-series-source a').length"), 0);
   assert.equal(await evaluate("document.querySelector('[data-series=electricity_price_forecast] .provider-series-source').textContent.includes('Fetched')"), true);
-  assert.equal(await evaluate("document.querySelector('[data-series=electricity_price_forecast] .provider-series-source').textContent.includes('Model updated')"), true);
+  assert.equal(await evaluate("document.querySelector('[data-series=electricity_price_forecast] .provider-series-source').textContent.includes('Published')"), true);
   assert.equal(await evaluate("document.querySelector('[data-series=outdoor_forecast] .provider-series-source').textContent.includes('30 min ago')"), true);
   assert.equal(await evaluate("document.querySelector('[data-series=\"solar_radiation,solar_forecast\"] .provider-series-source').textContent.includes('Open-Meteo: Fetched')"), true);
   for (const theme of ['dark', 'light']) for (const width of [280, 320, 390, 1280]) {

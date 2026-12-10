@@ -126,7 +126,7 @@ export function preheatCalculation() {
       'The default configured maximum increase is 5 °C. ROOM_baseline is the saved normal native setting; ROOM_max is the verified writable upper bound. When no native water ceiling bounds the forecast inside the source map, a smaller supported increase is selected. Repeated preheat commands do not accumulate increases.'),
     equation('Forecast supply temperature', 'T_water,preheat = T_water,normal + 3 × b',
       'Temperatures are in °C. This fixed forecast prior changes the source-map operating point and predicted demand; it is not a measured heating curve or a direct heat input.'),
-  ], ['ROOM is a heating-demand setting. Indoor-average limits remain separate, with default maximum occupied drop 1.0 °C and rise 1.5 °C. Normal DHWR scheduling continues during preheat; the ROOM and valve deadlines do not depend on the circulation pulse timer.']);
+  ], ['ROOM is a heating-demand setting. Indoor-average limits remain separate, with default maximum occupied drop 0.5 °C and rise 1.0 °C. Normal DHWR scheduling continues during preheat; the ROOM and valve deadlines do not depend on the circulation pulse timer.']);
 }
 
 export function recoveryHoldCalculation() {

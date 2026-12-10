@@ -1,4 +1,4 @@
-import { CONTROL_DEFAULTS } from '../app/config.js';
+import { CONTROL_DEFAULTS, COMFORT_DEFAULTS } from '../app/config.js';
 import { HEATING_STRATEGIES, heatingEconomics, DEFAULT_HEATING_STRATEGY } from '../domain/heating-strategy.js';
 import { initialAdaptiveModel, equipmentResponseEstimate } from './adaptive-learning.js';
 import { homePlanningState } from '../domain/home-model.js';
@@ -101,7 +101,7 @@ function policy(input) {
     learningPriorityPriceCents:c.learningPriorityPriceCents,
     learningTrials: c.learningTrials,
     ...heatingEconomics(c),
-    maxDropC: input.settings.comfort.maxDropC, maxRiseC: input.settings.comfort.maxRiseC ?? 1.5,
+    maxDropC: input.settings.comfort.maxDropC, maxRiseC: input.settings.comfort.maxRiseC ?? COMFORT_DEFAULTS.maxRiseC,
     savingsStrategy: input.settings.savingsStrategy ?? DEFAULT_HEATING_STRATEGY };
 }
 
@@ -115,7 +115,7 @@ function evaluationArgs(input) {
     initialState: { ...homePlanningState(model,indoor.value,intervals[0].outdoorC,intervals[0].solarRadiationWm2,input.thermalState),
       integral: input.equipment?.integral }, targetC,
     occupancy: input.settings.occupancy, maxDropC: input.settings.comfort.maxDropC,
-    maxRiseC: input.settings.comfort.maxRiseC ?? 1.5, savingsStrategy: input.settings.savingsStrategy,
+    maxRiseC: input.settings.comfort.maxRiseC ?? COMFORT_DEFAULTS.maxRiseC, savingsStrategy: input.settings.savingsStrategy,
     config: input.config, equipment: input.equipment ?? {} };
 }
 

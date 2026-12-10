@@ -352,8 +352,8 @@ remain outside the space-heating benefit claim. The future
 supply estimate adds 3 °C per degree of ROOM increase to the current supply. This
 is a fixed planning assumption, not a learned heating curve or a native forecast;
 projected temperatures outside the provisional source-map range reject preheat.
-Occupied indoor-average maximum drop defaults to **1.0 °C** and maximum rise to
-**1.5 °C** around the single normal reference; savings preference never changes
+Occupied indoor-average maximum drop defaults to **0.5 °C** and maximum rise to
+**1.0 °C** around the single normal reference; savings preference never changes
 these hard limits. A planned cycle must keep its predicted temperature, widened by
 the indoor source uncertainty, inside those limits. Model error is not added to
 this hard-limit test: during preheat and reduction the [delivered-heat guard](#accepted-schedules-and-continuation)
@@ -455,6 +455,42 @@ recovery look free. Recovery runs at least as hard as Normal would
 from the cycle's own state, and its extra response only repays heat the cycle
 withheld from Normal; once repaid it is Normal operation, so recovery cannot
 appear as storage credited against later prices.
+
+### Immediate recovery start
+
+After a long reduction the native degree-minute integral sits at its upper cap
+and the supply water has cooled towards room temperature. When the normal supply
+target returns, the shortfall is often below the native start hysteresis, so the
+compressor would wait until the integral reaches its start level: about
+(cap − A1) ÷ shortfall minutes, roughly 40 minutes for a 5 °C shortfall. To avoid
+that wait, automatic recovery raises ROOM briefly, using the same ownership,
+readback and restoration as preheat, so that the native fast-start rule starts
+the compressor at once.
+
+- **When:** within the first 20 minutes of the recovery hold, once the normal ROOM
+  is confirmed after the tariff release and fresh supply, target, compressor and
+  hot-water readings exist. It waits while hot water is being heated or the circuit
+  water is still at or above its target.
+- **How much:** the smallest whole-degree ROOM increase (1–5 °C, 3 °C of supply target
+  per degree) that lifts the shortfall at least 3 °C above
+  `controller.compressor_hysteresis_c`, while staying at least 5 °C below
+  `controller.aux_hysteresis_c`. Both thresholds must be configured.
+- **Until:** ROOM returns as soon as the compressor runs for space heating, and at
+  the latest after 15 minutes. The native override expires 5 minutes after that
+  even if the controller stops, and the recovery hold's compressor-only and hot-water
+  settings continue unchanged.
+- **Skipped:** when the compressor already runs, the shortfall already exceeds the
+  hysteresis, ROOM is near its maximum, writes or thresholds are unavailable, or
+  the cycle has no owner. Each recovery attempts at most one start; the event log
+  records the start, its end and any skip.
+
+Recoveries under this policy are learned as their own treatment
+(`<treatment>+recovery-start-v1`) so they do not mix with earlier recoveries that
+waited for the integral. When no start is available, plans instead model the
+wait: with configured `compressor_integral_a1` and `compressor_hysteresis_c`, the
+compressor stays off for (100 − A1) ÷ (target − (reference + 4 °C)) minutes, the
+idle supply estimate being 4 °C above the room reference. A recovery response
+learned from its own episodes already includes the wait and is not delayed again.
 
 A new cycle's conservative benefit must exceed the configured minimum saving,
 plus the temperature deviation, cycle start and duration penalties. The
@@ -689,6 +725,13 @@ the original nominal cost premium. Additional funded exposure updates that allow
 through the same ledger. Unknown complete-cycle exposure retains accepted intent;
 a full continued-versus-stopped comparison must exceed the funded learning allowance
 to justify an economic exit. Both alternatives include restoration and recovery.
+An economic exit also needs a stable verdict: the first cheaper-stop comparison
+only records a pending stop, and the cycle ends when a later fresh comparison, at
+least 15 minutes after the first, still finds stopping cheaper with no continue
+verdict between them. Verdicts more than 30 minutes apart, a changed schedule or
+a restart start the confirmation again; a continue verdict withdraws it. The
+event log shows both the pending and the withdrawn stop. The live comfort limit
+(`delivered-cooling-lower-limit`) and the preheat limits still act immediately.
 The reservation and daily ledger commit
 together, including at initial cycle recording. An automatic trial spanning
 midnight remains funded by its Finnish start day. An explicitly edited reviewed

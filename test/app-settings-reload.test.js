@@ -144,7 +144,7 @@ test('admin preview validates and conceals private source values without applyin
   const { app, write, preview, headers, base } = await setup(t, { controller: { web_token: 'synthetic-admin-review-password',
     web_family_token: 'synthetic-family-review-password' } });
   const engine = app.engine, events = app.store.events();
-  write({ controller: { web_token: 'synthetic-admin-review-password', web_family_token: 'synthetic-family-review-password', max_drop_c: 0.5 },
+  write({ controller: { web_token: 'synthetic-admin-review-password', web_family_token: 'synthetic-family-review-password', max_drop_c: 0.75 },
     garage: { protection: { pipeWallMm: 1.2 } }, mqtt: { pw: 'synthetic-personal-broker-password', address: 'mqtt://synthetic-private-host.invalid' },
     geoloc: { latitude: '61.23456789', longitude: '26.98765432' },
     teslamate: { enabled: false, carId: 'synthetic-private-vehicle' } });
@@ -156,7 +156,7 @@ test('admin preview validates and conceals private source values without applyin
   assert.equal(review.imported, false);
   assert.deepEqual(review.restartRequired, []);
   assert.deepEqual(review.changes.find(row => row.path === 'controller.max_drop_c'),
-    { path: 'controller.max_drop_c', before: 1, after: 0.5, redacted: false });
+    { path: 'controller.max_drop_c', before: 0.5, after: 0.75, redacted: false });
   assert.equal(review.changes.find(row => row.path === 'garage.protection.pipeWallMm').after, 1.2);
   for (const path of ['mqtt.pw', 'mqtt.address', 'geoloc.latitude', 'geoloc.longitude', 'teslamate.carId']) {
     const row = review.changes.find(row => row.path === path);
@@ -211,7 +211,7 @@ test('reviewed apply rejects changes on disk and baseline replacements before re
   const stale = await apply(first.reviewId);
   assert.equal(stale.status, 409);
   assert.equal(restores, 0);
-  assert.equal(app.engine.settings.comfort.maxDropC, 1);
+  assert.equal(app.engine.settings.comfort.maxDropC, 0.5);
   const [old, fresh] = await Promise.all([preview().then(r => r.json()), preview().then(r => r.json())]);
   assert.equal((await apply(fresh.reviewId)).status, 200);
   assert.equal(app.engine.settings.comfort.maxDropC, 0.7);
@@ -273,7 +273,7 @@ test('reload reconnects subscriptions and command transport, ignores late old pu
   const oldEngine = app.engine;
   const restore = oldEngine.executor.restore;
   oldEngine.executor.restore = async () => ({ restorationPending: true });
-  write({ controller: { input: 'providers', max_drop_c: 0.5 }, mqtt: { address: 'mqtt://second.invalid' }, equipment: { devices: [{ id: 'indoor', kind: 'temperature', connection: 'mqtt:' + 'invented/second' }] },
+  write({ controller: { input: 'providers', max_drop_c: 0.75 }, mqtt: { address: 'mqtt://second.invalid' }, equipment: { devices: [{ id: 'indoor', kind: 'temperature', connection: 'mqtt:' + 'invented/second' }] },
     acquisition: { easee_poll_seconds: 20 } });
   const blocked = await post();
   assert.equal(blocked.status, 400);
@@ -341,12 +341,12 @@ test('a failed reconnect restores the previous configuration and rate history wi
   const options = { controller: { input: 'providers' }, mqtt: { address: 'mqtt://first.invalid' }, equipment: { devices: [{ id: 'indoor', kind: 'temperature', connection: 'mqtt:' + 'invented/first' }] } };
   const { app, write, post } = await setup(t, options, { mqttOptions: { connect } });
   const originalContract = app.engine.contract();
-  write({ ...options, controller: { input: 'providers', max_drop_c: 0.5 }, electricity: { margin_ct_per_kwh_ex_vat: 0.9 } });
+  write({ ...options, controller: { input: 'providers', max_drop_c: 0.75 }, electricity: { margin_ct_per_kwh_ex_vat: 0.9 } });
   const response = await post();
   assert.equal(response.status, 400);
   const failure = await response.json();
   assert.match(failure.error, /previous configuration was restored/);
-  assert.equal(app.engine.settings.comfort.maxDropC, 1);
+  assert.equal(app.engine.settings.comfort.maxDropC, 0.5);
   assert.deepEqual(app.engine.contract(), originalContract);
   assert.equal(app.engine.executor.closed, false);
   assert.equal(mqtt.clients[0].endCalls, 1);
@@ -394,7 +394,7 @@ test('controller-only reload retains provider snapshots and rate-limit backoff',
   health.weather.sourceBackoff = { fmi: backoff };
   health.weather.nextAttemptAt = now + 300_000;
   app.store.setState('providers:health', health);
-  write({ ...options, controller: { input: 'providers', max_drop_c: 0.5 } });
+  write({ ...options, controller: { input: 'providers', max_drop_c: 0.75 } });
   assert.equal((await post()).status, 200);
   assert.deepEqual(app.store.getState('provider:market'), market);
   assert.deepEqual(app.store.getState('provider:weather'), weather);
@@ -402,7 +402,7 @@ test('controller-only reload retains provider snapshots and rate-limit backoff',
   assert.equal(app.store.getState('providers:health').weather.nextAttemptAt, health.weather.nextAttemptAt);
   health.weather.nextAttemptAt = now + 1800_000;
   await app.store.runWrite(() => app.store.setState('providers:health', health));
-  write({ ...options, controller: { input: 'providers', max_drop_c: 0.5 }, acquisition: { weather_poll_minutes: 5 } });
+  write({ ...options, controller: { input: 'providers', max_drop_c: 0.75 }, acquisition: { weather_poll_minutes: 5 } });
   assert.equal((await post()).status, 200);
   assert.equal(app.store.getState('providers:health').weather.nextAttemptAt, now + 300_000);
   assert.deepEqual(app.store.getState('providers:health').weather.sourceBackoff.fmi, backoff);
