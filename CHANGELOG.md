@@ -158,6 +158,12 @@ changes from published 0.9.5.
   compares recovery references in one pass: a 3 GB history verifies in about
   200 s instead of 270 s with the same result. Backups no longer run two
   integrity checks that their full verification repeats.
+- Energy checks for older dates stop at the last later interval that can still
+  overlap the selected period instead of reading every later interval (a
+  35-day-old date: 7.5 s to 2.8 s). Long charts keep their energy intervals
+  compactly for later drawing passes instead of reading them again (a 22-day
+  chart: 19 s to 14 s), and the household reference reads voltage changes
+  only within each imported day (44 s to 33 s). Results are unchanged.
 
 ### Installation and compatibility
 

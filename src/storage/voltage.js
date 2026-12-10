@@ -552,8 +552,10 @@ export function createVoltageReader(store, { input = 'live', now = Date.now(), p
     while (cursor < end) {
       let page = boundaryPages.find(page => page.from <= cursor && page.to > cursor);
       if (!page) {
-        const rows = boundaryQuery.all(now, cursor, now + 1).map(row => row.at);
-        page = { from: cursor, to: rows.length === 1024 ? rows.at(-1) : now + 1, rows };
+        // Bound each page by the requested range: a period without voltage
+        // otherwise sorted every later publication clock through now.
+        const rows = boundaryQuery.all(now, cursor, end).map(row => row.at);
+        page = { from: cursor, to: rows.length === 1024 ? rows.at(-1) : end, rows };
         boundaryPages.push(page); if (boundaryPages.length > 8) boundaryPages.shift();
       }
       for (const at of page.rows) if (at > cursor && at < end) yield at;

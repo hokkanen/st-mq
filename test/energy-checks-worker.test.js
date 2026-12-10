@@ -486,8 +486,11 @@ test('an old selected period admits bounded raw suffix candidates and foreground
     } finally { checking = false; }
     await write;
     assert(write && writeDuringCheck, 'A real queued foreground commit finishes before the history check');
-    assert(turns > count * 3 / 128, 'Discarded later and wrong-device rows still yield bounded native candidate pages');
-    assert.equal(completed.job.processed, count * 3 + 5, 'Progress counts inspected candidates rather than only retained overlaps');
+    // Later intervals that start after the selected period cannot overlap it.
+    // SQL bounds them in admitted six-hour aggregate steps instead of decoding
+    // every later row, so inspected candidates no longer grow with later history.
+    assert(turns > 3 * Math.floor((args.now - range.to) / (6 * 3_600_000)), 'Later rows are bounded in admitted native steps');
+    assert.equal(completed.job.processed, 5, 'Progress counts inspected candidates rather than only retained overlaps');
     assert.deepEqual(completed.result, energyCheckSummaries(store, { now: args.now, range }));
     assert.equal(completed.result[0].summary.status, 'compared');
     assert.equal(completed.result[0].summary.readingCount, 2);

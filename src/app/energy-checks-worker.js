@@ -11,6 +11,7 @@ import { admittedReader, storageStep, releaseStorageLease, setStorageRequestActi
 
 const source = admittedReader(storageStep(() => new DatabaseSync(workerData.dbPath, { readOnly: true })), { batchRows: 128 });
 source.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=1000; PRAGMA cache_size=-4096; PRAGMA temp_store=FILE;');
+const BOUND_WINDOW = 6 * 3_600_000;
 const SIGNAL = 'property_import_energy_counter', PHASES = [1, 2, 3].map(phase => `property_energy_l${phase}`);
 const BATCH = 128;
 let evidence = null, previous = null, priorGuardId = null;
@@ -194,10 +195,27 @@ parentPort.on('message', ({ id, now, checkpoint, range }) => {
             FROM observations INDEXED BY observations_signal_time
             WHERE signal=? AND (source_time,id)>(?,?) AND source_time<=?
             ORDER BY source_time,id LIMIT ?) r ORDER BY source_time,id`);
-        function* candidates(phase) {
+        // A row is accepted below only when its interval starts before the
+        // current closure boundary. Find the last later row that can satisfy
+        // that with bounded SQL aggregate steps, so an old period does not
+        // decode every later interval through now. Rows the SQL test cannot
+        // read also fail the exact JSON checks below.
+        const reachable = source.prepare(`SELECT max(source_time) at
+          FROM observations INDEXED BY observations_signal_time
+          WHERE signal=? AND source_time>? AND source_time<=?
+            AND CASE WHEN json_valid(raw) THEN json_extract(raw,'$.intervalStart') END<?`);
+        const lastReachable = (phase, boundary) => {
+          let last = boundary;
+          for (let start = boundary; start < now; start += BOUND_WINDOW) {
+            const at = reachable.get(phase, start, Math.min(now, start + BOUND_WINDOW), boundary)?.at;
+            if (at != null) last = at;
+          }
+          return last;
+        };
+        function* candidates(phase, until) {
           let time = range.from, after = Number.MAX_SAFE_INTEGER;
           for (;;) {
-            const rows = observations.all(phase, time, after, now, BATCH);
+            const rows = observations.all(phase, time, after, until, BATCH);
             if (!rows.length) return;
             yield* rows;
             const last = rows.at(-1); time = last.source_time; after = last.id;
@@ -212,7 +230,7 @@ parentPort.on('message', ({ id, now, checkpoint, range }) => {
             const raw = JSON.parse(tail.raw);
             if (tail.source_time > range.from && raw.intervalStart < through) next = Math.max(next, tail.source_time);
           }
-          for (const phase of PHASES) copy(candidates(phase), 'reading-recorded-energy', row => {
+          for (const phase of PHASES) copy(candidates(phase, Math.min(now, lastReachable(phase, through))), 'reading-recorded-energy', row => {
             if (!row.selected || row.source !== latest.source || row.device !== latest.device
               || row.import_id !== null || row.source === 'simulation' || row.received_at > now) return;
             // The shared fallback comparison groups through now. A long

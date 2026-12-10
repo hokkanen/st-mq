@@ -61,13 +61,14 @@ test('energy start uses earliest eligible geometry rather than earliest interval
   assert.equal(recordedEnergyStart(store, 'ev1', 'simulated', now), range.from - 80 * DAY);
 });
 
-for (const limit of ['none', 'groups', 'bytes']) test(`request-local energy replay (${limit} limit) preserves source rows and accounting`, t => {
+// The compact limit exceeds the object budget but fits the columnar form.
+for (const limit of ['none', 'compact', 'groups', 'bytes']) test(`request-local energy replay (${limit} limit) preserves source rows and accounting`, t => {
   const store = new Store(':memory:'); t.after(() => store.close());
   for (let i = 0; i < 8; i++) for (const prefix of ['ev1', 'ev2', 'property'])
     put(store, range.from + i * HOUR, range.from + (i + 1) * HOUR, { prefix });
   const tracker = counted(store), context = createChartQueryContext({ store: tracker.facade, range, now,
     input: 'providers', ...(limit === 'groups' ? { maxEnergyGroups: 1 }
-      : limit === 'bytes' ? { maxEnergyBytes: 1 } : {}) });
+      : limit === 'bytes' ? { maxEnergyBytes: 1 } : limit === 'compact' ? { maxEnergyBytes: 8192 } : {}) });
   const firstStats = { rows: 0, intervals: 0 };
   const first = [...context.energyGroups(firstStats)];
   // Projection counters belong to each caller and are not replay-cache state.
@@ -78,7 +79,7 @@ for (const limit of ['none', 'groups', 'bytes']) test(`request-local energy repl
   assert.equal(firstStats.rows, secondStats.rows);
   assert.equal(secondStats.intervals, 0);
   assert.deepEqual([...context.energyGroups(undefined, 'ev1')], first.filter(row => row.prefix === 'ev1'));
-  assert.equal(tracker.counts().energyReads, limit === 'none' ? 1 : 3);
+  assert.equal(tracker.counts().energyReads, ['none', 'compact'].includes(limit) ? 1 : 3);
   assert.equal(context.energyStart('ev1'), range.from);
   assert.equal(context.energyStart('ev1'), range.from);
   assert.equal(tracker.counts().startReads, 1);
