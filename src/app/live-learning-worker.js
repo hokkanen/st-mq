@@ -2,7 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { Store } from '../storage/store.js';
 import { rebuildCycleWorking, assessCycle } from './cycle-evaluation.js';
 import { admittedReader, storageStep } from '../storage/worker-admission.js';
-import { appendLearningRecord, committedLearningSample, replayLearningJournalSteps } from './committed-learning.js';
+import { appendLearningRecord, committedLearningSample, replayLearningJournalSteps, sealImmutableLearningCheckpoint } from './committed-learning.js';
 import { evaluateThermalModel, restoreAdaptiveCheckpoint } from '../control/adaptive-learning.js';
 import { withFireplaceInputs } from './fireplace-inputs.js';
 import { takeImmutableValue } from '../domain/immutable.js';
@@ -33,8 +33,10 @@ async function replay(message) {
   }
   const coverage = readCoefficientCoverage(store, { input: workerData.input });
   let source, batch, events = [], generation = null, stageProjection, same = false, reuseCursor = 0;
+  // This worker retains the result immutably, so its digest is reused when the
+  // next replay validates it.
   const steps = replayLearningJournalSteps(store, workerData.input, checkpoint,
-    { ...options, through, persistCheckpoint: false, pageSize: PAGE });
+    { ...options, through, persistCheckpoint: false, pageSize: PAGE, seal: sealImmutableLearningCheckpoint });
   for (;;) {
     const step = steps.next();
     if (step.done) { checkpoint = takeImmutableValue(step.value); break; }

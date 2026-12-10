@@ -27,12 +27,13 @@ function pin(path) {
     return { db, checkpoint };
   } catch (error) { db.close(); throw error; }
 }
+const realBytes = Buffer.allocUnsafe(8);
 function canonicalValue(value) {
   if (value === null) return ['null'];
   if (typeof value === 'bigint') return ['integer', String(value)];
   if (typeof value === 'number') {
-    const bytes = Buffer.allocUnsafe(8); bytes.writeDoubleBE(value);
-    return ['real', bytes.toString('hex')];
+    realBytes.writeDoubleBE(value);
+    return ['real', realBytes.toString('hex')];
   }
   if (typeof value === 'string') return ['text', value];
   return ['blob', Buffer.from(value).toString('base64')];
@@ -50,8 +51,14 @@ function verify({ db, checkpoint }) {
   const integrity = db.prepare('PRAGMA integrity_check').all();
   if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok')
     throw fail('database_integrity_failed');
+  // Hash the same length-prefixed byte stream in larger updates.
   const hash = createHash('sha256');
-  const add = value => { const text = JSON.stringify(value); hash.update(String(Buffer.byteLength(text))); hash.update(':'); hash.update(text); };
+  let pending = '';
+  const add = value => {
+    const text = JSON.stringify(value);
+    pending += `${Buffer.byteLength(text)}:${text}`;
+    if (pending.length >= 1 << 20) { hash.update(pending); pending = ''; }
+  };
   add(FULL_VERIFICATION_ALGORITHM);
   add(db.prepare('PRAGMA user_version').get().user_version);
   // AUTOINCREMENT high-water marks may remain ahead after retaining a divergent
@@ -78,6 +85,7 @@ function verify({ db, checkpoint }) {
       if (rows % 256 === 0) progress({ phase: 'checking', processed: rows, unit: 'records', checkpoint });
     }
   }
+  hash.update(pending);
   return { checkpoint, digest: hash.digest('hex'), algorithm: FULL_VERIFICATION_ALGORITHM, rows,
     journal: { baseSequence: journal.base.sequence, transactions: journal.commits,
       archivedBranches: journal.branches,

@@ -5,11 +5,11 @@ import { readCheckpoint } from './journal.js';
 import { databaseErrorDetails } from './database-errors.js';
 import { stampBackupMetadata } from './backup-metadata.js';
 
+// Contract checks precede copying and finalization. Page integrity is checked
+// once by the full verification of the closed copy that every backup awaits:
+// a damaged source page is copied verbatim and rejected there as invalid.
 function validate(db) {
   validateCurrentDatabase(db);
-  const rows = db.prepare('PRAGMA integrity_check').all();
-  if (rows.length !== 1 || rows[0].integrity_check !== 'ok')
-    throw Object.assign(new Error('Invalid database'), { code: 'backup_source_invalid' });
 }
 
 let phase = 'validate';
