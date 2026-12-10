@@ -309,7 +309,7 @@ parentPort.on('message', ({ id, args, operation, wire, checkpoint, configure: co
       if (!context) {
         const contextBytes = Math.min(64 * 1024 * 1024, Math.floor(settings.cacheBytes * 0.065));
         context = { range, revision: store.chartRevision, pending: pendingFingerprint, receipts,
-          value: createChartQueryContext({ store, range, now: args.now, input: args.input, maxEnergyBytes: contextBytes, maxEnergyGroups: Math.ceil(contextBytes / 512) }) };
+          value: createChartQueryContext({ store, range, now: args.now, input: args.input, maxEnergyBytes: contextBytes }) };
         if (workerData.resident && settings.cacheDays) {
           while (contexts.size >= 2) contexts.delete(contexts.keys().next().value);
           contexts.set(contextKey, context);
