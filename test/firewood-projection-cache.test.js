@@ -271,8 +271,8 @@ test('current cache states require an explicit finite-or-null electrical evidenc
 
 test('the previous disposable format is rebuilt without an old state decoder or source mutation',t=>{
   const f=fixture(t),source=readCheckpoint(f.source.db);
-  f.cache.db.exec('PRAGMA user_version=7');
+  f.cache.db.exec('PRAGMA user_version=8');
   f.reopen();
-  assert.equal(f.cache.db.prepare('PRAGMA user_version').get().user_version,8);
+  assert.equal(f.cache.db.prepare('PRAGMA user_version').get().user_version,9);
   assert.equal(snapshots(f).length,0);assert.deepEqual(readCheckpoint(f.source.db),source);
 });

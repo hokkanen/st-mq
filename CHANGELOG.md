@@ -167,6 +167,11 @@ changes from published 0.9.5.
 - Restore reviews check recovered energy intervals against recorded history with
   one pass per stream instead of one full-history query per interval, so a
   review of thousands of intervals takes seconds instead of minutes.
+- The firewood comparison keeps daily instead of weekly resume points, so a
+  one-day view replays less history (2.7 s to 1.7 s). Its disposable cache is
+  rebuilt once in the background after upgrading. Learning fits reuse
+  unchanged derivative columns (a fresh fit is about 14 % faster). Results are
+  unchanged.
 
 ### Installation and compatibility
 

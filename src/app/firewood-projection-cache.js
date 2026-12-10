@@ -11,7 +11,7 @@ import { derivedCacheId,matchesDerivedCacheAnchor } from '../storage/derived-cac
 // Individual bodies bound every read; SQLite pages and payloads bound disk use.
 export const FIREWOOD_PROJECTION_BYTES = 16 * 1024 * 1024;
 export const FIREWOOD_PROJECTION_BODY_BYTES = 4 * 1024 * 1024;
-const VERSION = 8, hash = body => createHash('sha256').update(body).digest('hex');
+const VERSION = 9, hash = body => createHash('sha256').update(body).digest('hex');
 const invalidCache = message => Object.assign(new Error(message),{invalidDisposableCache:true});
 const SAME = (a,b) => a && b && a.databaseId===b.databaseId && a.sequence===b.sequence && a.hash===b.hash;
 const finite = Number.isFinite, object = value => value && typeof value==='object' && !Array.isArray(value);

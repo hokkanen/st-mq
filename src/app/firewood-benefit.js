@@ -14,7 +14,7 @@ const HOUR = 3_600_000, DAY = 24 * HOUR, WINDOW = 15 * 60_000;
 const finite = Number.isFinite;
 const time = value => typeof value === 'number' ? value : Date.parse(value);
 const cache = new WeakMap(), verifiedModels = new WeakMap(), MAX_CACHE_BYTES = 4 * 1024 * 1024;
-const PROJECTION_PERIOD = 7 * DAY, MAX_PREFIX_TAIL = 8 * DAY;
+const PROJECTION_PERIOD = DAY, MAX_PREFIX_TAIL = 2 * DAY;
 const decode = row => ({ id: row.id, key: row.key, kind: row.kind, at: row.at,
   algorithmVersion: row.algorithm_version, configVersion: JSON.parse(row.config_version),
   forecastVersion: row.forecast_version ? JSON.parse(row.forecast_version) : null, payload: JSON.parse(row.payload) });
