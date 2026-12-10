@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isImmutableValue } from '../domain/immutable.js';
 
 // This is one current storage representation, independently of the numerical
 // learning algorithm. In-memory checkpoints continue to contain full samples.
@@ -80,6 +81,20 @@ function batches(values, operation) {
     const batch = values.slice(start, start + LOOKUP_BATCH);
     operation(batch, batch.map(() => '?').join(','));
   }
+}
+
+// The immutable checkpoint each connection most recently stored, with its exact
+// manifest. The commit seal still decodes that manifest to verify the stored
+// bodies; when they verify, the decoded value is this checkpoint's JSON form,
+// so its memoized digest validates it without hashing every sample again.
+const storedCheckpoints = new WeakMap();
+export function rememberStoredLearningCheckpoint(db, payload, checkpoint) {
+  if (isImmutableValue(checkpoint)) storedCheckpoints.set(db, { payload, checkpoint });
+  else storedCheckpoints.delete(db);
+}
+export function storedLearningCheckpointSource(db, payload) {
+  const stored = storedCheckpoints.get(db);
+  return stored?.payload === payload ? stored.checkpoint : null;
 }
 
 /** Persist each distinct prepared value once inside the caller's transaction.

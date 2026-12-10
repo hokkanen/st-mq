@@ -3,6 +3,7 @@ import { Store } from '../storage/store.js';
 import { LEARNING_ALGORITHM, learningVersion, validLearningCheckpoint } from './committed-learning.js';
 import { sensorRevision } from './sensor-inputs.js';
 import { storageStep } from '../storage/worker-admission.js';
+import { takeImmutableValue } from '../domain/immutable.js';
 
 const cancelled = new Int32Array(workerData.cancellation);
 const writable = () => Atomics.load(cancelled, 0) === 0;
@@ -32,7 +33,8 @@ try {
     if (message?.type !== 'save') return;
     let status = 'failed', journalCursor = null;
     try {
-      const checkpoint = JSON.parse(message.payload), fences = message.fences;
+      // Immutable, so the commit seal reuses the digest validated here.
+      const checkpoint = takeImmutableValue(JSON.parse(message.payload)), fences = message.fences;
       // Hash the complete candidate before taking SQLite's sole writer lock.
       // Immutable-boundary identity and current source fences are checked inside.
       if (!validLearningCheckpoint(checkpoint)) throw new Error('invalid checkpoint');
