@@ -18,8 +18,17 @@ const RULES = Object.freeze({
 });
 const MODEL_RULES=new Map(Object.values(RULES).map(([key,min,max])=>[key,{min,max}]));
 const MODEL_BASES=new Set(['historically-trained-initial-estimate','calibrated-initial-estimate','engineering-initial-estimate']);
-const validTrainingTime=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))
-  &&new Date(value).toISOString()===value;
+// Thermal steps revalidate the same model estimate repeatedly. The check is a
+// pure function of an immutable string, so the last answer is reused.
+let lastTrainingTime=null,lastTrainingTimeValid=false;
+const validTrainingTime=value=>{
+  if(typeof value!=='string')return false;
+  if(value!==lastTrainingTime){
+    lastTrainingTimeValid=Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
+    lastTrainingTime=value;
+  }
+  return lastTrainingTimeValid;
+};
 
 /** Validate optional persisted initial estimates without resolving or rewriting them. */
 export function validHomeModelEstimate(input) {

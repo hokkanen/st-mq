@@ -101,6 +101,10 @@ changes from published 0.9.5.
   while a published price at least 3 cents/kWh cheaper begins within 12 hours
   (`controller.dhw_price_hold`, default on). The tank still starts heating at the
   active start threshold; threshold values are unchanged.
+- Heating plan searches and firewood comparisons check the learned model once
+  per simulation instead of every 15-minute step; a 48-hour plan with preheat
+  is about 40 % faster. Checks that use manual sensor changes read that history
+  once instead of three times. Results are unchanged.
 
 ### EV charging
 

@@ -322,7 +322,9 @@ async function createProjection(merge, runId) {
   // history. Once any root is accepted, retain its full supporting epoch.
   after = 0;
   for (;;) {
-    const rows = target.db.prepare('SELECT * FROM learning_journal_entries WHERE epoch=? AND source_entry_id IS NULL AND id>? ORDER BY id LIMIT 64').all(epoch, after);
+    // Row-ID order reads each remaining entry once; the source index would
+    // sort every remaining match again for each page.
+    const rows = target.db.prepare('SELECT * FROM learning_journal_entries WHERE +epoch=? AND +source_entry_id IS NULL AND id>? ORDER BY id LIMIT 64').all(epoch, after);
     if (!rows.length) break;
     const receipts=[];let preparedAt=performance.now();
     for(const row of rows) {

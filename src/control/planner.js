@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { CYCLE_EVALUATION_CONTINUATION_VERSION, validateCycleEvaluationState } from '../domain/cycle-evaluation-state.js';
 export { CYCLE_EVALUATION_CONTINUATION_VERSION } from '../domain/cycle-evaluation-state.js';
-import { MIN_PHASE_EPISODES, initialAdaptiveModel, THERMAL_PARAMETER_BOUNDS, predictThermalStep, predictEquipmentDuty, thermalEvidenceReady, actionEvidenceReady, thermalUncertaintyC, fireplaceEvidenceReady, fireplaceGainUncertainty, equipmentResponseEstimate, forecastEvidence } from './adaptive-learning.js';
+import { MIN_PHASE_EPISODES, initialAdaptiveModel, THERMAL_PARAMETER_BOUNDS, thermalStepper, predictEquipmentDuty, thermalEvidenceReady, actionEvidenceReady, thermalUncertaintyC, fireplaceEvidenceReady, fireplaceGainUncertainty, equipmentResponseEstimate, forecastEvidence } from './adaptive-learning.js';
 import { estimateHeatPumpPerformance, hydronicGain, planningSupplyC } from '../domain/heat-pump-performance.js';
 import { heatingStrategy, heatingEconomics } from '../domain/heating-strategy.js';
 import { CONTROL_DEFAULTS, COMFORT_DEFAULTS } from '../app/config.js';
@@ -225,6 +225,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
   captureTrajectory = true }, continuation, resumable) {
   const c = { ...CONTROL_DEFAULTS, ...config };
   model ??= initialAdaptiveModel(c);
+  const stepThermal = thermalStepper(model);
   if (!Array.isArray(intervals) || !number(initialState?.indoorC) || !number(targetC))
     throw new TypeError('A cycle requires intervals, indoor temperature and a target');
   if (referenceInitialState !== undefined && (!number(referenceInitialState?.indoorC)
@@ -325,7 +326,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
         integralA1: c.compressorIntegralA1, hysteresisC: c.compressorHysteresisC });
       if (delayHours > 0) inputs.compressorDuty *= clamp((inputs.phaseHours - delayHours) / dt, 0, 1);
     }
-    const preliminary = predictThermalStep(model, before, inputs, dt);
+    const preliminary = stepThermal(before, inputs, dt);
     const shortage = Math.max(0, targetC - preliminary.indoorC);
     const reserveShortage = Math.max(0, targetC - preliminary.reserveC);
     const thresholdRisk = threshold !== null && nativeProjection.integral !== null
@@ -350,7 +351,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     const observedNormalAuxKw=!blocked&&phase==='normal'&&preliminary.compressorDuty>=.01?normalAuxiliaryKw:0;
     const auxKw = Math.min(c.auxRatedKw, Math.max(observedNormalAuxKw,
       c.auxRatedKw*risk*(model.energy?.auxiliaryRiskScale??1))*(c.scenarioAuxScale??1));
-    return { ...predictThermalStep(model, before, { ...inputs, auxKw }, dt), auxKw,
+    return { ...stepThermal(before, { ...inputs, auxKw }, dt), auxKw,
       nativeProjection, auxiliaryRisk:Math.max(risk,observedNormalAuxKw/c.auxRatedKw),
       source: estimateHeatPumpPerformance({ ...model.performance, supplyC: inputs.supplyC, brineC: inputs.brineC }),
       equipmentBasis: duty.basis, uncertaintyDuty: duty.uncertaintyDuty, recoveryCompressorOnly: compressorRecovery,
@@ -593,6 +594,7 @@ function selectedReadiness(readiness, model, schedule) {
 export function trialEnvelope({ schedule, initialState, targetC, intervals, model, config = {}, occupancy = {}, maxDropC = COMFORT_DEFAULTS.maxDropC,
   maxRiseC = COMFORT_DEFAULTS.maxRiseC, equipment = {}, assessCost = true, costContext }) {
   config = { ...CONTROL_DEFAULTS, ...config };
+  const stepThermal = thermalStepper(model);
   if (!cycleForecastCovered(intervals, schedule)) return { available: false, reason: 'forecast-coverage-lost',
     comfortSafe: false, coldSafe: false, hotSafe: false, costExposureCents: null };
   const normalSupplyC = planningSupplyC(equipment);
@@ -653,8 +655,8 @@ export function trialEnvelope({ schedule, initialState, targetC, intervals, mode
           // Normal demand after release avoids inventing continuous maximum heat.
           // The charged states persist, allowing their delayed indoor peak to emerge.
           const previousIndoorC = stressed.indoorC;
-          stressed = predictThermalStep(model, stressed, inputs, dt);
-          native = predictThermalStep(model, native, { ...inputs, supplyC: normalSupplyC,
+          stressed = stepThermal(stressed, inputs, dt);
+          native = stepThermal(native, { ...inputs, supplyC: normalSupplyC,
             compressorDuty: undefined, auxKw: 0, floorOverrideMode: 'off' }, dt);
           hotStressHours += dt;
           const excess = stressed.indoorC - native.indoorC;
