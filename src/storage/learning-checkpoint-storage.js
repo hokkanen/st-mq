@@ -16,6 +16,8 @@ const fail = (integrity = false) => {
     : 'Unsupported or malformed learning checkpoint storage. Preserve this database and use an intact current-version backup or a new empty database. The existing database was not changed.'),
   { code: integrity ? 'database_integrity_failed' : 'database_state_incompatible' });
 };
+/** Report a missing or damaged prepared sample with the integrity message. */
+export const failLearningCheckpointIntegrity = () => fail(true);
 const hash = payload => createHash('sha256').update(payload).digest('hex');
 const normalize = value => {
   let payload;
@@ -101,7 +103,9 @@ export function encodeLearningCheckpoint(db, checkpoint, { onInsert } = {}) {
         if (!object(sample)) fail();
         const payload = JSON.stringify(sample);
         // Objects with a toJSON method must still normalize to a sample object.
-        if (!object(JSON.parse(payload))) fail();
+        // Serialized JSON parses to an object exactly when it starts with '{'.
+        if (typeof payload !== 'string') JSON.parse(payload);
+        if (payload.charCodeAt(0) !== 123) fail();
         const digest = hash(payload);
         bodies.set(digest, payload);
         return digest;

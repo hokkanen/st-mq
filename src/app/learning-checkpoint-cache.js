@@ -77,7 +77,7 @@ export class LearningCheckpointCache {
       });
     } catch { /* Preserve the original warning when confirmation is unavailable. */ }
   }
-  save(checkpoint) {
+  save(checkpoint, { payload: serialized } = {}) {
     if (!this.writable()) return false;
     const request = { id: ++this.sequence, journalCursor: checkpoint?.journalCursor, fences: null };
     try {
@@ -86,7 +86,7 @@ export class LearningCheckpointCache {
       // correction rebuilds. It must never overwrite that rebuild's publication.
       if ((checkpoint?.fireplaceRevision ?? 0) !== fences.fireplaceRevision
         || (checkpoint?.sensorRevision ?? 0) !== fences.sensorRevision) return false;
-      const payload = JSON.stringify(checkpoint);
+      const payload = serialized ?? JSON.stringify(checkpoint);
       if (typeof payload !== 'string' || this.store.path === ':memory:') { this.fail(request); return false; }
       const { id } = request;
       // Callbacks capture only an ID. Multiple saves inside one transaction do

@@ -77,17 +77,22 @@ export function validateRecoveryDependencies(db, onProgress = () => {}) {
       CASE WHEN source_table='learning_journal' THEN CAST(COALESCE((SELECT COALESCE(e.source_entry_id,e.id)
         FROM learning_journal_entries e WHERE e.id=source_key),source_key) AS TEXT) ELSE CAST(source_key AS TEXT) END source_key
       FROM (SELECT ${sourceReferences} source_table,j.atom source_key
-        FROM json_tree(?) j WHERE j.type IN ('integer','text')) WHERE source_table IS NOT NULL`).join(' UNION ');
+        FROM json_tree(?) j WHERE j.type IN ('integer','text') LIMIT -1) WHERE source_table IS NOT NULL`).join(' UNION ');
     const expected = `${jsonReferences}${structural(table) ? ` UNION ${structural(table)}` : ''}`;
-    const compare = optional => db.prepare(`WITH wanted AS (${expected}),found AS (
-      SELECT source_table,source_key FROM recovery_dependencies WHERE owner_table=? AND owner_key=?)
-      SELECT 1 FROM (SELECT * FROM found EXCEPT SELECT * FROM wanted)
-      ${optional ? '' : 'UNION ALL SELECT 1 FROM (SELECT * FROM wanted EXCEPT SELECT * FROM found)'} LIMIT 1`);
-    const required = compare(false), optional = learning && compare(true);
+    // Evaluate the JSON references once per owner and compare sets here. The
+    // SQL EXCEPT form evaluated them twice. LIMIT -1 keeps json_tree from being
+    // flattened into each CASE expression. Keys keep SQL's value distinctions.
+    const wanted = db.prepare(`SELECT DISTINCT * FROM (${expected})`);
+    const found = db.prepare('SELECT source_table,source_key FROM recovery_dependencies WHERE owner_table=? AND owner_key=?');
+    const key = row => JSON.stringify([row.source_table, row.source_key]);
     for (const row of db.prepare(`SELECT id,${columns(table).join(',')}${learning ? ',kind,source_entry_id' : ''} FROM ${table}`).iterate()) {
       const args = columns(table).flatMap(column => [...(learning ? [row.kind] : []),row[column]]);
       if (structural(table)) args.push(...(table === 'learning_cycles' ? [row.id,row.id] : [row.id]));
-      if ((learning && row.source_entry_id !== null ? optional : required).get(...args,owner,String(row.id))) invalid();
+      const expectedKeys = new Set(wanted.all(...args).map(key)), foundKeys = new Set(found.all(owner,String(row.id)).map(key));
+      for (const reference of foundKeys) if (!expectedKeys.has(reference)) invalid();
+      // Projection copies may omit optional edges, never invent them.
+      if (!(learning && row.source_entry_id !== null))
+        for (const reference of expectedKeys) if (!foundKeys.has(reference)) invalid();
       if (++processed % 256 === 0) onProgress(processed);
     }
   }

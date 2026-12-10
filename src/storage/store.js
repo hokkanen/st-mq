@@ -31,7 +31,8 @@ import { WriteQueue, sqliteContention } from './write-queue.js';
 import { readAdaptiveBudget } from './adaptive-recording-budget.js';
 import { readStorageMetrics } from './recording-metrics.js';
 import { encodeLearningCheckpoint, decodeLearningCheckpoint, learningCheckpointDisplay, validateLearningCheckpointStorage,
-  validateLearningCheckpointSample, withLearningCheckpointRead } from './learning-checkpoint-storage.js';
+  validateLearningCheckpointSample, withLearningCheckpointRead, learningCheckpointSampleReferences,
+  failLearningCheckpointIntegrity } from './learning-checkpoint-storage.js';
 import { registerJournalFunctions } from './journal-codec.js';
 import { initializeJournal, installJournal, validateCheckpoint, readCheckpoint, checkpointAt,
   commonCheckpoint, exportChanges, changedRecordKeys, journalBase, compactJournal, journalCommitTiming } from './journal.js';
@@ -136,19 +137,32 @@ export function validateCurrentDatabase(db, { full = false, readOnly = false, on
   // read-only evidence viewer can expose independent observations even when a
   // derived cache is unavailable; its getter still uses only the current
   // decoder, and explicit full verification remains strict.
-  const savedCheckpoint = value => {
+  // Full verification validates every prepared body once in its table pass;
+  // checkpoint references then need only resolve to one of those bodies.
+  // Hydrating each checkpoint revalidated and cloned shared bodies repeatedly.
+  const verifiedSamples = full ? new Set() : null, activeReferences = [];
+  const savedCheckpoint = (value, references) => {
     let checkpoint;
     try { checkpoint = JSON.parse(value); }
     catch { throw Object.assign(new Error('Unreadable learning checkpoint storage. Preserve this database and use an intact current-version backup or a new empty database. The existing database was not changed.'),
       { code: 'database_state_incompatible' }); }
-    return validateLearningCheckpointStorage(db, checkpoint, { references: full });
+    validateLearningCheckpointStorage(db, checkpoint);
+    if (full) references(learningCheckpointSampleReferences(checkpoint));
+  };
+  const resolved = references => {
+    if (references.some(digest => !verifiedSamples.has(digest))) failLearningCheckpointIntegrity();
   };
   if (full || !readOnly) {
-    for (const row of db.prepare("SELECT value FROM state WHERE key GLOB 'adaptive:*'").iterate()) savedCheckpoint(row.value);
+    for (const row of db.prepare("SELECT value FROM state WHERE key GLOB 'adaptive:*'").iterate())
+      savedCheckpoint(row.value, references => activeReferences.push(references));
   }
   if (full) {
-    for (const row of db.prepare('SELECT digest,payload FROM learning_checkpoint_samples').iterate()) validateLearningCheckpointSample(row);
-    for (const row of db.prepare('SELECT payload FROM learning_checkpoints').iterate()) savedCheckpoint(row.payload);
+    for (const row of db.prepare('SELECT digest,payload FROM learning_checkpoint_samples').iterate()) {
+      validateLearningCheckpointSample(row);
+      verifiedSamples.add(row.digest);
+    }
+    for (const references of activeReferences) resolved(references);
+    for (const row of db.prepare('SELECT payload FROM learning_checkpoints').iterate()) savedCheckpoint(row.payload, resolved);
     validateArchivedLearningCheckpointStorage(db);
   }
   // Reject an unsupported recorder before writable setup or paired source-state

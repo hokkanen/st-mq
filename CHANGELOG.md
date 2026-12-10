@@ -151,6 +151,13 @@ changes from published 0.9.5.
 - ENTSO-E price requests wait up to 60 seconds. Its API normally takes 30–50
   seconds to answer, so the shared 10-second deadline always failed and Elering
   was used instead.
+- Learning updates reuse the checkpoint digest computed by the learning worker
+  and serialize a large checkpoint once, so the next update no longer re-hashes
+  every retained sample (about 1.5 s on a large history).
+- Full database verification checks each prepared learning sample once and
+  compares recovery references in one pass: a 3 GB history verifies in about
+  200 s instead of 270 s with the same result. Backups no longer run two
+  integrity checks that their full verification repeats.
 
 ### Installation and compatibility
 

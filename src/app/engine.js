@@ -403,13 +403,17 @@ export class Engine {
       return;
     }
     const key = `adaptive:${this.config.input}`;
-    const bytes = Buffer.byteLength(JSON.stringify(checkpoint));
     const previousBytes = this.store.db.prepare('SELECT length(CAST(value AS BLOB)) AS bytes FROM state WHERE key=?')
       .get(key)?.bytes ?? 0;
-    if (this.store.path !== ':memory:' && Math.max(bytes, previousBytes) > INLINE_LEARNING_CHECKPOINT_BYTES) {
+    // A large previous value already selects the cache. Otherwise the size check
+    // serializes the checkpoint once, and the cache reuses that payload.
+    let payload;
+    const large = previousBytes > INLINE_LEARNING_CHECKPOINT_BYTES
+      || Buffer.byteLength(payload = JSON.stringify(checkpoint)) > INLINE_LEARNING_CHECKPOINT_BYTES;
+    if (this.store.path !== ':memory:' && large) {
       this.learningCheckpointCache ??= new LearningCheckpointCache({ store: this.store, input: this.config.input,
         canWrite: () => !this.suspended && this.canControl() });
-      this.learningCheckpointCache.save(checkpoint);
+      this.learningCheckpointCache.save(checkpoint, { payload });
     } else {
       this.store.setState(key, checkpoint);
       this.learningCheckpointCache?.confirmCommitted(checkpoint);

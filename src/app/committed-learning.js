@@ -1,4 +1,4 @@
-import { isImmutableValue } from '../domain/immutable.js';
+import { isImmutableValue, takeImmutableValue } from '../domain/immutable.js';
 import { H66_MAX_AGE_MS, OUTDOOR_MAX_AGE_MS } from '../domain/reading-freshness.js';
 import { createHash } from 'node:crypto';
 import { initialAdaptiveModel, restoreAdaptiveCheckpoint, updateAdaptiveLearning, updateAdaptiveEpisode } from '../control/adaptive-learning.js';
@@ -631,6 +631,18 @@ export function sealLearningCheckpoint(checkpoint) {
   return checkpoint;
 }
 
+/** Seal a newly computed checkpoint that the caller owns and will not mutate,
+ * then make it immutable in the same step. Later validation of this object
+ * reuses the digest computed here instead of hashing every sample again. */
+export function sealImmutableLearningCheckpoint(checkpoint) {
+  if (!checkpoint || typeof checkpoint !== 'object' || isImmutableValue(checkpoint)) return sealLearningCheckpoint(checkpoint);
+  const digest = hashCheckpointMaterial(learningCheckpointMaterial(checkpoint));
+  if (checkpoint.checkpointDigest === undefined) checkpoint.checkpointDigest = digest;
+  takeImmutableValue(checkpoint);
+  immutableCheckpointDigests.set(checkpoint, digest);
+  return checkpoint;
+}
+
 /** Immutable entries are already committed, so replay needs no writer lock.
  * The checkpoint and its cursor are one atomic state update after computation.
  * A crash before that update replays the same entries from the saved cursor.
@@ -645,7 +657,7 @@ export function replayLearningJournal(store, input, checkpoint = null, options =
  * worker can yield between pages without holding a writer reservation. */
 export function* replayLearningJournalSteps(store, input, checkpoint = null,
   { rebuild = false, fireplaceRevision, sensorRevision, persistCheckpoint = true, persistCoefficients = persistCheckpoint,
-    onCoefficientBatch, through = Number.MAX_SAFE_INTEGER, pageSize = 256 } = {}) {
+    onCoefficientBatch, through = Number.MAX_SAFE_INTEGER, pageSize = 256, seal = sealLearningCheckpoint } = {}) {
   if (!Number.isSafeInteger(through) || through < 0) throw new TypeError('Invalid learning journal boundary');
   if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 256) throw new TypeError('Invalid learning replay page size');
   // Source recovery may commit old manual events in bounded batches while the
@@ -717,6 +729,6 @@ export function* replayLearningJournalSteps(store, input, checkpoint = null,
     publishRevision=false;
     yield batch;
   }
-  if (unsealed) sealLearningCheckpoint(next);
+  if (unsealed) seal(next);
   return next ?? restoreAdaptiveCheckpoint(null);
 }
