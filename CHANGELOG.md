@@ -172,6 +172,11 @@ changes from published 0.9.5.
   rebuilt once in the background after upgrading. Learning fits reuse
   unchanged derivative columns (a fresh fit is about 14 % faster). Results are
   unchanged.
+- History exports and API pages over long periods page by record order instead
+  of sorting the whole period again for every page (two days of history: 3.6 s
+  to 0.8 s; longer periods previously slowed down with every page).
+- Saving a learning cache or publishing a recovery no longer hashes the stored
+  model a second time while the database writer is held.
 
 ### Installation and compatibility
 

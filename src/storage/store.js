@@ -32,7 +32,7 @@ import { readAdaptiveBudget } from './adaptive-recording-budget.js';
 import { readStorageMetrics } from './recording-metrics.js';
 import { encodeLearningCheckpoint, decodeLearningCheckpoint, learningCheckpointDisplay, validateLearningCheckpointStorage,
   validateLearningCheckpointSample, withLearningCheckpointRead, learningCheckpointSampleReferences,
-  failLearningCheckpointIntegrity } from './learning-checkpoint-storage.js';
+  failLearningCheckpointIntegrity, rememberStoredLearningCheckpoint } from './learning-checkpoint-storage.js';
 import { registerJournalFunctions } from './journal-codec.js';
 import { initializeJournal, installJournal, validateCheckpoint, readCheckpoint, checkpointAt,
   commonCheckpoint, exportChanges, changedRecordKeys, journalBase, compactJournal, journalCommitTiming } from './journal.js';
@@ -125,6 +125,8 @@ export function validateCurrentDatabaseFormat(db, { full = false } = {}) {
   if (full && db.prepare('PRAGMA foreign_key_check').get()) throw Object.assign(new Error('Database contains dangling references; restore an intact current-format backup.'),
     { code: 'database_integrity_failed' });
 }
+
+const LARGE_OBSERVATION_WINDOW = 8192;
 
 export function validateCurrentDatabase(db, { full = false, readOnly = false, onCycleProgress } = {}) {
   validateCurrentDatabaseFormat(db, { full });
@@ -777,9 +779,13 @@ export class Store {
 
   setState(key, value) {
     label(key, 'key');
-    const save = () => this.write(() => this.db.prepare(`INSERT INTO state (key, value, updated_at) VALUES (?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE state.value <> excluded.value`)
-      .run(key, json(key.startsWith('adaptive:') ? encodeLearningCheckpoint(this.db, value) : value), Date.now()));
+    const save = () => this.write(() => {
+      const payload = json(key.startsWith('adaptive:') ? encodeLearningCheckpoint(this.db, value) : value);
+      if (key.startsWith('adaptive:')) rememberStoredLearningCheckpoint(this.db, payload, value);
+      return this.db.prepare(`INSERT INTO state (key, value, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE state.value <> excluded.value`)
+        .run(key, payload, Date.now());
+    });
     // A standalone cache save must not publish a manifest before its prepared
     // bodies, nor leave bodies behind when its final state write is rejected.
     return key.startsWith('adaptive:') && !this.transactionDepth ? this.transaction(save) : save();
@@ -1018,10 +1024,25 @@ export class Store {
     if (from !== undefined) { clauses.push('o.source_time >= ?'); params.push(instant(from, 'from')); }
     if (to !== undefined) { clauses.push('o.source_time < ?'); params.push(instant(to, 'to')); }
     params.push(limitValue(limit));
-    // A time-bounded read must seek the requested window before sorting its
-    // ingestion IDs. ORDER BY id otherwise selects the ID index and filters
-    // every older observation, even for an empty future window.
-    const ranged = from !== undefined;
+    // A narrow time-bounded read must seek the requested window before sorting
+    // its ingestion IDs. ORDER BY id otherwise selects the ID index and filters
+    // every older observation, even for an empty future window. A large window
+    // instead pages by ID from its first ID: sorting the whole window again for
+    // every page made exports of long periods quadratic. Both return the same rows.
+    let ranged = from !== undefined;
+    if (ranged) {
+      const window = [signal !== undefined ? 'signal = ?' : null, 'source_time >= ?', to !== undefined ? 'source_time < ?' : null]
+        .filter(Boolean).join(' AND ');
+      const bounds = [...(signal !== undefined ? [signal] : []), from, ...(to !== undefined ? [to] : [])];
+      if (this.db.prepare(`SELECT count(*) AS n FROM (SELECT 1 FROM observations WHERE ${window} LIMIT ${LARGE_OBSERVATION_WINDOW})`)
+        .get(...bounds).n >= LARGE_OBSERVATION_WINDOW) {
+        ranged = false;
+        // Keep the time bounds as filters so SQLite walks IDs instead of
+        // seeking and sorting the window. Later pages resume beyond its first ID.
+        for (let index = 0; index < clauses.length; index++) clauses[index] = clauses[index].replace(/^o\.source_time/, '+o.source_time');
+        if (params[0] === 0) params[0] = this.db.prepare(`SELECT min(id) AS id FROM observations WHERE ${window}`).get(...bounds).id - 1;
+      }
+    }
     if (ranged) clauses[0] = '+o.id > ?';
     return this.db.prepare(`SELECT o.* FROM active_observations o LEFT JOIN active_imports i ON i.id = o.import_id
       WHERE ${clauses.join(' AND ')} ORDER BY ${ranged ? '+o.id' : 'o.id'} LIMIT ?`).all(...params).map(observationResult);

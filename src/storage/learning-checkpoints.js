@@ -1,7 +1,7 @@
 import { validLearningCheckpoint } from '../app/committed-learning.js';
 import { LEARNING_ALGORITHM } from '../domain/learning-contract.js';
 import { encodeChange } from './journal-codec.js';
-import { decodeLearningCheckpoint, encodeLearningCheckpoint } from './learning-checkpoint-storage.js';
+import { decodeLearningCheckpoint, encodeLearningCheckpoint, storedLearningCheckpointSource } from './learning-checkpoint-storage.js';
 
 // Sparse replay acceleration, independent of the disposable replication suffix.
 // These caches retain no new observations and never replace the immutable inputs.
@@ -69,8 +69,10 @@ export function captureLearningCheckpoints(db, changes) {
         .get(epoch, input, latest.journal_cursor, compact.journalCursor, LEARNING_CHECKPOINT_INTERVAL.entries).n;
       if (count < LEARNING_CHECKPOINT_INTERVAL.entries) continue;
     }
+    // Decoding verifies every stored body; the remembered source then supplies
+    // the same canonical digest without hashing every sample again.
     const checkpoint = decodeLearningCheckpoint(db, compact);
-    if (!validLearningCheckpoint(checkpoint, decode(entry))) continue;
+    if (!validLearningCheckpoint(storedLearningCheckpointSource(db, saved.value) ?? checkpoint, decode(entry))) continue;
     // Store publication already inserted every prepared body in this transaction.
     // Reuse its exact manifest here: the seal captures only this sparse insert,
     // while the bodies remain ordinary pending row effects collected before it.

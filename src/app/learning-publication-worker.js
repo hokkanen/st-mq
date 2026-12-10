@@ -3,6 +3,7 @@ import { Store } from '../storage/store.js';
 import { publicationKey, publishCorrection } from './learning-publication.js';
 import { publishRecovery, publishRevision } from '../recovery/publication.js';
 import { recoveryFailure } from '../recovery/errors.js';
+import { takeImmutableValue } from '../domain/immutable.js';
 
 const cancelled = new Int32Array(workerData.cancellation);
 const current = () => Atomics.load(cancelled, 0) === 0;
@@ -22,6 +23,9 @@ try {
         const { input, kind, message, context } = workerData;
         const publish = { correction: publishCorrection, recovery: publishRecovery, revision: publishRevision }[kind];
         if (!publish) throw new Error('invalid publication');
+        // This private copy never leaves the worker. Immutable, its validated
+        // digest is reused when the commit seal captures the stored model.
+        try { takeImmutableValue(message?.checkpoint); } catch { /* Non-plain data keeps ordinary validation. */ }
         const published = publish(store, input, message, context);
         if (published) {
           const { checkpoint, ...receipt } = published;
