@@ -385,7 +385,9 @@ test('provider opt-in reuses optional connection fields without requiring H66 or
     assert.deepEqual(config.connections.equipment.devices.map(device => device.topic), sensors().devices.map(device => device.connection.slice(5)));
     assert.equal(config.dbPath, join(directory, 'st-mq.sqlite'));
     assert.equal(config.settings.comfort.targetC, null);
-    assert.equal(config.settings.comfort.maxDropC, 1.0);
+    assert.equal(config.settings.comfort.maxDropC, 0.5);
+    assert.equal(config.settings.comfort.maxRiseC, 1.0);
+    assert.equal(config.control.maxReductionHours, 8);
     assert.equal(readFileSync(path, 'utf8'), original);
   }
   assert.throws(() => loadConfig({ STMQ_INPUT: 'simulated', STMQ_CONFIG: '/missing/credentials.json' }), /existing/);
@@ -547,7 +549,9 @@ test('add-on schema has explicit VAT basis, public database mount and no old sch
   assert.equal(addon.schema.temp_to_hours, undefined);
   assert.equal(addon.options.electricity.margin_ct_per_kwh_ex_vat, 0.33);
   assert.equal(addon.options.electricity.vat_percent, 25.5);
-  assert.equal(addon.options.controller.max_drop_c, 1.0);
+  assert.equal(addon.options.controller.max_drop_c, 0.5);
+  assert.equal(addon.options.controller.max_rise_c, 1.0);
+  assert.equal(addon.options.controller.max_reduction_hours, 8);
   assert.equal(addon.options.controller.home_discomfort_cents_per_degree_squared_hour, 5);
   assert.equal(addon.options.easee.charger_id, '');
   assert.equal(addon.schema.easee.charger_id, 'str?');

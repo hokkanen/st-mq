@@ -37,7 +37,7 @@ try {
   } });
   if (phase !== 'reload') {
     const external = new AbortController();
-    const result = http.json('https://api.energypriceforecast.eu/api/v1/home-assistant/prices', { signal: external.signal });
+    const result = http.json('https://sahkovatkain.web.app/prediction.json', { signal: external.signal });
     const rejected = assert.rejects(result, { code: 'provider-request-aborted' });
     await arrived.promise;
     if (phase !== 'headers') await bodyReady.promise;

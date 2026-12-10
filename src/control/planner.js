@@ -4,7 +4,8 @@ export { CYCLE_EVALUATION_CONTINUATION_VERSION } from '../domain/cycle-evaluatio
 import { MIN_PHASE_EPISODES, initialAdaptiveModel, THERMAL_PARAMETER_BOUNDS, predictThermalStep, predictEquipmentDuty, thermalEvidenceReady, actionEvidenceReady, thermalUncertaintyC, fireplaceEvidenceReady, fireplaceGainUncertainty, equipmentResponseEstimate, forecastEvidence } from './adaptive-learning.js';
 import { estimateHeatPumpPerformance, hydronicGain, planningSupplyC } from '../domain/heat-pump-performance.js';
 import { heatingStrategy, heatingEconomics } from '../domain/heating-strategy.js';
-import { CONTROL_DEFAULTS } from '../app/config.js';
+import { CONTROL_DEFAULTS, COMFORT_DEFAULTS } from '../app/config.js';
+import { nativeRecoveryDelayHours, recoveryTreatmentKey } from '../domain/recovery-start.js';
 import { fireplaceInfluence, fireplaceRate } from '../domain/fireplace.js';
 import { trialOpportunity, trialInformation, automaticTrialBlock } from './heating-trials.js';
 import { LEARNING_ALGORITHM } from '../domain/learning-contract.js';
@@ -220,7 +221,7 @@ export function advanceCycleEvaluation(args, continuation = null) {
 }
 
 function evaluateCyclePartition({ schedule = null, intervals, model, initialState, referenceInitialState, targetC,
-  occupancy = { mode: 'occupied' }, maxDropC = 1.5, maxRiseC = 1.5, config = {}, equipment = {}, includeTail = true,
+  occupancy = { mode: 'occupied' }, maxDropC = COMFORT_DEFAULTS.maxDropC, maxRiseC = COMFORT_DEFAULTS.maxRiseC, config = {}, equipment = {}, includeTail = true,
   captureTrajectory = true }, continuation, resumable) {
   const c = { ...CONTROL_DEFAULTS, ...config };
   model ??= initialAdaptiveModel(c);
@@ -296,16 +297,20 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
   };
   const predict = (before, phase, boost, interval, dt, projected, native = false, dutyLimit = null) => {
     const stepStart = origin + elapsed * HOUR;
+    // Recoveries under the immediate-start policy have their own learned response.
+    const startPolicy = !native && phase === 'recovery' && equipment.recoveryStartAvailable === true;
+    const treatmentKey = native || !schedule ? 'normal' : phase === 'recovery'
+      ? recoveryTreatmentKey(schedule.treatmentKey ?? 'reduction-only-v1', startPolicy) : schedule.treatmentKey ?? 'reduction-only-v1';
     const phaseStart=phase==='preheat'?schedule?.preheatStart:phase==='reduction'?schedule?.reductionStart:schedule?.reductionEnd;
     const inputs = { outdoorC: interval.outdoorC, solarRadiationWm2: interval.solarRadiationWm2,
       phase, roomBoostC: boost, targetC,
       phaseHours:phase==='normal'?0:Math.max(0,(stepStart+dt*HOUR-(phaseStart??origin))/HOUR),
       supplyC: planningSupplyC({...equipment,normalSupplyC},phase==='preheat'?boost:0),
       brineC: equipment.brineC, floorOverrideMode: !native && phase === 'preheat' && schedule?.floorOverride ? 'on' : 'off',
-      treatmentKey: !native && schedule ? schedule.treatmentKey ?? 'reduction-only-v1' : 'normal',
+      treatmentKey,
       fireplaceKgPerHour: fireplaceRate(equipment.fireplaceEvents ?? [], stepStart, stepStart + dt * HOUR),
       responseRatio: phase === 'reduction' && number(c.scenarioReductionScale) ? c.scenarioReductionScale
-        : native ? null : planningResponseRatio(model, phase, schedule?.treatmentKey ?? 'reduction-only-v1') };
+        : native ? null : planningResponseRatio(model, phase, treatmentKey) };
     // Current native integral/target readings describe the currently applied
     // phase only. They are not evidence about an unexecuted tariff threshold.
     const nativeProjection = equipment.observedPhase === phase ? projected
@@ -313,6 +318,13 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     const nativeCompressorDemand = nativeProjection.nativeCompressorDemand;
     const duty = predictEquipmentDuty(model, before, { ...inputs, nativeCompressorDemand }, dt);
     inputs.compressorDuty = clamp(Math.min(duty.compressorDuty + (c.scenarioDutyShift ?? 0), dutyLimit ?? 1), 0, 1);
+    // Without an immediate start the compressor waits for the native integral.
+    // A recovery response learned from its own episodes already contains that wait.
+    if (!native && phase === 'recovery' && !startPolicy && inputs.responseRatio !== null) {
+      const delayHours = nativeRecoveryDelayHours({ setpointC: normalSupplyC, indoorC: targetC,
+        integralA1: c.compressorIntegralA1, hysteresisC: c.compressorHysteresisC });
+      if (delayHours > 0) inputs.compressorDuty *= clamp((inputs.phaseHours - delayHours) / dt, 0, 1);
+    }
     const preliminary = predictThermalStep(model, before, inputs, dt);
     const shortage = Math.max(0, targetC - preliminary.indoorC);
     const reserveShortage = Math.max(0, targetC - preliminary.reserveC);
@@ -578,8 +590,8 @@ function selectedReadiness(readiness, model, schedule) {
   return { ...readiness, responseValidated, advanceValidated, actionValidated, reasons };
 }
 
-export function trialEnvelope({ schedule, initialState, targetC, intervals, model, config = {}, occupancy = {}, maxDropC = 1.5,
-  maxRiseC = 1.5, equipment = {}, assessCost = true, costContext }) {
+export function trialEnvelope({ schedule, initialState, targetC, intervals, model, config = {}, occupancy = {}, maxDropC = COMFORT_DEFAULTS.maxDropC,
+  maxRiseC = COMFORT_DEFAULTS.maxRiseC, equipment = {}, assessCost = true, costContext }) {
   config = { ...CONTROL_DEFAULTS, ...config };
   if (!cycleForecastCovered(intervals, schedule)) return { available: false, reason: 'forecast-coverage-lost',
     comfortSafe: false, coldSafe: false, hotSafe: false, costExposureCents: null };
@@ -781,7 +793,7 @@ export function revalidatePlan({ plan, now, observations, prices, forecast, chec
   const initialState = { ...homePlanningState(model, observations.indoor.value, intervals[0]?.outdoorC, intervals[0]?.solarRadiationWm2,thermalState),
     integral:equipment.integral };
   const args = { intervals, model, initialState, targetC, occupancy:settings.occupancy,
-    maxDropC:settings.comfort.maxDropC, maxRiseC:settings.comfort.maxRiseC ?? 1.5, config:c, equipment };
+    maxDropC:settings.comfort.maxDropC, maxRiseC:settings.comfort.maxRiseC ?? COMFORT_DEFAULTS.maxRiseC, config:c, equipment };
   const { prediction, referencePrediction } = evaluateCyclePair({ ...args, schedule: plan.schedule }, plan.reference);
   const benefit = referencePrediction.costCents-prediction.costCents;
   const economics = economicAdmission({ prediction, referencePrediction, args, schedule: plan.schedule, reference: plan.reference, settings });
@@ -826,7 +838,7 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
   const initialState = { ...homePlanningState(model, observations.indoor.value, intervals[0]?.outdoorC, intervals[0]?.solarRadiationWm2,thermalState),
     integral: equipment.integral };
   const args = { intervals, model, initialState, targetC, occupancy: settings.occupancy,
-    maxDropC, maxRiseC: settings.comfort.maxRiseC ?? 1.5, config: c, equipment };
+    maxDropC, maxRiseC: settings.comfort.maxRiseC ?? COMFORT_DEFAULTS.maxRiseC, config: c, equipment };
   const evaluation = schedule => evaluateCycle({ ...args, schedule });
   const baseline = evaluation(null), candidates = [];
   const away = settings.occupancy.mode === 'away';
@@ -876,7 +888,7 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
     // opportunities and the chosen plan need a full Normal trajectory.
     const { prediction: result, referencePrediction } = evaluateCyclePair({ ...args, schedule }, null, { captureTrajectory: false });evaluatedCandidates++;
     const trialSafety=trialEnvelope({schedule,initialState,targetC,intervals,model,config:c,
-      occupancy:settings.occupancy,maxDropC,maxRiseC:settings.comfort.maxRiseC ?? 1.5,equipment,assessCost:false});
+      occupancy:settings.occupancy,maxDropC,maxRiseC:settings.comfort.maxRiseC ?? COMFORT_DEFAULTS.maxRiseC,equipment,assessCost:false});
     const option={schedule,result,referencePrediction,duration,trialSafety,firstActionAt:schedule.preheatStart};
     if (!result.severe)candidates.push(option);
     else {
@@ -1026,7 +1038,7 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
     plan: { algorithmVersion: LEARNING_ALGORITHM, generatedAt: now, horizonEnd: intervals.at(-1).end, schedule: chosen.schedule, reference,
       referenceLabel: 'continuous normal operation',
       initialState, targetC, model, intervals, equipment, config: c, occupancy: { ...settings.occupancy },
-      maxDropC, maxRiseC: settings.comfort.maxRiseC ?? 1.5,
+      maxDropC, maxRiseC: settings.comfort.maxRiseC ?? COMFORT_DEFAULTS.maxRiseC,
       savingsStrategy: settings.savingsStrategy,
       trial, trialAllowanceCents: trial ? Math.max(0, -chosen.benefit, chosen.trialSafety.costExposureCents,chosen.opportunityCostCents??0) : 0,
       trialOpportunityCostCents:trial?chosen.opportunityCostCents??0:0,

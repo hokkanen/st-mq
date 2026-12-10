@@ -5,6 +5,10 @@ import { phaseAt, revalidatePlan } from '../control/planner.js';
 const MAX_RESULT_AGE_MS = 120_000;
 const REFRESH_MS = 15 * 60_000;
 const MIN_SEARCH_INTERVAL_MS = 60_000;
+/** An economic exit needs a cheaper-stop verdict that persists for this long. */
+export const STOP_CONFIRMATION_MS = 15 * 60_000;
+// Verdicts further apart than this no longer confirm each other.
+const STOP_EVIDENCE_GAP_MS = 2 * REFRESH_MS;
 const normal = reason => ({ action: 'normal', phase: 'normal', reasons: [reason], plan: null });
 
 /** Background search has no authority. Adoption always uses current control inputs. */
@@ -43,6 +47,7 @@ export class HeatingPlanning {
     this.lastSearch = null;
     this.lastNormal = null;
     this.continuation = null;
+    this.stopConfirmation = null;
   }
   /** Continuation results can revise optional heat or prove a cheaper exit.
    * Missing results always retain intent. Dispatch rechecks the adopted phase. */
@@ -55,6 +60,7 @@ export class HeatingPlanning {
     const source = JSON.stringify(args.intervals.map(row => [row.end, row.price, row.outdoorC, row.solarRadiationWm2]));
     let job = this.continuation;
     if (job?.binding !== binding) job = this.continuation = null;
+    if (this.stopConfirmation?.binding !== binding) this.stopConfirmation = null;
     const thermalChanged = job && ['indoorC', 'reserveC', ...(args.model.floor?.enabled ? ['slabC'] : [])]
       .some(key => !Number.isFinite(args.initialState[key]) || !Number.isFinite(job[key])
         || Math.abs(args.initialState[key] - job[key]) >= .25);
@@ -63,6 +69,10 @@ export class HeatingPlanning {
       const result = job.result; job.result = null;
       if (result.schedule.preheatStart < args.now && result.schedule.preheatStart > job.at)
         return null;
+      if (result.end) return this.confirmStop(result, binding, schedule, job.at);
+      const withdrawn = this.stopConfirmation;
+      this.stopConfirmation = null;
+      if (withdrawn) result.stopWithdrawn = { since: withdrawn.since, at: job.at };
       if (!result.end) {
         // A worker can propose stopping at its calculation clock. Adoption
         // cannot rewrite the prefix executed while that calculation was pending.
@@ -92,6 +102,19 @@ export class HeatingPlanning {
       }).catch(() => { if (this.continuation === request) request.pending = false; });
     }
     return null;
+  }
+  /** A momentary disturbance must not end an accepted cycle. Ending needs
+   * fresh cheaper-stop verdicts spanning STOP_CONFIRMATION_MS with no
+   * intervening continue verdict; until then the schedule is unchanged. */
+  confirmStop(result, binding, schedule, at) {
+    const previous = this.stopConfirmation;
+    const since = previous && at >= previous.lastAt && at - previous.lastAt <= STOP_EVIDENCE_GAP_MS ? previous.since : at;
+    if (at - since >= STOP_CONFIRMATION_MS) {
+      this.stopConfirmation = null;
+      return { ...result, stopConfirmedSince: since };
+    }
+    this.stopConfirmation = { binding, since, lastAt: at };
+    return { ...result, end: false, schedule, stopPending: { since, at, confirmAfter: since + STOP_CONFIRMATION_MS } };
   }
   choose(input, incumbentPlan = null) {
     if (this.closed || this.engine.suspended || !this.engine.canControl()

@@ -118,7 +118,7 @@ Preheating requests the captured normal ROOM setting plus either +2 °C or
 cheaper, never more than the configured increase and capped at the device's supported
 maximum. Renewals maintain that request without adding another increment. This is
 a heat-pump demand setting; automatic planning constrains the occupied indoor-average forecast using the learned
-reference, `max_drop_c` (default **1.0 °C**) and `max_rise_c` (default **1.5 °C**).
+reference, `max_drop_c` (default **0.5 °C**) and `max_rise_c` (default **1.0 °C**).
 
 A positive `controller.floor_thermal_priors.capacity_kwh_per_c` enables one separate
 selected-slab state. Configure it in the installation's private configuration,

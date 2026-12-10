@@ -1,5 +1,5 @@
 const ALLOWED_HOSTS = new Set(['api.easee.com', 'web-api.tp.entsoe.eu',
-  'dashboard.elering.ee', 'api.open-meteo.com', 'opendata.fmi.fi', 'api.energypriceforecast.eu']);
+  'dashboard.elering.ee', 'api.open-meteo.com', 'opendata.fmi.fi', 'sahkovatkain.web.app']);
 const FAILURE_CODES = new Set(['provider-request-timeout', 'provider-request-aborted',
   'provider-network-error', 'invalid-provider-json', 'invalid-provider-observations',
   'provider-response-too-large', 'empty-provider-response']);
@@ -38,7 +38,7 @@ export function createHttp({ fetchImpl = globalThis.fetch, timeoutMs = 10_000, m
   if (!Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 8 * 1024 * 1024) throw new Error('Invalid provider response limit');
   const pending = new Set();
   let closed = false;
-  async function text(urlInput, { timeoutMs: requestTimeoutMs, ...options } = {}) {
+  async function text(urlInput, { timeoutMs: requestTimeoutMs, metadata, ...options } = {}) {
     if (requestTimeoutMs !== undefined && !validTimeout(requestTimeoutMs)) throw new ProviderError('invalid-provider-timeout');
     let url;
     try { url = new URL(urlInput); } catch { throw new ProviderError('invalid-provider-url'); }
@@ -118,6 +118,8 @@ export function createHttp({ fetchImpl = globalThis.fetch, timeoutMs = 10_000, m
         retryDelay(response.headers.get('retry-after')));
       const declared = Number(response.headers.get('content-length'));
       if (Number.isFinite(declared) && declared > maxBytes) throw new ProviderError('provider-response-too-large');
+      // Only the publication time is exposed; other headers stay inside the client.
+      if (metadata && typeof metadata === 'object') metadata.lastModified = response.headers.get('last-modified');
       if (!response.body) {
         if (scheduling || takeover || ocppSetup) return '';
         throw new ProviderError('empty-provider-response');

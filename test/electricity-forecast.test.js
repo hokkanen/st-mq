@@ -1,47 +1,47 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeElectricityForecast, fetchElectricityForecast, startElectricityForecast, forecastPriceOutlook,
-  ELECTRICITY_FORECAST_POLICY, ELECTRICITY_FORECAST_URL } from '../src/acquisition/electricity-forecast.js';
+  forecastUncertaintyCt, ELECTRICITY_FORECAST_POLICY, ELECTRICITY_FORECAST_URL, ELECTRICITY_FORECAST_SPIKE_URL }
+  from '../src/acquisition/electricity-forecast.js';
 import { createHttp, ProviderError } from '../src/acquisition/http.js';
 import { startProviders } from '../src/acquisition/providers.js';
 import { electricityForecastView } from '../src/app/electricity-forecast-view.js';
 import { withElectricityForecast } from '../chart/electricity-forecast.js';
 
 const HOUR = 3_600_000, at = Date.parse('2026-10-08T15:30:00Z');
-const iso = value => new Date(value).toISOString();
-// Synthetic response with only the provider's inspected public field names.
-function body(now = at, values = Array(48).fill(0.1)) {
-  const start = Math.ceil(now / HOUR) * HOUR;
-  return { api_version: 'v1', generated_at: iso(now), country: 'FI', currency: 'EUR', unit: 'EUR/kWh',
-    source: { mode: 'forecast_only', price_mode: 'base', resolution: 'native', firestore: { updated_at: iso(now - HOUR) } },
-    request: { country: 'FI', hours: 48, mode: 'forecast_only', price_mode: 'base', resolution: 'native' },
-    meta: { allowed_horizon_hours: 48, used_horizon_hours: 48 },
-    entries: values.map((value, i) => ({ start: iso(start + i * HOUR), end: iso(start + (i + 1) * HOUR),
-      native_start: iso(start + i * HOUR), native_end: iso(start + (i + 1) * HOUR),
-      value, unit: 'EUR/kWh', source: 'forecast', slot_minutes: 60, native_resolution_minutes: 60, expansion_method: 'native' })) };
+const close = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-9, message ?? `${actual} ≈ ${expected}`);
+// Synthetic feed in the inspected public format: [UTC ms, c/kWh including VAT]
+// on whole hours. Rows start at the current hour unless an offset is given.
+function body(now = at, values = Array(52).fill(12.55), offsetHours = 0) {
+  const start = Math.floor(now / HOUR) * HOUR + offsetHours * HOUR;
+  return values.map((value, i) => [start + i * HOUR, value]);
 }
-const decode = (input = body(), now = at) => decodeElectricityForecast(input, { requestedAt: now, fetchedAt: now });
+const published = (now = at) => new Date(Math.floor((now - HOUR) / 1000) * 1000).toUTCString();
+const decode = (input = body(), now = at, options = {}) => decodeElectricityForecast(input,
+  { requestedAt: now, fetchedAt: now, lastModified: published(now), ...options });
 const contract = { periods: [{ from: 0, marginCtPerKwh: 1, taxCtPerKwh: 2, vatRate: 0.2,
   tariff: 'day-night', transferRates: { vatIncluded: false, dayCtPerKwh: 3, nightCtPerKwh: 1,
     winterDayCtPerKwh: 3, otherCtPerKwh: 1 } }] };
 
-test('native Finnish predictions retain the full final supplied hour, not a cutoff at the request minute', () => {
-  const snapshot = decode(body(at, [-0.02, 0, ...Array(46).fill(0.1)]));
-  assert.equal(snapshot.intervals.length, 48);
-  assert.equal(snapshot.intervals[0].spotCtPerKwh, -2);
-  assert.equal(snapshot.intervals[1].spotCtPerKwh, 0);
+test('VAT-inclusive hourly predictions become ex-VAT spot and keep the full final hour', () => {
+  const snapshot = decode(body(at, [-2.51, 0, ...Array(50).fill(12.55)]));
+  assert.equal(snapshot.source, 'nordpool-predict-fi');
+  assert.equal(snapshot.intervals.length, 49);
+  close(snapshot.intervals[0].spotCtPerKwh, -2);
+  assert.equal(snapshot.intervals[1].spotCtPerKwh, 0, 'A genuine zero price stays zero');
+  close(snapshot.intervals[2].spotCtPerKwh, 10);
+  assert.equal(snapshot.intervals[0].start, at, 'The current hour is clipped at the request, never extended');
+  assert.equal(snapshot.intervals[0].nativeStart, at - 0.5 * HOUR);
   assert.equal(snapshot.intervals.at(-1).end, at + 48.5 * HOUR);
   assert.equal(snapshot.horizonEnd, at + 48.5 * HOUR);
   assert.equal(snapshot.intervals.at(-1).nativeEnd, at + 48.5 * HOUR);
-  assert.equal(snapshot.intervals[0].start, at + 0.5 * HOUR, 'Missing current half hour stays missing');
-  assert.equal(snapshot.generatedAt, at);
+  assert.equal(snapshot.generatedAt, at - HOUR);
   assert.equal(snapshot.modelUpdatedAt, at - HOUR);
   assert.equal(snapshot.fetchedAt, at);
-  assert.equal(snapshot.expiresAt, at + ELECTRICITY_FORECAST_POLICY.cacheTtlMs);
+  assert.equal(snapshot.expiresAt, at - HOUR + ELECTRICITY_FORECAST_POLICY.maxAgeMs);
   assert.equal(snapshot.intervals[0].vatIncluded, false);
-  const cents = body(at, [-2, 0]);
-  cents.unit = 'c/kWh'; cents.entries.forEach(row => { row.unit = 'c/kWh'; });
-  assert.equal(decode(cents).intervals[0].spotCtPerKwh, -2);
+  assert.equal(snapshot.spikeRiskAvailable, false);
+  assert.equal(decode(body(at, Array(60).fill(1), -10)).intervals[0].start, at, 'Past rows are dropped');
 });
 
 test('a request at 05:48 keeps the last 05-06 hour through pricing and chart projection', () => {
@@ -62,40 +62,52 @@ test('a request at 05:48 keeps the last 05-06 hour through pricing and chart pro
   assert.equal(decode(body(onHour), onHour).intervals.at(-1).end, onHour + 48 * HOUR);
 });
 
-test('invalid values, units, zones, sources, ordering, overlaps and native intervals fail closed', () => {
-  const changes = [
-    value => { value.country = 'SE'; }, value => { value.currency = 'SEK'; },
-    value => { value.timezone = 'Europe/Berlin'; }, value => { value.unit = 'EUR/MWh'; },
-    value => { value.api_version = 'v2'; }, value => { value.entries[0].value = '0.1'; },
-    value => { value.entries[0].value = NaN; }, value => { value.entries[0].value = Infinity; },
-    value => { value.entries[0].source = 'day_ahead'; }, value => { value.entries[0].unit = 'c/kWh'; },
-    value => { value.entries[0].start = '2026-10-08T16:00:00'; },
-    value => { value.entries[0].native_end = iso(at + 4 * HOUR); },
-    value => { value.entries[0].slot_minutes = 15; }, value => { value.entries[0].expansion_method = 'interpolated'; },
-    value => { value.entries.reverse(); }, value => { value.entries[1] = { ...value.entries[0] }; },
-    value => { value.entries = Array(50).fill(value.entries[0]); },
-    value => { value.request.price_mode = 'retail'; }, value => { value.meta.allowed_horizon_hours = 0; },
-    value => { value.generated_at = iso(at + 2 * HOUR); },
-    value => { value.generated_at = iso(at - 2 * HOUR); },
-    value => { value.source.firestore.updated_at = iso(at - 7 * HOUR); },
-    value => { value.entries.at(-1).end = iso(at + 50 * HOUR); },
-    value => { const row = value.entries.at(-1); row.start = row.native_start = row.end;
-      row.end = row.native_end = iso(at + 49.5 * HOUR); },
+test('malformed rows, ordering, values and publication clocks fail closed', () => {
+  const rows = [
+    () => ({}), () => [], () => Array(401).fill(null).map((_, i) => [Math.floor(at / HOUR) * HOUR + i * HOUR, 1]),
+    value => { value[0] = [value[0][0]]; }, value => { value[0] = { at: value[0][0], price: 1 }; },
+    value => { value[0][1] = '12.5'; }, value => { value[0][1] = NaN; }, value => { value[0][1] = Infinity; },
+    value => { value[0][1] = null; }, value => { value[0][1] = 600; }, value => { value[0][1] = -101; },
+    value => { value[0][0] += 60_000; }, value => { value[0][0] = String(value[0][0]); },
+    value => { value[0][0] += 0.5; }, value => { value.reverse(); }, value => { value[1] = [...value[0]]; },
   ];
-  for (const change of changes) { const input = body(); change(input); assert.throws(() => decode(input), /invalid-electricity-forecast/); }
+  for (const change of rows) {
+    const input = body(); const replaced = change(input);
+    assert.throws(() => decode(replaced ?? input), /invalid-electricity-forecast/);
+  }
+  for (const lastModified of [undefined, null, 'not a date', new Date(at + 2 * HOUR).toUTCString(),
+    new Date(at - 12 * HOUR - 60_000).toUTCString()])
+    assert.throws(() => decode(body(), at, { lastModified }), /invalid-electricity-forecast/);
+  assert.throws(() => decode(body(at, Array(5).fill(1), -10)), /invalid-electricity-forecast/, 'Only past rows');
+  assert.throws(() => decode(body(), at, { fetchedAt: at + 2 * 60_000 }), /invalid-electricity-forecast/);
 });
 
-test('gaps and a shorter entitled horizon survive; absent model time is explicitly unknown', () => {
-  const input = body(); input.entries.splice(1, 1); delete input.source.firestore;
+test('gaps stay gaps; spike-risk values only widen uncertainty and never block the forecast', () => {
+  const input = body(); input.splice(2, 1);
   const snapshot = decode(input);
-  assert.equal(snapshot.intervals.length, 47);
-  assert.equal(snapshot.intervals[1].start - snapshot.intervals[0].end, HOUR);
-  assert.equal(snapshot.modelUpdatedAt, null);
-  input.meta.allowed_horizon_hours = 24; input.meta.used_horizon_hours = 24;
-  input.entries = input.entries.slice(0, 23);
-  const shorter = decode(input);
-  assert.equal(shorter.horizonEnd, at + 24.5 * HOUR);
-  assert.equal(shorter.intervals.at(-1).end, at + 24.5 * HOUR);
+  assert.equal(snapshot.intervals.length, 48);
+  assert.equal(snapshot.intervals[2].start - snapshot.intervals[1].end, HOUR);
+  const spikes = body(at, [null, 25.1, null]);
+  const widened = decode(body(), at, { spikeBody: spikes });
+  assert.equal(widened.spikeRiskAvailable, true);
+  assert.equal(widened.intervals[0].spikeRiskSpotCtPerKwh, undefined);
+  close(widened.intervals[1].spikeRiskSpotCtPerKwh, 20);
+  for (const spikeBody of [{}, [[at, 1]], [['x', null]], body(at, ['1'])]) {
+    const ignored = decode(body(), at, { spikeBody });
+    assert.equal(ignored.spikeRiskAvailable, false);
+    assert.equal(ignored.intervals.length, 49);
+  }
+});
+
+test('the uncertainty allowance grows with predicted price, follows spike risk and is capped', () => {
+  close(forecastUncertaintyCt(-5, undefined, 0), 2);
+  close(forecastUncertaintyCt(4, undefined, 0), 2);
+  close(forecastUncertaintyCt(8, undefined, 0), 5);
+  close(forecastUncertaintyCt(8, undefined, 0.255), 5 * 1.255);
+  close(forecastUncertaintyCt(3, 8, 0), 7, 'A spike risk adds its gap to the base allowance');
+  close(forecastUncertaintyCt(8, 6, 0), 5, 'A spike value below the prediction adds nothing');
+  assert.equal(forecastUncertaintyCt(30, undefined, 0.255), 10);
+  assert.equal(forecastUncertaintyCt(2, 40, 0), 10);
 });
 
 test('UTC native hours remain distinct through Finland daylight saving transitions', () => {
@@ -107,17 +119,37 @@ test('UTC native hours remain distinct through Finland daylight saving transitio
   }
 });
 
-test('fixed keyless GET uses the documented endpoint and shared HTTP origin restrictions', async () => {
+test('fixed keyless GETs use the published files, Last-Modified and shared origin restrictions', async () => {
   const calls = [];
-  const http = createHttp({ fetchImpl: async (url, options) => { calls.push({ url, options }); return Response.json(body()); } });
+  let spikeFails = false;
+  const http = createHttp({ fetchImpl: async (url, options) => {
+    calls.push({ url, options });
+    if (url === ELECTRICITY_FORECAST_SPIKE_URL) {
+      if (spikeFails) return new Response('nope', { status: 404 });
+      return Response.json(body(at, [null, 25.1]), { headers: { 'last-modified': published() } });
+    }
+    return Response.json(body(), { headers: { 'last-modified': published(), 'set-cookie': 'private=1' } });
+  } });
   const result = await fetchElectricityForecast({ now: at, clock: () => at, http });
-  assert.equal(result.country, 'FI'); assert.equal(calls.length, 1);
-  assert.equal(calls[0].url, ELECTRICITY_FORECAST_URL);
-  assert.equal(calls[0].options.method, 'GET'); assert.equal(calls[0].options.redirect, 'error');
-  assert.equal(calls[0].options.headers, undefined);
+  assert.equal(result.country, 'FI'); assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map(row => row.url).sort(), [ELECTRICITY_FORECAST_URL, ELECTRICITY_FORECAST_SPIKE_URL].sort());
+  for (const call of calls) {
+    assert.equal(call.options.method, 'GET'); assert.equal(call.options.redirect, 'error');
+    assert.equal(call.options.headers, undefined); assert.equal(call.options.metadata, undefined);
+  }
+  assert.equal(result.modelUpdatedAt, Date.parse(published()));
+  assert.equal(result.spikeRiskAvailable, true);
+  assert.doesNotMatch(JSON.stringify(result), /private=1/);
+  spikeFails = true;
+  const withoutSpikes = await fetchElectricityForecast({ now: at, clock: () => at, http });
+  assert.equal(withoutSpikes.spikeRiskAvailable, false); assert.equal(withoutSpikes.intervals.length, 49);
   await assert.rejects(http.json(ELECTRICITY_FORECAST_URL, { method: 'POST' }), /device-writes-not-allowed/);
-  await assert.rejects(http.json('https://arbitrary.invalid/api/v1/home-assistant/prices'), /provider-origin-not-allowed/);
-  http.close();
+  await assert.rejects(http.json('https://arbitrary.invalid/prediction.json'), /provider-origin-not-allowed/);
+  await assert.rejects(http.json('https://api.energypriceforecast.eu/api/v1/home-assistant/prices'),
+    /provider-origin-not-allowed/, 'The retired provider host is no longer admitted');
+  const missingHeader = createHttp({ fetchImpl: async () => Response.json(body()) });
+  await assert.rejects(fetchElectricityForecast({ now: at, clock: () => at, http: missingHeader }), /invalid-electricity-forecast/);
+  http.close(); missingHeader.close();
 });
 
 test('read-only reads do not fetch; polling is single-flight and observes 429 cooldown without renewing the cache', async () => {
@@ -136,9 +168,12 @@ test('read-only reads do not fetch; polling is single-flight and observes 429 co
   assert.equal(service.status().status, 'degraded'); assert.equal(service.status().lastError, 'HTTP-429');
   assert.equal(service.status().nextAttemptAt, now + 2 * HOUR);
   assert.equal(service.status().fetchedAt, fetchedAt);
-  now = at + 90 * 60_000;
+  now += HOUR; await service.runDue();
+  assert.equal(requests, 2, 'The provider cooldown is observed');
+  assert.equal(service.status().available, true, 'A cooldown does not expire a current forecast');
+  now = service.status().expiresAt;
   assert.equal(service.status().available, false); assert.equal(service.snapshot().intervals.length, 0);
-  await service.runDue(); assert.equal(requests, 2);
+  assert.equal(service.status().fetchedAt, fetchedAt, 'Expiry keeps the original clocks');
   await service.close();
 });
 
@@ -166,15 +201,19 @@ test('a synchronous provider error can retry, with sanitized diagnostics', async
 });
 
 test('published slots win; forecast quarters retain native evidence and use the actual tariff once', () => {
-  const forecast = { ...decode(body(at, [0.1, -0.02, 0])), available: true };
-  const start = forecast.intervals[0].start;
+  // 15:30 request: spot 10 c until 16:00, then −2 c and 0 c hours.
+  const forecast = { ...decode(body(at, [12.55, -2.51, 0])), available: true };
+  const start = forecast.intervals[0].start, native = forecast.intervals[0].nativeStart;
   const official = [{ start, end: start + 15 * 60_000, priceCtPerKwh: 99 }];
   const result = forecastPriceOutlook({ official, forecast, contract, now: at });
-  assert.equal(result.length, 12); assert.equal(result[0].priceCtPerKwh, 99);
+  assert.equal(result.length, 10); assert.equal(result[0].priceCtPerKwh, 99);
   assert.equal(result[0].predicted, false); assert.equal(result[0].uncertaintyCtPerKwh, 0);
-  assert.ok(result.slice(1).every(row => row.predicted && row.uncertaintyCtPerKwh === 2));
-  assert.ok(result.slice(1, 4).every(row => row.priceCtPerKwh === 19.2 && row.nativeStart === start && row.nativeEnd === start + HOUR));
-  assert.ok(result.slice(4, 8).every(row => Math.abs(row.priceCtPerKwh - 4.8) < 1e-10));
+  assert.ok(result.slice(1).every(row => row.predicted && row.source === 'nordpool-predict-fi'));
+  close(result[1].priceCtPerKwh, 19.2);
+  assert.equal(result[1].nativeStart, native); assert.equal(result[1].nativeEnd, native + HOUR);
+  close(result[1].uncertaintyCtPerKwh, (2 + 0.75 * 6) * 1.2, 'Expensive predicted hours carry a larger allowance');
+  assert.ok(result.slice(2, 6).every(row => Math.abs(row.priceCtPerKwh - 4.8) < 1e-9
+    && Math.abs(row.uncertaintyCtPerKwh - 2.4) < 1e-9));
   assert.equal(official[0].predicted, undefined, 'Canonical official input is untouched');
   for (const key of ['allInCentsPerKWh', 'totalCtPerKwh', 'price']) {
     const outlook = forecastPriceOutlook({ official: [{ start, end: start + HOUR, [key]: 0 }], forecast, contract, now: at });
@@ -188,7 +227,7 @@ test('published slots win; forecast quarters retain native evidence and use the 
 });
 
 test('an active forecast slot keeps its interval while the planning clock advances', () => {
-  const forecast = { ...decode(body(at, [0.1, 0])), available: true };
+  const forecast = { ...decode(body(at, [12.55, 0])), available: true };
   const now = forecast.intervals[0].start + 60_000;
   const first = forecastPriceOutlook({ forecast, contract, now });
   const later = forecastPriceOutlook({ forecast, contract, now: now + 1 });
@@ -210,6 +249,6 @@ test('provider lifecycle fetches without connected chargers and never persists f
   assert.equal(engine.electricityForecast.status().available, true);
   assert.equal(snapshots.length, 0);
   assert.equal([...state.keys()].some(key => /forecast/i.test(key)), false);
-  assert.equal(JSON.stringify([...state.values()]).includes('energypriceforecast'), false);
+  assert.equal(JSON.stringify([...state.values()]).includes('nordpool-predict-fi'), false);
   await providers.close(); assert.equal(engine.electricityForecast, null);
 });

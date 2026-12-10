@@ -39,11 +39,18 @@ const executorTariffRequest = value => executorFields(value, ['mode', 'at']) && 
 const executorRecovery = value => executorFields(value, ['owner', 'compressorOnly', 'temperatureValidUntil', 'externalChangeRevision'])
   && (value.owner === undefined || nonempty(value.owner)) && typeof value.compressorOnly === 'boolean'
   && Number.isFinite(value.temperatureValidUntil) && revision(value.externalChangeRevision);
+const executorRecoveryStart = value => executorFields(value, ['owner', 'policy', 'status', 'reason', 'startedAt', 'until', 'expiresAt', 'roomBoostC', 'gapC', 'endedAt'])
+  && nonempty(value.owner) && typeof value.policy === 'boolean' && ['pending', 'active', 'ended'].includes(value.status)
+  && (value.reason == null || nonempty(value.reason))
+  && ['startedAt', 'until', 'expiresAt', 'endedAt', 'gapC'].every(key => value[key] == null || Number.isFinite(value[key]))
+  && (value.roomBoostC == null || Number.isInteger(value.roomBoostC) && value.roomBoostC >= 1 && value.roomBoostC <= 5)
+  && (value.status !== 'active' || ['startedAt', 'until', 'expiresAt'].every(key => Number.isFinite(value[key])) && Number.isInteger(value.roomBoostC))
+  && (value.policy || value.status === 'ended');
 const executorKeys = ['version', 'targetBindings', 'phase', 'pulseUntil', 'expiresAt', 'legacyOutstanding',
   'requested', 'acknowledgedAt', 'lastResult', 'dhwrOutstanding', 'dhwrRequested', 'manualDhwrUntil',
   'tariffRequested', 'dhwrStoppedAt', 'manualBaseline', 'manualRequested', 'manualPause', 'manualTemporary',
   'manualPreheatReport', 'recoveryOwner', 'recoveryStartedAt', 'recoveryHoldUntil', 'recoveryAuxReleasedAt',
-  'recoveryFallbackReason', 'recoveryOnExpiry'];
+  'recoveryFallbackReason', 'recoveryOnExpiry', 'recoveryStart'];
 const executorBinding = value => executorFields(value, ['identity', 'generation'])
   && typeof value.identity === 'string' && /^[a-f0-9]{64}$/.test(value.identity)
   && typeof value.generation === 'string' && value.generation.length > 0;
@@ -73,6 +80,7 @@ export function validateExecutorState(saved) {
     || !optional(saved, 'dhwrRequested', nullable(executorDhwrRequest))
     || !optional(saved, 'tariffRequested', nullable(executorTariffRequest))
     || !optional(saved, 'recoveryOnExpiry', nullable(executorRecovery))
+    || !optional(saved, 'recoveryStart', nullable(executorRecoveryStart))
     || ['acknowledgedAt', 'manualDhwrUntil', 'dhwrStoppedAt', 'recoveryStartedAt', 'recoveryHoldUntil', 'recoveryAuxReleasedAt']
       .some(key => !optional(saved, key, executorDeadline))
     || !optional(saved, 'recoveryOwner', value => value === undefined || value === null || nonempty(value))

@@ -156,7 +156,7 @@ source-map supply inside the provisional 30–50 °C range; B0 reference data do
 make a missing live brine reading known. The fixed future-supply assumption is
 3 °C per degree of ROOM increase. Named savings strategies select among
 admitted cycle choices; they do not predict or guarantee annual savings. Weighted indoor-average
-limits default to a 1.0 °C drop and a 1.5 °C rise. The common 60-minute recovery hold is a provisional
+limits default to a 0.5 °C drop and a 1.0 °C rise. The common 60-minute recovery hold is a provisional
 engineering setting, not a measured optimum. The model assigns zero room heat to
 DHW tank, use and recirculation losses; whole-home savings and matched tank service
 remain outside its claims.

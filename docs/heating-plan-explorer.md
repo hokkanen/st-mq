@@ -69,7 +69,7 @@ to inspect the plan and alternatives, even when no action is scheduled.
 
 Configured policy limits, learning evidence, forecast coverage and equipment
 readiness have different effects. For example, raising a configured reduction ceiling cannot manufacture evidence for longer
-reductions. Shared defaults are 12 hours occupied and 24 hours away; an explicit
+reductions. Shared defaults are 8 hours occupied and 24 hours away; an explicit
 installation override can set a shorter ceiling. The
 planner starts from explicit initial estimates and refines them with observed
 response. Lack of previous trials is not a separate execution prohibition.

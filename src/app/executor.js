@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { HEATING_COMMANDS } from '../control/mqtt.js';
 import { validateExecutorState } from '../domain/heating-control-state.js';
+import { planRecoveryStart, RECOVERY_START_POLICY } from '../domain/recovery-start.js';
 import { createWriteScope } from '../storage/write-scope.js';
 
 const REFRESH_MS = 600_000;
@@ -25,6 +26,7 @@ export class Executor {
     this.preheatRoomBoostC = config.preheatRoomBoostC ?? 5;
     this.recoveryHoldMinutes = config.recoveryHoldMinutes ?? 60;
     this.recoveryCompressorOnly = config.recoveryCompressorOnly ?? true;
+    this.nativeStart = { hysteresisC: config.compressorHysteresisC ?? null, auxHysteresisC: config.auxHysteresisC ?? null };
     this.key = input === 'simulated' ? 'executor:simulated' : 'executor:home';
     // Read failures must not turn durable OFF/restore obligations into absence.
     const saved = store.getState(this.key);
@@ -54,8 +56,8 @@ export class Executor {
     const committed = () => { this.durableState = saved; onCommit(); this.armDhwrDeadline(); };
     if (this.store.afterCommit) this.store.afterCommit(committed); else committed();
   }
-  persistAsync() {
-    return this.writes.run(() => this.persist(), { priority: 'control' });
+  persistAsync(event = null) {
+    return this.writes.run(() => { this.persist(); if (event) this.store.event(event.type, event.detail, event.at); }, { priority: 'control' });
   }
   armDhwrDeadline() {
     clearTimeout(this.dhwrDeadlineTimer);
@@ -127,6 +129,64 @@ export class Executor {
   }
   expired(name, wallEnd) { return this.remaining(name, wallEnd) <= 0; }
   status() { return { ...copy(this.state), restartManualPause: this.restartManualPause, manualPreheatReport: this.state.manualPreheatReport?.expiresAt > this.clock() ? copy(this.state.manualPreheatReport) : null, busy: Boolean(this.pending), restorationPending: this.restartRestore || this.dhwrRecoveryPending }; }
+  recoveryStartAvailable(readiness) {
+    return readiness?.controlsReady === true && readiness.writesEnabled === true
+      && Number.isFinite(this.nativeStart.hysteresisC) && Number.isFinite(this.nativeStart.auxHysteresisC);
+  }
+  /** One immediate start per recovery: ROOM is raised only while the native
+   * hysteresis would otherwise delay the compressor, and returns as soon as
+   * the compressor runs for space heating or the bounded hold ends. */
+  async recoveryStartRequest(owner, readiness, holdUntil) {
+    const start = this.state.recoveryStart, now = this.clock();
+    if (!start || start.owner !== owner || start.status === 'ended') return null;
+    const reading = index => readiness.readings?.[index]?.available === true ? readiness.readings[index].value : null;
+    if (start.status === 'active') {
+      const compressor = readiness.compressorState;
+      const heating = compressor?.value === 1 && compressor.since >= start.startedAt && reading('1A07') === 0;
+      if (heating || now >= start.until) {
+        await this.endRecoveryStart(owner, heating ? 'compressor-started' : 'time-limit');
+        return null;
+      }
+      return { request: { roomBoostC: start.roomBoostC, expiresAt: start.expiresAt } };
+    }
+    if (now >= (this.state.recoveryStartedAt ?? now) + RECOVERY_START_POLICY.windowMs) {
+      await this.endRecoveryStart(owner, 'window-elapsed');
+      return null;
+    }
+    const binary = value => value === 1 ? true : value === 0 ? false : null;
+    const plan = readiness.normalRoomReady !== true ? { action: 'wait', reason: 'normal-room-unconfirmed' }
+      : planRecoveryStart({ roomC: reading('0203'), setpointC: reading('0107'), supplyC: reading('0002'),
+        compressorOn: binary(reading('1A01')), dhwActive: binary(reading('1A07')),
+        hysteresisC: this.nativeStart.hysteresisC, auxHysteresisC: this.nativeStart.auxHysteresisC });
+    if (plan.action === 'skip') { await this.endRecoveryStart(owner, plan.reason, plan.gapC); return null; }
+    if (plan.action === 'wait') {
+      if (start.reason !== plan.reason) { start.reason = plan.reason; await this.persistAsync(); }
+      return null;
+    }
+    const expiresAt = Math.min(now + RECOVERY_START_POLICY.holdMs + RECOVERY_START_POLICY.expiryGraceMs, holdUntil);
+    if (expiresAt <= now) { await this.endRecoveryStart(owner, 'recovery-hold-ended'); return null; }
+    return { plan, at: now, request: { roomBoostC: plan.roomBoostC, expiresAt } };
+  }
+  async recordRecoveryStart(owner, { plan, at, request }, result, holdUntil) {
+    const start = this.state.recoveryStart;
+    if (start?.owner !== owner || start.status !== 'pending') return;
+    if (result?.applied) {
+      Object.assign(start, { status: 'active', reason: null, startedAt: at, until: Math.min(at + RECOVERY_START_POLICY.holdMs, holdUntil),
+        expiresAt: request.expiresAt, roomBoostC: result.roomBoostC, gapC: plan.gapC });
+      await this.persistAsync({ type: 'heating-recovery-start', at, detail: { owner, outcome: 'started',
+        roomBoostC: result.roomBoostC, roomSettingC: result.roomSettingC, gapC: plan.gapC, expectedGapC: plan.expectedGapC } });
+    } else if (result?.reason === 'command-failed') await this.endRecoveryStart(owner, 'command-failed');
+    else if (result?.reason && start.reason !== result.reason) { start.reason = result.reason; await this.persistAsync(); }
+  }
+  async endRecoveryStart(owner, reason, gapC = null) {
+    const start = this.state.recoveryStart;
+    if (start?.owner !== owner || start.status === 'ended') return;
+    const wasActive = start.status === 'active', now = this.clock();
+    Object.assign(start, { status: 'ended', reason, endedAt: now, ...(Number.isFinite(gapC) ? { gapC } : {}) });
+    await this.persistAsync({ type: 'heating-recovery-start', at: now, detail: { owner, outcome: wasActive ? 'ended' : 'not-started', reason,
+      ...(wasActive ? { roomBoostC: start.roomBoostC, startedAt: start.startedAt } : {}),
+      ...(Number.isFinite(start.gapC) ? { gapC: start.gapC } : {}) } });
+  }
   requireActivation() {
     if (this.closed || this.closing) throw failure('EXECUTOR_CLOSED', 'Heating control is closing.');
     if (this.cycleAuthorization && !this.cycleAuthorization())
@@ -596,21 +656,30 @@ export class Executor {
           : this.state.recoveryStartedAt + this.recoveryHoldMinutes * 60_000;
         this.state.recoveryAuxReleasedAt = null;
         this.state.recoveryFallbackReason = null;
+        const policy = typeof decision.owner === 'string' && decision.owner.length > 0 && this.recoveryStartAvailable(phaseReadiness);
+        this.state.recoveryStart = typeof decision.owner === 'string' && decision.owner.length > 0
+          ? { owner: decision.owner, policy, status: policy ? 'pending' : 'ended', reason: policy ? null : 'unavailable' } : null;
         await this.persistAsync();
       }
       const recoveryHoldUntil = this.state.recoveryHoldUntil;
-      if (recoveryHoldUntil <= this.clock()) return this.normal(this.clock(), phase,
-        { recoveryHoldActive: false, recoveryHoldUntil, recoveryCompressorOnly: false }, decision.commands);
+      if (recoveryHoldUntil <= this.clock()) {
+        await this.endRecoveryStart(decision.owner, 'recovery-hold-ended');
+        return this.normal(this.clock(), phase,
+          { recoveryHoldActive: false, recoveryHoldUntil, recoveryCompressorOnly: false }, decision.commands);
+      }
       if (decision.recoveryCompressorOnly !== true && this.state.recoveryAuxReleasedAt == null) {
         this.state.recoveryAuxReleasedAt = this.clock();
         this.state.recoveryFallbackReason = decision.recoveryFallbackReason ?? 'native-recovery-permitted';
         await this.persistAsync();
       }
       const recoveryCompressorOnly = this.state.recoveryAuxReleasedAt == null && decision.recoveryCompressorOnly === true;
-      const native = phaseReadiness?.controlsReady && phaseReadiness.writesEnabled === true
+      const writable = phaseReadiness?.controlsReady && phaseReadiness.writesEnabled === true;
+      const recoveryStart = writable ? await this.recoveryStartRequest(decision.owner, phaseReadiness, recoveryHoldUntil) : null;
+      const native = writable
         ? await this.h66.setPhase({ phase, compressorOnly: recoveryCompressorOnly,
-          holdDhwReduced: true, now: this.clock(), expiresAt: recoveryHoldUntil })
+          holdDhwReduced: true, recoveryStart: recoveryStart?.request ?? null, now: this.clock(), expiresAt: recoveryHoldUntil })
         : { status: 'unavailable', reason: 'native-settings-unavailable' };
+      if (recoveryStart?.plan) await this.recordRecoveryStart(decision.owner, recoveryStart, native.recoveryStart, recoveryHoldUntil);
       this.state.phase = phase; await this.releaseTariff(); this.state.expiresAt = recoveryHoldUntil;
       this.restartRestore = false;
       return this.result(phase, refresh || native.changed?.length > 0, { native,

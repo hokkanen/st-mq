@@ -1,78 +1,85 @@
-import { instantMs, normalizePriceIntervals, priceIntervals } from '../domain/prices.js';
+import { normalizePriceIntervals, priceIntervals } from '../domain/prices.js';
 import { createHttp, ProviderError, providerFailureCode } from './http.js';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, QUARTER = 15 * MINUTE;
-export const ELECTRICITY_FORECAST_SOURCE = 'energypriceforecast';
-export const ELECTRICITY_FORECAST_URL = 'https://api.energypriceforecast.eu/api/v1/home-assistant/prices?country=fi&hours=48&mode=forecast_only&resolution=native&price_mode=base';
-export const ELECTRICITY_FORECAST_POLICY = Object.freeze({ pollMs: 30 * MINUTE, cacheTtlMs: 90 * MINUTE,
-  modelMaxAgeMs: 6 * HOUR, horizonMs: 48 * HOUR, uncertaintyCtPerKwh: 2 });
-const metadata = Object.freeze({ source: ELECTRICITY_FORECAST_SOURCE, provider: 'Energy Price Forecast EU',
-  providerUrl: 'https://energypriceforecast.eu/', country: 'FI', currency: 'EUR', unit: 'c/kWh',
-  nativeResolutionMinutes: 60, usage: 'private-noncommercial',
-  termsUrl: 'https://energypriceforecast.eu/?country=de&lang=en&tab=legal&legal_section=terms' });
+export const ELECTRICITY_FORECAST_SOURCE = 'nordpool-predict-fi';
+export const ELECTRICITY_FORECAST_URL = 'https://sahkovatkain.web.app/prediction.json';
+export const ELECTRICITY_FORECAST_SPIKE_URL = 'https://sahkovatkain.web.app/prediction_scaled.json';
+export const ELECTRICITY_FORECAST_POLICY = Object.freeze({ pollMs: 30 * MINUTE, maxAgeMs: 12 * HOUR, horizonMs: 48 * HOUR,
+  // The feed publishes Finnish spot prices including 25.5 % VAT.
+  feedVatFactor: 1.255,
+  // Ex-VAT premium added to predicted hours. The feed compresses price swings:
+  // over November–December 2026 its day-ahead values followed about
+  // 0.49 × actual + 1.9 c, underestimating expensive hours by 6–12 c. The premium
+  // therefore grows by 0.75 c per cent above 4 c; spike-risk hours add the gap to
+  // the feed's scaled spike value. The total including VAT is capped at 10 c.
+  uncertainty: Object.freeze({ baseCt: 2, aboveCt: 4, perCtAbove: 0.75, maxCt: 10 }) });
+const metadata = Object.freeze({ source: ELECTRICITY_FORECAST_SOURCE, provider: 'Nordpool Predict FI',
+  providerUrl: 'https://sahkovatkain.web.app/', repositoryUrl: 'https://github.com/vividfog/nordpool-predict-fi',
+  license: 'MIT', country: 'FI', currency: 'EUR', unit: 'c/kWh', nativeResolutionMinutes: 60 });
 const invalid = () => new ProviderError('invalid-electricity-forecast');
 const finite = value => typeof value === 'number' && Number.isFinite(value);
-const timestamp = value => {
-  if (typeof value !== 'string') throw invalid();
-  try { return instantMs(value); } catch { throw invalid(); }
-};
+
+/** Strict [UTC milliseconds, c/kWh] hourly rows; spike rows may hold null. */
+function feedRows(body, { nullable = false } = {}) {
+  if (!Array.isArray(body) || !body.length || body.length > 400) throw invalid();
+  let previous = -Infinity;
+  return body.map(row => {
+    if (!Array.isArray(row) || row.length !== 2) throw invalid();
+    const [at, value] = row;
+    if (!finite(at) || !Number.isInteger(at) || at % HOUR !== 0 || at <= previous) throw invalid();
+    if (!(nullable && value === null) && (!finite(value) || value < -100 || value > 500)) throw invalid();
+    previous = at;
+    return { start: at, end: at + HOUR, value };
+  });
+}
 
 /** A provider prediction has no authority to become recorded market history.
  * Keep the provider's complete final hour and its native evidence when expanding
  * the requested horizon into quarter-hour planner slots. */
-export function decodeElectricityForecast(body, { requestedAt, fetchedAt = requestedAt } = {}) {
+export function decodeElectricityForecast(body, { requestedAt, fetchedAt = requestedAt, lastModified, spikeBody = null } = {}) {
   if (!finite(requestedAt) || !finite(fetchedAt) || fetchedAt < requestedAt || fetchedAt - requestedAt > MINUTE) throw invalid();
-  if (!body || body.api_version !== 'v1' || body.country !== 'FI' || body.currency !== 'EUR'
-    || !['EUR/kWh', 'c/kWh'].includes(body.unit) || !Array.isArray(body.entries)
-    || !body.entries.length || body.entries.length > 49) throw invalid();
-  const generatedAt = timestamp(body.generated_at);
-  const modelUpdatedAt = body.source?.firestore?.updated_at == null ? null : timestamp(body.source.firestore.updated_at);
-  if (generatedAt > fetchedAt + MINUTE || fetchedAt - generatedAt > ELECTRICITY_FORECAST_POLICY.cacheTtlMs
-    || modelUpdatedAt !== null && (modelUpdatedAt > fetchedAt + MINUTE
-      || fetchedAt - modelUpdatedAt > ELECTRICITY_FORECAST_POLICY.modelMaxAgeMs)) throw invalid();
-  const access = body.meta;
-  if (!access || !Number.isInteger(access.allowed_horizon_hours) || access.allowed_horizon_hours < 1
-    || access.allowed_horizon_hours > 168
-    || access.used_horizon_hours != null && (!Number.isInteger(access.used_horizon_hours)
-      || access.used_horizon_hours < 1 || access.used_horizon_hours > Math.min(48, access.allowed_horizon_hours))) throw invalid();
-  if (body.timezone != null && body.timezone !== 'Europe/Helsinki') throw invalid();
-  for (const section of [body.request, body.source, access]) {
-    if (section?.mode != null && section.mode !== 'forecast_only'
-      || section?.price_mode != null && section.price_mode !== 'base'
-      || section?.resolution != null && section.resolution !== 'native') throw invalid();
-  }
-  if (body.request?.country != null && body.request.country !== 'FI'
-    || body.request?.hours != null && body.request.hours !== 48) throw invalid();
-  const horizonEnd = Math.ceil(requestedAt / HOUR) * HOUR
-    + Math.min(48, access.allowed_horizon_hours, access.used_horizon_hours ?? 48) * HOUR;
-  let previousEnd = -Infinity;
-  const rows = body.entries.map(row => {
-    const start = timestamp(row?.start), end = timestamp(row?.end);
-    if (row.source !== 'forecast' || row.unit !== body.unit || !finite(row.value)
-      || row.slot_minutes !== 60 || row.native_resolution_minutes !== 60
-      || start % HOUR !== 0 || end - start !== HOUR || start < previousEnd
-      || start < Math.floor(requestedAt / HOUR) * HOUR || end > horizonEnd
-      || row.expansion_method != null && row.expansion_method !== 'native'
-      || row.native_start != null && timestamp(row.native_start) !== start
-      || row.native_end != null && timestamp(row.native_end) !== end) throw invalid();
-    previousEnd = end;
-    return { start, end, value: row.value };
+  const publishedAt = typeof lastModified === 'string' ? Date.parse(lastModified) : NaN;
+  if (!finite(publishedAt) || publishedAt > fetchedAt + MINUTE
+    || fetchedAt - publishedAt > ELECTRICITY_FORECAST_POLICY.maxAgeMs) throw invalid();
+  const rows = feedRows(body);
+  // Spike-risk values only widen uncertainty; a missing or malformed file
+  // never invalidates the main forecast.
+  let spikes = null;
+  try { if (spikeBody !== null) spikes = new Map(feedRows(spikeBody, { nullable: true }).map(row => [row.start, row.value])); }
+  catch { spikes = null; }
+  const vat = ELECTRICITY_FORECAST_POLICY.feedVatFactor;
+  const horizonEnd = Math.ceil(requestedAt / HOUR) * HOUR + ELECTRICITY_FORECAST_POLICY.horizonMs;
+  const current = rows.filter(row => row.start < horizonEnd && row.end > fetchedAt);
+  const spot = normalizePriceIntervals(current.map(row => ({ ...row, value: row.value / vat })),
+    { unit: 'c/kWh', vatIncluded: false, source: ELECTRICITY_FORECAST_SOURCE });
+  const intervals = spot.map(row => {
+    const spike = spikes?.get(row.start);
+    return { ...row, nativeStart: row.start, nativeEnd: row.end, nativeResolutionMinutes: 60,
+      ...(finite(spike) ? { spikeRiskSpotCtPerKwh: spike / vat } : {}),
+      start: Math.max(row.start, requestedAt), end: Math.min(row.end, horizonEnd), predicted: true };
   });
-  const intervals = normalizePriceIntervals(rows, { unit: body.unit, vatIncluded: false, source: ELECTRICITY_FORECAST_SOURCE })
-    .filter(row => row.start < horizonEnd && row.end > fetchedAt)
-    .map(row => ({ ...row, nativeStart: row.start, nativeEnd: row.end, nativeResolutionMinutes: 60,
-      start: Math.max(row.start, requestedAt), end: Math.min(row.end, horizonEnd), predicted: true }));
   if (!intervals.length) throw invalid();
-  const expiresAt = Math.min(fetchedAt + ELECTRICITY_FORECAST_POLICY.cacheTtlMs,
-    generatedAt + ELECTRICITY_FORECAST_POLICY.cacheTtlMs,
-    modelUpdatedAt === null ? Infinity : modelUpdatedAt + ELECTRICITY_FORECAST_POLICY.modelMaxAgeMs);
-  return { ...metadata, requestedAt, fetchedAt, generatedAt, modelUpdatedAt, expiresAt, horizonEnd,
-    allowedHorizonHours: Math.min(48, access.allowed_horizon_hours), intervals };
+  return { ...metadata, requestedAt, fetchedAt, generatedAt: publishedAt, modelUpdatedAt: publishedAt,
+    expiresAt: publishedAt + ELECTRICITY_FORECAST_POLICY.maxAgeMs, horizonEnd,
+    allowedHorizonHours: ELECTRICITY_FORECAST_POLICY.horizonMs / HOUR, spikeRiskAvailable: spikes !== null, intervals };
 }
 
 export async function fetchElectricityForecast({ now, clock = Date.now, http, signal } = {}) {
-  const body = await http.json(ELECTRICITY_FORECAST_URL, { method: 'GET', signal });
-  return decodeElectricityForecast(body, { requestedAt: now, fetchedAt: clock() });
+  const response = {};
+  const [body, spikeBody] = await Promise.all([
+    http.json(ELECTRICITY_FORECAST_URL, { method: 'GET', signal, metadata: response }),
+    http.json(ELECTRICITY_FORECAST_SPIKE_URL, { method: 'GET', signal }).catch(error => { if (signal?.aborted) throw error; return null; }),
+  ]);
+  return decodeElectricityForecast(body, { requestedAt: now, fetchedAt: clock(), lastModified: response.lastModified, spikeBody });
+}
+
+/** Pessimistic premium for one predicted hour, in c/kWh including VAT. */
+export function forecastUncertaintyCt(spotCtPerKwh, spikeRiskSpotCtPerKwh, vatRate) {
+  const { baseCt, aboveCt, perCtAbove, maxCt } = ELECTRICITY_FORECAST_POLICY.uncertainty;
+  const level = baseCt + perCtAbove * Math.max(0, spotCtPerKwh - aboveCt);
+  const spike = finite(spikeRiskSpotCtPerKwh) ? baseCt + Math.max(0, spikeRiskSpotCtPerKwh - spotCtPerKwh) : 0;
+  return Math.min(maxCt, Math.max(level, spike) * (1 + (finite(vatRate) ? vatRate : 0)));
 }
 
 export function unavailableElectricityForecast({ enabled = false, readOnly = false, reason } = {}) {
@@ -161,7 +168,7 @@ export function forecastPriceOutlook({ official = [], forecast, contract, now = 
       const start = sorted[i], end = sorted[i + 1];
       if (end <= start || end <= now || known.some(p => p.start < end && p.end > start)) continue;
       predictions.push({ start, end, priceCtPerKwh: row.totalCtPerKwh, predicted: true,
-        uncertaintyCtPerKwh: ELECTRICITY_FORECAST_POLICY.uncertaintyCtPerKwh,
+        uncertaintyCtPerKwh: forecastUncertaintyCt(row.spotCtPerKwh, row.spikeRiskSpotCtPerKwh, row.vatRate),
         nativeStart: row.nativeStart, nativeEnd: row.nativeEnd, nativeResolutionMinutes: row.nativeResolutionMinutes,
         source: ELECTRICITY_FORECAST_SOURCE, fetchedAt: forecast.fetchedAt, generatedAt: forecast.generatedAt });
     }

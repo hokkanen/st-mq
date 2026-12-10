@@ -41,7 +41,7 @@ const reason = value => lookup({ 'automatic-control-disabled': 'Automatic heatin
   'configured-reduction-limit-changed': 'The permitted remaining reduction was shortened to the changed configured limit.',
   'recovery-start-established': 'The recorded recovery start established the executed reduction end.',
   'remaining-preheat-rescheduled': 'The remaining preheat window was adjusted while preserving the reduction window.',
-  'ending-cycle-costs-less': 'A complete comparison found ending treatment cheaper, including restoration and recovery.',
+  'ending-cycle-costs-less': 'Complete comparisons over at least 15 minutes found ending treatment cheaper, including restoration and recovery.',
   'awaiting-normal-temperature-reference': 'The normal occupied temperature reference was not established.',
   'awaiting-fireplace-response-evidence': 'The model was waiting for firewood response evidence.',
   'missing-or-incomplete-price-weather-horizon': 'The price or weather horizon was incomplete.', 'awaiting-tariff-response-evidence': 'The model was learning the heat-pump response to tariff control.',
@@ -72,6 +72,8 @@ const DEFINITIONS = {
   'cycle-completed': ['home', 'Heating cycle ended', 'The cycle ended. Any saving is an assessment, not a separate measured physical outcome.', { evidence: 'Recorded cycle assessment' }],
   'cycle-incomplete': ['home', 'Heating cycle interrupted', 'The cycle ended without a complete outcome assessment.', { severity: 'warning' }],
   'scheduled-cycle-rejected': ['home', 'Heating cycle was not admitted', 'The scheduled cycle did not pass the current admission checks.', { important: false }],
+  'heating-stop-pending': ['home', 'Cheaper stop awaiting confirmation', 'A complete comparison found ending treatment cheaper. The cycle continues unchanged unless later comparisons, at least 15 minutes after this one, still agree.', { important: false, evidence: 'Controller comparison' }],
+  'heating-stop-withdrawn': ['home', 'Cheaper stop not confirmed', 'A later comparison found continuing the cycle at least as cheap, so the cycle continues as planned.', { important: false, evidence: 'Controller comparison' }],
   'heating-plan-adjusted': ['home', 'Heating schedule adjusted', 'The controller revised the remaining schedule; the original plan and recorded execution remain separate.', { evidence: 'Controller comparison' }],
   'heating-scenario-approved': ['home', 'One-cycle heating scenario approved', 'A bounded heating scenario was approved. Approval is separate from execution.', { evidence: 'Saved instruction' }],
   'heating-scenario-cancelled': ['home', 'Heating scenario cancelled', 'The one-cycle scenario was cancelled.'],
@@ -105,7 +107,7 @@ for (const type of ['mqtt-error', 'mqtt-ha-error', 'mqtt-offline', 'mqtt-ha-offl
     'The application recorded an acquisition problem. Current source health is shown on the dashboard.', { severity: 'warning', evidence: 'Recorded acquisition diagnostic' }];
 }
 DEFINITIONS['mqtt-connected'] = ['system', 'MQTT connection established', 'The MQTT transport connected. Individual subscriptions and device readiness are checked separately.', { evidence: 'Transport connection' }];
-export const GENERAL_EVENT_TYPES = Object.freeze([...Object.keys(DEFINITIONS), 'decision', 'heating-phase-changed', 'heating-automation-changed', 'heating-pause-changed', 'heating-pause-ended', 'occupancy-changed', 'occupancy-expired', 'charging-control-changed', 'caravan-control-changed']);
+export const GENERAL_EVENT_TYPES = Object.freeze([...Object.keys(DEFINITIONS), 'decision', 'heating-phase-changed', 'heating-automation-changed', 'heating-pause-changed', 'heating-pause-ended', 'occupancy-changed', 'occupancy-expired', 'charging-control-changed', 'caravan-control-changed', 'heating-recovery-start']);
 
 export function presentGeneral(type, payload) {
   const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
@@ -123,7 +125,29 @@ export function presentGeneral(type, payload) {
       'The controller recorded its heating phase. This is separate from native confirmation and physical heat delivery.', { evidence: 'Recorded controller phase' });
     if (validTime(p.expiresAt)) out.details.push(...detail('Scope ends', new Date(p.expiresAt).toISOString()));
   }
-  if (type === 'heating-plan-adjusted' && p.comparison) out.details.push(
+  if (type === 'heating-recovery-start') {
+    const reasons = { 'compressor-started': 'The compressor started for space heating, so ROOM returned to normal.',
+      'time-limit': 'The compressor had not started within the bounded hold, so ROOM returned to normal.',
+      'command-failed': 'The ROOM increase could not be confirmed; native restoration handles any written value.',
+      'recovery-hold-ended': 'The recovery hold ended first.',
+      'compressor-running': 'The compressor was already running.', 'native-fast-start': 'The supply shortfall already starts the compressor natively.',
+      'room-setting-maximum': 'ROOM is too close to its maximum.', 'aux-start-risk': 'The required increase could approach the AUX start threshold.',
+      'native-hysteresis-unknown': 'The native start thresholds are not configured.', 'window-elapsed': 'No suitable moment occurred early in recovery.' };
+    out = p.outcome === 'started'
+      ? fixed('home', 'Recovery start requested', 'ROOM was raised briefly so the compressor starts now instead of waiting for the native integral. It returns as soon as the compressor runs.', { evidence: 'Device readback' })
+      : p.outcome === 'ended'
+        ? fixed('home', 'Recovery start ended', reasons[p.reason] ?? 'ROOM returned to normal.', { important: false, evidence: 'Device readback' })
+        : fixed('home', 'Recovery started without a ROOM increase', reasons[p.reason] ?? 'No ROOM increase was needed or possible.', { important: false, evidence: 'Controller decision' });
+    out.details.push(...detail('ROOM increase', reading(p.roomBoostC, '°C')), ...detail('Supply shortfall before', reading(p.gapC, '°C')),
+      ...detail('Expected shortfall', reading(p.expectedGapC, '°C')));
+  }
+  if (type === 'heating-stop-pending' && validTime(p.confirmAfter))
+    out.details.push(...detail('Earliest confirmation', new Date(p.confirmAfter).toISOString()));
+  if (type === 'heating-stop-withdrawn' && validTime(p.since))
+    out.details.push(...detail('Cheaper stop first found', new Date(p.since).toISOString()));
+  if (type === 'heating-plan-adjusted' && validTime(p.comparison?.stopConfirmedSince))
+    out.details.push(...detail('Cheaper stop first found', new Date(p.comparison.stopConfirmedSince).toISOString()));
+  if (['heating-plan-adjusted', 'heating-stop-pending'].includes(type) && p.comparison) out.details.push(
     ...detail('Continue remaining cycle', reading(p.comparison.continuedCostCents, 'c')),
     ...detail('End treatment and recover', reading(p.comparison.stoppedCostCents, 'c')),
     ...(p.comparison.continuedDiscomfortCents > 0 || p.comparison.stoppedDiscomfortCents > 0 ? [

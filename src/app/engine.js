@@ -32,6 +32,7 @@ import { evaluateThermalModel, fireplaceEvidenceReady, fireplaceGainUncertainty 
 import { fireplaceActive, fireplaceInfluence, FIREPLACE_HORIZON_MS } from '../domain/fireplace.js';
 import { goodQuality } from '../control/learning.js';
 import { validateSettings, CONTROL_DEFAULTS } from './config.js';
+import { recoveryTreatmentKey } from '../domain/recovery-start.js';
 import { SimulatedPlant, simulatedOutlook } from './simulator.js';
 import { Executor } from './executor.js';
 import { assembleOutlook, contractWithPeriod, reconcileConfiguredContract } from './contract.js';
@@ -1622,7 +1623,7 @@ export class Engine {
     sample.integral = equipment.integral; sample.supplyShortfallC = equipment.supplyShortfallC;
     const context = { phase: currentPhase, roomBoostC: this.applied.roomBoostC ?? 0,
       floorOverrideMode: capturedFloorMode, dhwrActive: this.executor.status().pulseUntil > now,
-      treatmentKey: this.cycles.active()?.plan.schedule.treatmentKey ?? (currentPhase === 'preheat'
+      treatmentKey: this.learningTreatmentKey(currentPhase, currentPhase === 'preheat'
         ? (capturedFloorMode === 'on' ? 'room-boost-floor-v1' : 'room-boost-v1') : currentPhase === 'reduction' ? 'reduction-only-v1' : 'normal'),
       targetC: this.settings.comfort.targetC ?? checkpoint.baselineC, regime: sample.regime,
       episodeId: this.cycles.active()?.id ?? this.store.getState(`manual-learning:${input}`)?.id ?? null };
@@ -1796,7 +1797,9 @@ export class Engine {
         let schedule = pending.executionSchedule ?? pending.schedule;
         const args = continuationInput({ now, observations: controlView, ...outlook, checkpoint,
           settings, config: planningConfig, thermalState: planningState, equipment }, pending, schedule);
-        const comparison = this.heatingPlanning.continue(args, schedule, pending.executionOwner ?? `plan:${pending.generatedAt}`, 0);
+        const owner = pending.executionOwner ?? `plan:${pending.generatedAt}`;
+        const comparison = this.heatingPlanning.continue(args, schedule, owner, 0);
+        this.recordStopConfirmation(comparison, owner, now);
         if (comparison?.end) {
           this.store.event('heating-plan-adjusted', { reason: 'ending-cycle-costs-less', comparison }, now);
           if (scopedTrial) this.heatingExplorer.finish('cancelled', 'ending-cycle-costs-less');
@@ -1962,7 +1965,7 @@ export class Engine {
         }
         recordLearningContext(this.store,input,{phase,roomBoostC:this.applied.roomBoostC, floorOverrideMode: floorMode,
           dhwrActive: executorStatus.pulseUntil > at,
-          treatmentKey: this.cycles.active()?.plan.schedule.treatmentKey ?? (phase === 'preheat'
+          treatmentKey: this.learningTreatmentKey(phase, phase === 'preheat'
             ? (floorMode === 'on' ? 'room-boost-floor-v1' : 'room-boost-v1') : phase === 'reduction' ? 'reduction-only-v1' : 'normal'),
           targetC:this.settings.comfort.targetC??this.checkpoint?.baselineC??null,
           regime:this.settings.occupancy.mode==='occupied'?'occupied':'away',
@@ -2140,6 +2143,7 @@ export class Engine {
     }
     if (now < schedule.reductionEnd) {
       const comparison = this.heatingPlanning.continue(args, schedule, cycle.id, preheatHours);
+      this.recordStopConfirmation(comparison, cycle.id, now);
       if (comparison) {
         if (comparison.end) {
           schedule = endTreatmentNow(schedule, now);
@@ -2154,6 +2158,26 @@ export class Engine {
       }
     }
     return { ...normal(reasons[0]), phase, action: phase === 'reduction' ? 'reduction' : 'normal', reasons, plan: cycle.plan };
+  }
+  /** A cycle's recovery under the immediate-start policy is learned apart
+   * from recoveries that waited for the native integral. */
+  learningTreatmentKey(phase, fallback) {
+    const cycle = this.cycles.active();
+    if (!cycle) return fallback;
+    const key = cycle.plan.schedule.treatmentKey ?? fallback;
+    const start = this.executor.state?.recoveryStart;
+    return phase === 'recovery' && start?.policy === true && start.owner === (cycle.plan.executionOwner ?? cycle.id)
+      ? recoveryTreatmentKey(key, true) : key;
+  }
+  /** Records the first cheaper-stop verdict and any withdrawal; repeated
+   * pending verdicts and continue verdicts are not separate events. */
+  recordStopConfirmation(comparison, owner, now) {
+    if (comparison?.stopPending && comparison.stopPending.since === comparison.stopPending.at)
+      this.store.event('heating-stop-pending', { owner, confirmAfter: comparison.stopPending.confirmAfter,
+        comparison: { continuedCostCents: comparison.continuedCostCents, stoppedCostCents: comparison.stoppedCostCents,
+          continuedDiscomfortCents: comparison.continuedDiscomfortCents, stoppedDiscomfortCents: comparison.stoppedDiscomfortCents } }, now);
+    if (comparison?.stopWithdrawn)
+      this.store.event('heating-stop-withdrawn', { owner, since: comparison.stopWithdrawn.since }, now);
   }
   rebuildingStatus({ now, observations, outlook, h66, override, priorExecutor,
     ownsPausedSettings, ownsTemporarySettings, holdManualSettings }) {

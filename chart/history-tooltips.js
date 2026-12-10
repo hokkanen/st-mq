@@ -59,7 +59,7 @@ export function historyTooltipLabel(item) {
   if (raw.priceForecast) {
     details.push('Forecast', `${raw.nativeResolutionMinutes ?? 60}-minute native prediction`);
     if (Number.isFinite(raw.fetchedAt)) details.push(`fetched ${dateTime.format(raw.fetchedAt)}`);
-    if (Number.isFinite(raw.modelUpdatedAt)) details.push(`model updated ${dateTime.format(raw.modelUpdatedAt)}`);
+    if (Number.isFinite(raw.modelUpdatedAt)) details.push(`published ${dateTime.format(raw.modelUpdatedAt)}`);
   }
   if (raw.modelCoefficient) {
     details.push('model result', coefficientStatusLabel(raw.coefficientStatus));

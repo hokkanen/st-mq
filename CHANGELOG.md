@@ -43,11 +43,26 @@ changes from published 0.9.5.
   live delivered-heat stop re-predicts from fresh measurements, so model error no
   longer blocks reductions the stop would keep within limits. Preheat compares a
   +2 °C ROOM increase with the configured maximum.
-- The default occupied drop is 1.0 °C (`controller.max_drop_c`); the rise stays
-  1.5 °C. Temperature deviation is priced at 5 cents per °C²h by default
+- Default comfort limits are tighter: an occupied drop of at most 0.5 °C
+  (`controller.max_drop_c`), a preheat rise of at most 1.0 °C
+  (`controller.max_rise_c`) and occupied reductions of at most 8 hours
+  (`controller.max_reduction_hours`). Long reductions left a concrete floor
+  noticeably cool even when the air stayed within its limit; saved installation
+  values still override these defaults. Temperature deviation is priced at 5 cents per °C²h by default
   (`controller.home_discomfort_cents_per_degree_squared_hour`). The planner and the
   continuation exit maximize the conservative saving net of this price, so a
   cycle uses the permitted drop only where the saving outweighs it.
+- Recovery starts heating at once. After a reduction the heat pump's
+  degree-minute integral sits at its cap and the compressor could wait about
+  40 minutes before starting. Automatic recovery now raises ROOM briefly (1–5 °C)
+  so the native fast-start rule applies, and restores it as soon as the
+  compressor runs for space heating, or after 15 minutes. It needs the configured
+  compressor and AUX hysteresis, never approaches the AUX start threshold and is
+  logged as its own learning treatment. Plans without this start model the wait.
+- A reduction ends early for cost reasons only after complete comparisons have
+  found stopping cheaper for 15 minutes; one passing result no longer ends it.
+  Pending and withdrawn stops appear in the event log. The comfort and preheat
+  limits still act immediately.
 - Home learning (algorithm 23) learns cumulatively: each update adds new
   observations to the evidence already gathered instead of refitting one recent
   window, so it keeps improving as data arrives and a fire-heavy week cannot
@@ -89,6 +104,11 @@ changes from published 0.9.5.
 
 ### EV charging
 
+- The Finnish price forecast now comes from the open-source Nordpool Predict FI
+  feed (MIT licence) instead of Energy Price Forecast EU, which stalled
+  repeatedly and was less accurate. Predictions expire 12 hours after
+  publication. Their uncertainty allowance grows with the predicted price and on
+  spike-risk hours, up to 10 c/kWh, because the feed underestimates expensive hours.
 - Charging edits now go through guarded schedule adoption, including ready-by
   changes that leave the cheapest periods unchanged. If a replacement is
   unconfirmed, the dashboard keeps the last accepted schedule with an explanation.

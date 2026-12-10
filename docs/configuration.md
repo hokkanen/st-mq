@@ -727,7 +727,7 @@ permission or learning priority grants no extra allowance; only an explicit
 budget change supplies a separate reviewed one-cycle allowance. These edits do
 not change saved automatic settings.
 Home's Heating strategy & comfort panel explains the effective policy and independent limits.
-Shared reduction ceilings default to 12 hours occupied and 24 hours away; explicit
+Shared reduction ceilings default to 8 hours occupied and 24 hours away; explicit
 installation overrides retain their values. These are maxima, not requested
 durations. Without pump telemetry an additional default ceiling of 0.5 hours
 applies; the shorter of this ceiling and the occupied or away ceiling governs.
