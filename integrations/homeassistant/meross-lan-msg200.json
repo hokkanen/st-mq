@@ -1,10 +1,10 @@
 {
-  "version": "6.0.2",
+  "version": "6.0.4",
   "requirements": [
     "bleak",
     "paho-mqtt"
   ],
-  "originalSha256": "e8c401281f23b71517ebfd74979e9beda72e0e4fb5e3cf2764f4dd5ffadf0f94",
+  "originalSha256": "3967b3fecb82273a02bdaed6d7c10891520719ae0f5561608092e5eeee8d1d01",
   "helperSha256": "78e1f1da2cc0458021d677c9bbba07075824aae64d4728a53f833e676e865260",
-  "patchedSha256": "8e10295f45e7da8a2156ddcc3f2e0afbf614a1bd0047de49bfcc3496a93eb93a"
+  "patchedSha256": "63b941b0b7ac3426b9722ee8421996164569c031b964d730fb83cc50c0461091"
 }
