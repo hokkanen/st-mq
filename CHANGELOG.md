@@ -59,6 +59,17 @@ changes from published 0.9.5.
   compressor runs for space heating, or after 15 minutes. It needs the configured
   compressor and AUX hysteresis, never approaches the AUX start threshold and is
   logged as its own learning treatment. Plans without this start model the wait.
+- A heat-pump setting write that reaches the pump after its confirmation deadline
+  is restored as ST-MQ's own delayed write. It no longer becomes the native
+  setting, the normal ROOM reference or an external change that cancels the
+  cycle; a delayed recovery-start boost previously left ROOM raised for hours.
+- `controller.auxiliary_stage_kw` sets the measured electrical power of the three
+  auxiliary-heater stages. Without it, every H66 stage counted a third of the
+  rating, so a heater whose stages differ showed more Heat pump power than the
+  whole property used.
+- **Adjust heat-pump parameters** works while a restored cycle is still being
+  assessed; only pending restoration blocks an edit. A changed native setting
+  makes active plans reassess from the new value.
 - A reduction ends early for cost reasons only after complete comparisons have
   found stopping cheaper for 15 minutes; one passing result no longer ends it.
   Pending and withdrawn stops appear in the event log. The comfort and preheat

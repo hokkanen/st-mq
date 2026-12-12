@@ -43,6 +43,24 @@ test('nominal configuration changes split energy at their actual time and never 
   assert.deepEqual(intervals(store, start + 3 * MINUTE), result.filter(row => row.end <= start + 3 * MINUTE));
 });
 
+test('a measured AUX stage table is a dated assumption applied from its revision only', t => {
+  const store = new Store(':memory:'); t.after(() => store.close());
+  record(store, start, 1, 66);
+  recordHeatPumpConfiguration(store, 'mqtt', config, start);
+  recordHeatPumpConfiguration(store, 'mqtt', { ...config, auxStageKw: null }, start + MINUTE);
+  recordHeatPumpConfiguration(store, 'mqtt', { ...config, auxStageKw: [3, 3, 6] }, start + 2 * MINUTE);
+  record(store, start + 3 * MINUTE, 0, 100);
+  const result = intervals(store, start + 4 * MINUTE);
+  near(at(result, start), 9.08);
+  near(at(result, start + 2 * MINUTE), 6.08);
+  near(at(result, start + 3 * MINUTE), 6);
+  assert.equal(store.db.prepare("SELECT count(*) n FROM events WHERE type='heat-pump-power-config'").get().n, 2,
+    'an absent stage table keeps the existing assumption record');
+  for (const invalid of [[3, 3, 12], [3, 6], [6, 3, 3]])
+    assert.throws(() => recordHeatPumpConfiguration(store, 'mqtt', { ...config, auxStageKw: invalid }, start + 4 * MINUTE),
+      /Invalid historical heat-pump power assumptions/);
+});
+
 test('missing or unverified readbacks expire promptly and never fall back to a saved model estimate', t => {
   const store = new Store(':memory:'); t.after(() => store.close());
   recordHeatPumpConfiguration(store, 'mqtt', config, start);

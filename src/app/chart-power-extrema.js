@@ -79,7 +79,7 @@ function* auxiliaryIntervals(store, { from, to, now, input, readValue }) {
       let raw; try { raw = JSON.parse(row.raw); } catch { /* No native power basis. */ }
       value = row.source === 'husdata-h66' && raw?.verified === true && raw?.usableForControl !== false
         && Number.isFinite(raw?.ratedPowerKw) && raw.ratedPowerKw > 0
-        ? auxiliaryPowerFromOutput(value,raw.ratedPowerKw)?.kw ?? null : null;
+        ? auxiliaryPowerFromOutput(value,raw.ratedPowerKw,raw.stageKw ?? null)?.kw ?? null : null;
     }
     if (previous && row.source_time > previous.at) yield finish(row.source_time);
     if (!previous || row.source_time !== previous.at || row.signal === 'auxiliary_power' || previous.signal !== 'auxiliary_power')

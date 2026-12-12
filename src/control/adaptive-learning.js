@@ -5,6 +5,9 @@ import { updateComfortLearning, validComfortLearning, validComfortReference, goo
 import { fireplaceBurnGroups, fireplaceAffectsLearning, fireplaceUnmodelled, FIREPLACE_RELEVANCE } from '../domain/fireplace.js';
 import { initialHomeState, initialActionResponse, DEFAULT_HOME_MODEL, DEFAULT_HOME_ENERGY, validHomeModelEstimate } from '../domain/home-model.js';
 import { indoorAvailability, TRIAL_TEMPERATURE_GAP_MS } from '../domain/temperature-coverage.js';
+import { auxiliaryCapacityKw } from '../domain/telemetry.js';
+/** AUX capacity is the power of its highest stage; absent ratings stay absent. */
+const auxCapacityKw = config => Number.isFinite(config.auxRatedKw) ? auxiliaryCapacityKw(config.auxRatedKw, config.auxStageKw) : config.auxRatedKw;
 
 const HOUR = 3_600_000;
 export const MAX_THERMAL_INPUT_GAP_MS = 10 * 60_000;
@@ -70,11 +73,11 @@ export function initialAdaptiveModel(config = {}) {
     floor: floorPriors(config.floorThermalPriors, parameters), uncertaintyCPerHour: 0.15, trainedAt: null,
     validation: null, uncertainty: null, equipmentResponse: { phases: {}, validation: null }, energy: {
       compressorKw: positive(config.heatPumpCompressorKw, DEFAULT_HOME_ENERGY.compressorKw),
-      auxiliaryKw: positive(config.auxRatedKw, DEFAULT_HOME_ENERGY.auxiliaryKw),
+      auxiliaryKw: positive(auxCapacityKw(config), DEFAULT_HOME_ENERGY.auxiliaryKw),
       circulationKw: optionalPower(config.circulationKw, DEFAULT_HOME_ENERGY.circulationKw),
       dhwrKw: optionalPower(config.dhwrKw, DEFAULT_HOME_ENERGY.dhwrKw),
       nominalConfiguration: { compressorKw: positive(config.heatPumpCompressorKw, DEFAULT_HOME_ENERGY.compressorKw),
-        auxiliaryKw: positive(config.auxRatedKw, DEFAULT_HOME_ENERGY.auxiliaryKw), circulationKw: optionalPower(config.circulationKw, DEFAULT_HOME_ENERGY.circulationKw),
+        auxiliaryKw: positive(auxCapacityKw(config), DEFAULT_HOME_ENERGY.auxiliaryKw), circulationKw: optionalPower(config.circulationKw, DEFAULT_HOME_ENERGY.circulationKw),
         dhwrKw: optionalPower(config.dhwrKw, DEFAULT_HOME_ENERGY.dhwrKw) },
       relativeUncertainty: 0.6, recoveryMultiplier: 1.5, auxiliaryRiskScale: 1, basis: 'estimated', episodes: 0,
       measuredEpisodes: 0, recoveryHours: null, recoveryEnergyKwh: null,
@@ -431,9 +434,10 @@ function checkpoint(input, config) {
     auxiliaryRiskScale: finite(savedEnergy.auxiliaryRiskScale) ? clamp(savedEnergy.auxiliaryRiskScale, 0.2, 4) : 1,
   };
   const nominal = { ...defaults.energy.nominalConfiguration, ...savedEnergy.nominalConfiguration };
-  for (const [setting, field, maximum] of [['heatPumpCompressorKw', 'compressorKw', 30], ['auxRatedKw', 'auxiliaryKw', 30],
-    ['circulationKw', 'circulationKw', 1], ['dhwrKw', 'dhwrKw', 1]]) {
-    const value = config[setting];
+  // The effective AUX capacity includes any installation limit on the rating.
+  for (const [value, field, maximum] of [[config.heatPumpCompressorKw, 'compressorKw', 30],
+    [auxCapacityKw(config), 'auxiliaryKw', 30],
+    [config.circulationKw, 'circulationKw', 1], [config.dhwrKw, 'dhwrKw', 1]]) {
     if (finite(value) && value >= (maximum === 1 ? 0 : 0.01) && value <= maximum) {
       if (value !== nominal[field]) copied.model.energy[field] = value;
       nominal[field] = value;

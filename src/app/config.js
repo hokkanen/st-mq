@@ -2,6 +2,7 @@ import { DEFAULT_CHART_CACHE } from '../domain/chart-cache.js';
 import { equipmentConfiguration } from '../acquisition/equipment-config.js';
 import { heatingStrategy } from '../domain/heating-strategy.js';
 import { H66_MAX_AGE_MS } from '../domain/reading-freshness.js';
+import { validAuxiliaryStages } from '../domain/telemetry.js';
 import { isAbsolute, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { isIP } from 'node:net';
@@ -76,7 +77,7 @@ export const COMFORT_DEFAULTS = Object.freeze({ maxDropC: 0.5, maxRiseC: 1.0 });
 
 export const CONTROL_DEFAULTS = Object.freeze({
   auxIntegralA2: -990, auxHysteresisC: 30, compressorIntegralA1: null, compressorHysteresisC: null,
-  a2Basis: 'absolute', heatPumpCompressorKw: 3, auxRatedKw: 9, circulationKw: 0.08, dhwrKw: 0.025,
+  a2Basis: 'absolute', heatPumpCompressorKw: 3, auxRatedKw: 9, auxStageKw: null, circulationKw: 0.08, dhwrKw: 0.025,
   maxReductionHours: 8, maxAwayReductionHours: 24, maxUnobservedReductionHours: 0.5,
   maxPreheatHours: 2, preheatRoomBoostC: 5, heatPumpModelConfirmed: false, learningTrials: true, trialBudgetCentsPerDay: 300,
   maxTrialCostCents: 150, learningTrialTargetPerDay: 4,learningPriorityPriceCents:15,recoveryTimeoutHours: 48,
@@ -242,7 +243,7 @@ export function controlConfiguration(input = {}) {
   if (Object.hasOwn(input, 'savings_strategy')) heatingStrategy(input.savings_strategy);
   const map = { aux_integral_a2: 'auxIntegralA2', aux_hysteresis_c: 'auxHysteresisC',
     compressor_integral_a1: 'compressorIntegralA1', compressor_hysteresis_c: 'compressorHysteresisC',
-    a2_basis: 'a2Basis', heat_pump_compressor_kw: 'heatPumpCompressorKw', auxiliary_rated_kw: 'auxRatedKw',
+    a2_basis: 'a2Basis', heat_pump_compressor_kw: 'heatPumpCompressorKw', auxiliary_rated_kw: 'auxRatedKw', auxiliary_stage_kw: 'auxStageKw',
     circulation_kw: 'circulationKw', dhwr_kw: 'dhwrKw', dhwr_duration_minutes: 'dhwrPulseMinutes', max_reduction_hours: 'maxReductionHours',
     max_away_reduction_hours: 'maxAwayReductionHours', max_unobserved_reduction_hours: 'maxUnobservedReductionHours',
     preheat_room_boost_c: 'preheatRoomBoostC', heat_pump_model_confirmed: 'heatPumpModelConfirmed',
@@ -259,7 +260,7 @@ export function controlConfiguration(input = {}) {
   const result = { ...CONTROL_DEFAULTS };
   for (const [key, value] of Object.entries(input)) if (map[key]) result[map[key]] = value;
   for (const [key, value] of Object.entries(result)) {
-    if (['a2Basis', 'learningTrials', 'recoveryCompressorOnly', 'dhwPriceHold', 'heatPumpModelConfirmed','homeModel'].includes(key)) continue;
+    if (['a2Basis', 'learningTrials', 'recoveryCompressorOnly', 'dhwPriceHold', 'heatPumpModelConfirmed','homeModel','auxStageKw'].includes(key)) continue;
     if (value === null && ['compressorIntegralA1', 'compressorHysteresisC','minimumHomeBenefitCents',
       'homeDiscomfortCentsPerDegreeSquaredHour','cycleStartCostCents','cycleHourCostCents','economicUncertaintyFloorCents'].includes(key)) continue;
     if (!Number.isFinite(value)) throw new Error(`Invalid controller setting: ${key}`);
@@ -283,6 +284,11 @@ export function controlConfiguration(input = {}) {
     || result.recoveryComfortMarginC < 0 || result.recoveryComfortMarginC > 1
     || result.dhwrPulseMinutes < 1 || result.dhwrPulseMinutes > 60)
     throw new Error('Controller settings exceed supported bounds');
+  // An empty stage table uses nominal thirds of the rating.
+  if (Array.isArray(result.auxStageKw) && !result.auxStageKw.length) result.auxStageKw = null;
+  if (result.auxStageKw !== null && !validAuxiliaryStages(result.auxStageKw, result.auxRatedKw))
+    throw new Error('Auxiliary stage power must list three non-decreasing positive kW values within the auxiliary rating');
+  if (result.auxStageKw) result.auxStageKw = [...result.auxStageKw];
   if (input.floor_thermal_priors !== undefined && (input.floor_thermal_priors === null || typeof input.floor_thermal_priors !== 'object' || Array.isArray(input.floor_thermal_priors))) throw new Error('Floor thermal priors must be an object');
   result.homeModel = homeModelConfiguration(input.home_model);
   for(const key of ['minimumHomeBenefitCents','homeDiscomfortCentsPerDegreeSquaredHour','cycleStartCostCents','cycleHourCostCents','economicUncertaintyFloorCents'])

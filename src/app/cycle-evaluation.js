@@ -4,6 +4,7 @@ import { initialTemperatureCoverage, advanceTemperatureCoverage } from '../domai
 import { fireplaceRate, fireplaceOnset, fireplaceAffectsLearning } from '../domain/fireplace.js';
 import { H66_MAX_AGE_MS } from '../domain/reading-freshness.js';
 import { evidenceTime } from '../domain/time-evidence.js';
+import { auxiliaryCapacityKw } from '../domain/telemetry.js';
 
 const HOUR = 3600000, number = Number.isFinite;
 const RECOVERY_INTEGRAL_DROP = 60;
@@ -186,7 +187,8 @@ const recoveryTotals = (target, trajectory, observations) => {
 
 /** Maximum electrical space-heating input of the frozen plant configuration. */
 export function maximumSpaceHeatingKw(config) {
-  const values = [config?.heatPumpCompressorKw, config?.circulationKw, config?.auxRatedKw];
+  const aux = number(config?.auxRatedKw) ? auxiliaryCapacityKw(config.auxRatedKw, config.auxStageKw ?? null) : config?.auxRatedKw;
+  const values = [config?.heatPumpCompressorKw, config?.circulationKw, aux];
   return values.every(value => number(value) && value >= 0) ? values.reduce((sum, value) => sum + value, 0) : null;
 }
 

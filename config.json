@@ -57,6 +57,7 @@
       "a2_basis": "absolute",
       "heat_pump_compressor_kw": 3,
       "auxiliary_rated_kw": 9,
+      "auxiliary_stage_kw": [],
       "circulation_kw": 0.08,
       "dhwr_kw": 0.025,
       "dhwr_duration_minutes": 10,
@@ -571,6 +572,9 @@
       "a2_basis": "list(absolute|offset)",
       "heat_pump_compressor_kw": "float(0.1,20)",
       "auxiliary_rated_kw": "float(0.1,20)",
+      "auxiliary_stage_kw": [
+        "float(0.1,20)"
+      ],
       "circulation_kw": "float(0,1)",
       "dhwr_kw": "float(0,1)",
       "dhwr_duration_minutes": "float(1,60)",

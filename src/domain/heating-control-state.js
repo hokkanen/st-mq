@@ -97,7 +97,15 @@ export function validateExecutorState(saved) {
 }
 
 const h66Keys = ['version', 'phase', 'baseline', 'obligations', 'requested', 'expiresAt', 'lastResult',
-  'lastManual', 'lastTest', 'manualMode', 'pauseId', 'manualPreheat', 'externalChangeRevision', 'externalChangeAt', 'tariffRoom'];
+  'lastManual', 'lastTest', 'manualMode', 'pauseId', 'manualPreheat', 'externalChangeRevision', 'externalChangeAt', 'tariffRoom',
+  'unresolvedWrites'];
+/** Dispatched controller values whose readback missed its deadline. */
+const h66UnresolvedWrites = value => record(value) && Object.keys(value).length > 0
+  && Object.entries(value).every(([index, entries]) => Object.hasOwn(H66_SETTING_LIMITS, index)
+    && Array.isArray(entries) && entries.length > 0 && entries.length <= 4
+    && entries.every(entry => executorFields(entry, ['value', 'baseline', 'dispatchedAt', 'until'])
+      && h66Value(index, entry.value) && h66Value(index, entry.baseline)
+      && Number.isFinite(entry.dispatchedAt) && Number.isFinite(entry.until) && entry.until > entry.dispatchedAt));
 const tariffRoom = value => executorFields(value, ['identity', 'mode', 'normalC', 'reducedC', 'normalAfter', 'awaitingNormal'])
   && typeof value.identity === 'string' && /^[a-f0-9]{64}$/.test(value.identity)
   && ['normal', 'reduction', 'unknown'].includes(value.mode)
@@ -119,6 +127,7 @@ export function validateH66ControlState(saved) {
     || !optional(saved, 'pauseId', nullable(nonempty))
     || !optional(saved, 'manualPreheat', nullable(h66Preheat))
     || !optional(saved, 'tariffRoom', nullable(tariffRoom))
+    || !optional(saved, 'unresolvedWrites', h66UnresolvedWrites)
     || !optional(saved, 'externalChangeRevision', revision)
     || !optional(saved, 'externalChangeAt', executorDeadline)))
     throw failure('H66_STATE_UNSUPPORTED', 'Unsupported native-setting state. Start with a fresh development database after safely restoring equipment.');

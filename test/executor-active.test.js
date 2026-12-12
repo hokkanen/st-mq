@@ -26,7 +26,7 @@ test('unreadable executor state cannot erase outstanding tariff or circulation r
   assert.equal(mutations, 0);
 });
 
-function rig(t, { native = true, saved = new Map(), publishLegacy, publishDhwr, floorOverride = null, config = {}, nativeStepMs = 0 } = {}) {
+function rig(t, { native = true, saved = new Map(), publishLegacy, publishDhwr, floorOverride = null, config = {}, nativeStepMs = 0, nativeDelivery = null } = {}) {
   let now = Date.parse('2026-09-07T12:00Z'), elapsed = 0;
   const log = [], observations = [], snapshots = [], values = { '0203': 19, '0212': 47, '0208': 62, '2201': 1 };
   const store = { getState: key => structuredClone(saved.get(key) ?? null),
@@ -47,7 +47,11 @@ function rig(t, { native = true, saved = new Map(), publishLegacy, publishDhwr, 
       options.beforePublish(); options.onFirstWrite?.();
       const index = topic.split('/').at(-1);
       assert.ok(saved.get('h66:control:synthetic').obligations[index], 'native restoration saved before publishing');
-      log.push({ native: index, value: Number(payload), now }); values[index] = Number(payload);
+      log.push({ native: index, value: Number(payload), now });
+      // A delivery hook models the gateway: it decides when the pump applies a write.
+      if (nativeDelivery) return nativeDelivery({ index, value: Number(payload), values, receive,
+        deliver: () => { values[index] = Number(payload); receive(index, values[index]); } });
+      values[index] = Number(payload);
       queueMicrotask(() => { now += nativeStepMs; receive(index, values[index]); });
     } }) : null;
   if (h66) { h66.setConnected(true); for (const [index, value] of Object.entries(values)) receive(index, value); }
@@ -994,6 +998,43 @@ test('an immediate recovery start raises ROOM once and returns it when the compr
   assert.equal(r.values['0203'], 19, 'one start per recovery');
   assert.deepEqual(events.filter(row => row.type === 'heating-recovery-start').map(row => [row.detail.outcome, row.detail.reason ?? null]),
     [['started', null], ['ended', 'compressor-started']]);
+});
+
+test('a late recovery-start ROOM write is restored as the controller write, never adopted as native', async t => {
+  // Reproduces a gateway that queued the boost past its confirmation deadline,
+  // answered the restore from its unchanged cache, then applied the boost.
+  let gateway = 'hold-boost', deliverBoost = null;
+  const events = [];
+  const r = rig(t, { config: startConfig, nativeDelivery: ({ index, value, deliver }) => {
+    if (index === '0203' && gateway === 'hold-boost' && value === 22) { deliverBoost = deliver; gateway = 'cached-room'; return; }
+    if (index === '0203' && gateway === 'cached-room') return; // GETALL replies from the unchanged cache.
+    queueMicrotask(deliver);
+  } });
+  r.store.event = (type, detail, at) => events.push({ type, detail, at });
+  await idleAfterReduction(r);
+  await r.run('recovery', 1_800_000, startHold);
+  r.advance(30_000);
+  const attempted = await r.run('recovery', 1_800_000, startHold);
+  assert.equal(attempted.native.recoveryStart.reason, 'command-failed');
+  assert.equal(r.executor.status().recoveryStart.reason, 'command-failed');
+  await r.run('recovery', 1_800_000, startHold);
+  assert.equal(r.h66.status().obligations['0203'], undefined, 'the unchanged cached report confirmed the restore');
+  assert.equal(r.values['0203'], 19);
+  gateway = 'normal';
+  deliverBoost();
+  for (let i = 0; i < 100 && (r.h66.status().obligations['0203'] || r.values['0203'] !== 19); i++)
+    await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(r.values['0203'], 19, 'the delayed boost returns to the native ROOM');
+  const status = r.h66.status();
+  assert.equal(status.obligations['0203'], undefined);
+  assert.equal(status.externalChangeRevision, 0, 'a controller write is not an external native change');
+  assert.equal(status.phase, 'recovery', 'the recovery hold keeps its phase');
+  assert.ok(status.obligations['0212'], 'the recovery hold keeps its other owned settings');
+  assert.equal(status.restorationPending, false);
+  assert.equal(r.saved.get('h66:control:synthetic').tariffRoom.normalC, 19, 'the delayed boost never becomes the normal ROOM');
+  assert.equal(r.saved.get('h66:control:synthetic').unresolvedWrites, undefined);
+  assert.deepEqual(events.filter(row => row.type.startsWith('h66-late') || row.type === 'h66-external-setting-preserved')
+    .map(row => [row.type, row.detail.value, row.detail.baseline]), [['h66-late-write-restored', 22, 19]]);
 });
 
 test('a recovery start ends at its time limit and is skipped while the compressor already runs', async t => {

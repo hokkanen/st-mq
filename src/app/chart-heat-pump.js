@@ -1,5 +1,5 @@
 import { H66_MAX_AGE_MS } from '../domain/reading-freshness.js';
-import { auxiliaryPowerFromOutput } from '../domain/telemetry.js';
+import { auxiliaryPowerFromOutput, validAuxiliaryStages } from '../domain/telemetry.js';
 import { selectedCoverageSpan } from '../storage/coverage-history.js';
 
 export const HEAT_PUMP_CONFIG_EVENT = 'heat-pump-power-config';
@@ -10,7 +10,8 @@ const parse = (text, fallback) => { try { return JSON.parse(text); } catch { ret
 
 function powerConfiguration(value) {
   if (value?.version !== 1 || CONFIG_KEYS.some(key => !Number.isFinite(value[key]) || value[key] < 0)
-    || value.heatPumpCompressorKw <= 0 || value.auxRatedKw <= 0) return null;
+    || value.heatPumpCompressorKw <= 0 || value.auxRatedKw <= 0
+    || Object.hasOwn(value, 'auxStageKw') && !validAuxiliaryStages(value.auxStageKw, value.auxRatedKw)) return null;
   return value;
 }
 
@@ -19,7 +20,10 @@ function powerConfiguration(value) {
  * restart-safe deduplication marker. No model estimate is captured here. */
 export function recordHeatPumpConfiguration(store, input, config, at) {
   if (input === 'offline') return;
-  const value = { input, version: 1, ...Object.fromEntries(CONFIG_KEYS.map(key => [key, config[key]])) };
+  // A measured AUX stage table is recorded only when configured, so nominal
+  // installations keep their existing assumption records.
+  const value = { input, version: 1, ...Object.fromEntries(CONFIG_KEYS.map(key => [key, config[key]])),
+    ...(config.auxStageKw != null ? { auxStageKw: [...config.auxStageKw] } : {}) };
   if (!powerConfiguration(value)) throw new TypeError('Invalid historical heat-pump power assumptions');
   const key = `heat-pump-power-config:${input === 'simulated' ? 'simulated' : 'physical'}`;
   if (JSON.stringify(store.getState(key)) === JSON.stringify(value)) return;
@@ -114,7 +118,7 @@ export function* historicalHeatPumpIntervals({ store, range, now, input }) {
       const usable = config && Number.isFinite(compressor?.value) && Number.isFinite(auxiliary?.value)
         && compressor.until > at && auxiliary.until > at;
       const kw = usable ? compressor.value * (config.heatPumpCompressorKw + config.circulationKw)
-        + auxiliaryPowerFromOutput(auxiliary.value, config.auxRatedKw).kw : null;
+        + auxiliaryPowerFromOutput(auxiliary.value, config.auxRatedKw, config.auxStageKw ?? null).kw : null;
       yield { start: at, end: next, kw, configId,
         quality: kw === null ? 'missing' : input === 'simulated' ? 'simulated-estimate' : 'nominal-power-estimate' };
       at = next;

@@ -937,7 +937,11 @@ Preheat does not stack temperature boosts or start continuous
 DHWR. A deliberate native ROOM edit supersedes an active manual preheat boost;
 changing a different native parameter leaves the boost's restoration duty intact.
 Automatic heating cycles must finish restoring before ordinary parameter edits
-can proceed. Unconfirmed native edits are not replayed or rolled back; the live
+can proceed; a cycle whose settings are restored and whose outcome is still being
+assessed does not block an edit. A confirmed edit that changes a value is a
+native-setting change: plans and cycles made from the previous settings are
+reassessed. Delayed controller writes are restored, not adopted, as described in
+[H66 setup](h66-mqtt.md#verify-native-settings-and-temporary-heating-restoration). Unconfirmed native edits are not replayed or rolled back; the live
 pump reading establishes their actual result.
 A tariff request is verified from fresh configured relay readback received after
 the request. Native Shelly control uses Switch.Set followed by Switch.GetStatus;
@@ -967,7 +971,9 @@ does not establish that a nonstandard installation has identical hydraulic paths
 The configured auxiliary rating converts `3104` into estimated kW. With a
 verified 9 kW installation, nominal thirds represent 3, 6 and 9 kW. The DHP-H 10
 model name alone does not establish the electrical heater rating; other electrical
-versions differ. Outputs within two percentage points of a nominal third are
+versions differ. A measured `controller.auxiliary_stage_kw` table replaces the
+nominal thirds when stages differ, and its highest stage is the auxiliary
+capacity used for planning. Outputs within two percentage points of a nominal third are
 mapped to the corresponding nominal power; other values use proportional power.
 This mapping remains an estimate, not separately observed relay stages or metering.
 

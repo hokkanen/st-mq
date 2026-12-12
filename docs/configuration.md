@@ -29,6 +29,22 @@ operation. It contributes no modeled room heat or space-heating savings credit.
 **Home heat model** discloses the pump assumptions retained in the selected model;
 these values do not replace historical configuration revisions.
 
+`controller.auxiliary_rated_kw` (default 9 kW) is the electrical rating of the
+inline auxiliary heater. H66 output thirds (34, 66 and 100 %) are its three
+stages, estimated by default at thirds of the rating. When the installed stages
+differ, set `controller.auxiliary_stage_kw` to their measured electrical power,
+for example `[3, 3, 6]`: three non-decreasing kW values within the rating.
+The default empty list keeps nominal thirds. Measure each stage from the
+property meter with other large loads steady; a stage that adds no draw over the
+previous one has the same power. Other output percentages interpolate between
+stages, and the highest stage is the auxiliary capacity used for planning.
+
+The stage table applies to auxiliary power estimates, Heat pump charts, planning
+and committed learning from the configuration revision that sets it; it is
+recorded with the dated power assumptions and does not reinterpret earlier
+recorded estimates. Changing the rating or the stage table restarts the Home
+learning evidence window while keeping learned thermal parameters.
+
 Home indoor weights belong to `controller.indoor_sensor_weights`. The default
 empty map selects configured indoor membership with relative weights Upstairs 1,
 Downstairs 1 and Bedroom 2, giving 25% / 25% / 50% when all three are configured.

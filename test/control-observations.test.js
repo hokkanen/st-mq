@@ -46,6 +46,15 @@ test('heat-pump evidence records meter precedence, observed operation, model fal
   assert.equal(missing.powerKw, null);
 });
 
+test('live AUX estimates and their records use the measured stage table', () => {
+  const staged = { ...config, auxStageKw: [3, 3, 6] };
+  const at = output => sample({ config: staged, checkpoint: { model: initialAdaptiveModel(staged), baselineC: 21 },
+    latest: { compressor_active: reading(1), auxiliary_output: reading(output) } });
+  assert.deepEqual([34, 66, 100].map(output => at(output).auxKw), [3, 3, 6]);
+  assert.equal(at(66).auxiliaryPowerBasis, 'configured-stage-power');
+  assert.equal(initialAdaptiveModel(staged).energy.auxiliaryKw, 6, 'AUX capacity is the highest stage');
+});
+
 test('stale or disconnected operation stays modelled and simulated energy stays simulated even with a meter', () => {
   const latest = { compressor_active: reading(1, { sourceTime: now - 6 * MINUTE }) };
   assert.equal(sample({ latest }).powerBasis, 'modelled');

@@ -7,6 +7,7 @@ import { heatingStrategy, heatingEconomics } from '../domain/heating-strategy.js
 import { CONTROL_DEFAULTS, COMFORT_DEFAULTS } from '../app/config.js';
 import { nativeRecoveryDelayHours, recoveryTreatmentKey } from '../domain/recovery-start.js';
 import { fireplaceInfluence, fireplaceRate } from '../domain/fireplace.js';
+import { auxiliaryCapacityKw } from '../domain/telemetry.js';
 import { trialOpportunity, trialInformation, automaticTrialBlock } from './heating-trials.js';
 import { LEARNING_ALGORITHM } from '../domain/learning-contract.js';
 import { homePlanningState, initialActionResponse } from '../domain/home-model.js';
@@ -349,10 +350,11 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     const blocked = equipment.nativeAuxAllowed === false || !native && phase === 'reduction' && equipment.h66Available || compressorRecovery;
     const risk = blocked ? 0 : Math.max(thresholdRisk, hysteresisRisk, capacityRisk, priorRisk);
     const observedNormalAuxKw=!blocked&&phase==='normal'&&preliminary.compressorDuty>=.01?normalAuxiliaryKw:0;
-    const auxKw = Math.min(c.auxRatedKw, Math.max(observedNormalAuxKw,
-      c.auxRatedKw*risk*(model.energy?.auxiliaryRiskScale??1))*(c.scenarioAuxScale??1));
+    const auxCapacityKw = auxiliaryCapacityKw(c.auxRatedKw, c.auxStageKw);
+    const auxKw = Math.min(auxCapacityKw, Math.max(observedNormalAuxKw,
+      auxCapacityKw*risk*(model.energy?.auxiliaryRiskScale??1))*(c.scenarioAuxScale??1));
     return { ...stepThermal(before, { ...inputs, auxKw }, dt), auxKw,
-      nativeProjection, auxiliaryRisk:Math.max(risk,observedNormalAuxKw/c.auxRatedKw),
+      nativeProjection, auxiliaryRisk:Math.max(risk,observedNormalAuxKw/auxCapacityKw),
       source: estimateHeatPumpPerformance({ ...model.performance, supplyC: inputs.supplyC, brineC: inputs.brineC }),
       equipmentBasis: duty.basis, uncertaintyDuty: duty.uncertaintyDuty, recoveryCompressorOnly: compressorRecovery,
       recoveryHoldActive:policy?.recoveryHoldActive ?? false, recoveryHoldUntil:policy?.recoveryHoldUntil ?? null };
@@ -650,7 +652,7 @@ export function trialEnvelope({ schedule, initialState, targetC, intervals, mode
             fireplaceKgPerHour: fireplaceRate(equipment.fireplaceEvents ?? [], cursor, stepEnd),
             targetC, phase: 'normal', supplyC, brineC: equipment.brineC,
             floorOverrideMode: charging && schedule.floorOverride ? 'on' : 'off', treatmentKey: 'normal',
-            ...(charging ? { compressorDuty: 1, auxKw: equipment.nativeAuxAllowed === false ? 0 : config.auxRatedKw }
+            ...(charging ? { compressorDuty: 1, auxKw: equipment.nativeAuxAllowed === false ? 0 : auxiliaryCapacityKw(config.auxRatedKw, config.auxStageKw) }
               : { auxKw: 0 }) };
           // Normal demand after release avoids inventing continuous maximum heat.
           // The charged states persist, allowing their delayed indoor peak to emerge.

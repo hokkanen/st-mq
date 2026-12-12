@@ -116,6 +116,20 @@ restoration duty after reconnect or restart. An uncertain temporary write requir
 an explicit baseline write and matching new readback before that duty is cleared;
 an earlier baseline report is insufficient. Matching late readback after an
 actual restoration dispatch clears the duty without resending the same setting.
+
+The gateway can apply a controller write after its readback deadline, including
+after an unchanged `GETALL` report has confirmed the following restoration. For
+one hour after such an unresolved dispatch, a report of that written value is the
+controller's own late write: ST-MQ records **Delayed heat-pump write restored**
+and returns only that register to its native value through the ordinary
+restoring write and readback. A late write is never an external change, a new
+native baseline or the normal tariff ROOM, and it leaves other held settings and
+the current phase in place. The native return target follows a confirmed owner
+edit, an external change and, while no obligation owns the register, any other
+report; a reduced-tariff ROOM is never that target. Readback of the same value
+from a later confirmed write resolves the earlier delivery. After the hour, a
+report is attributed as usual, so a panel change to exactly the written value
+within that hour is restored as well.
 Restoration requires the application
 and gateway connection; H66 has no documented device-side expiry.
 Resolve failed readback or pending restoration before enabling automatic control.

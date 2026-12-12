@@ -717,7 +717,7 @@ export function getChartData({ store, input = 'offline', contract = null, market
         if (!atRows.has('auxiliary_power') && lines.auxiliary_power) {
           let kw = null;
           try { const raw = chartRaw(row), capacity = raw?.ratedPowerKw;
-            if (verified(row) && Number.isFinite(capacity) && capacity > 0) kw = auxiliaryPowerFromOutput(value, capacity)?.kw ?? null;
+            if (verified(row) && Number.isFinite(capacity) && capacity > 0) kw = auxiliaryPowerFromOutput(value, capacity, raw.stageKw ?? null)?.kw ?? null;
           } catch { /* Never assume installed heater capacity. */ }
           lines.auxiliary_power.add(time, kw, coverageMetadata);
         }

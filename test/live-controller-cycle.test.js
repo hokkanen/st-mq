@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import { Store } from '../src/storage/store.js';
 import { replayLearningJournal, LEARNING_ALGORITHM } from '../src/app/committed-learning.js';
 import { Engine } from '../src/app/engine.js';
-import { validateSettings, CONTROL_DEFAULTS } from '../src/app/config.js';
+import { validateSettings, CONTROL_DEFAULTS, controlConfiguration } from '../src/app/config.js';
 import { initialAdaptiveModel, restoreAdaptiveCheckpoint } from '../src/control/adaptive-learning.js';
 import { chooseCycle, evaluateCycle } from '../src/control/planner.js';
 import { reviseHeatingCycle } from '../src/control/heating-continuation.js';
 import { createH66Controller } from '../src/control/h66.js';
-import { createH66Decoder, auxiliaryPowerFromOutput } from '../src/domain/telemetry.js';
+import { createH66Decoder, auxiliaryPowerFromOutput, auxiliaryCapacityKw } from '../src/domain/telemetry.js';
 
 const HOUR = 3_600_000;
 
@@ -424,6 +424,24 @@ test('direct native settings survive automatic controller updates without an exp
   r.engine.dispatchPending = null;
 });
 
+test('an owner can correct a native setting while a restored cycle is still being assessed', async t => {
+  const r = setup(t, { automationEnabled: false }), native = r.native();
+  r.engine.tick(); await r.settle();
+  const plan = r.plan();
+  r.engine.cycles.start(plan, { timestamp: r.now, indoorC: 21.2, phase: 'recovery' }, r.now, { executed: true });
+  r.engine.pendingPlan = null;
+  assert.ok(r.engine.cycles.active());
+  assert.deepEqual(native.h66.status().obligations, {}, 'nothing remains to restore');
+  const changed = await r.engine.setH66Setting({ register: '0203', value: 20 });
+  assert.equal(changed.h66.lastManual.confirmed, true);
+  assert.equal(native.values['0203'], 20);
+  assert.equal(native.h66.status().externalChangeRevision, 1, 'the active cycle is reassessed from the new native value');
+  // Owned temporary overrides must still finish restoring before an edit.
+  await native.h66.writeSettings({ '0212': 40 }, { expiresAt: r.now + 60_000 });
+  await assert.rejects(r.engine.setH66Setting({ register: '0203', value: 21 }), /restoration/);
+  assert.equal(native.values['0203'], 20);
+});
+
 test('ending a price-control pause preserves permanent native edits made during it', async t => {
   const r = setup(t, { automationEnabled: false }), native = r.native();
   r.engine.setTemporary({ pauseUntil: new Date(r.engine.clock() + 15 * 60_000).toISOString() }); await r.settle();
@@ -766,6 +784,23 @@ test('manual ROOM change preserves the aggregate reference and learned physics w
 test('near-third H66 output maps to nominal stages and other percentages stay explicitly proportional',()=>{
   assert.deepEqual([0,33,67,100].map(p=>auxiliaryPowerFromOutput(p).kw),[0,3,6,9]);
   assert.deepEqual(auxiliaryPowerFromOutput(50),{kw:4.5,stage:null,basis:'proportional-output-estimate'});
+});
+
+test('a measured AUX stage table replaces nominal thirds, including equal adjacent stages',()=>{
+  const stages=[3,3,6];
+  assert.deepEqual([0,34,66,100].map(p=>auxiliaryPowerFromOutput(p,9,stages).kw),[0,3,3,6]);
+  assert.deepEqual(auxiliaryPowerFromOutput(66,9,stages),{kw:3,stage:2,basis:'configured-stage-power'});
+  assert.deepEqual(auxiliaryPowerFromOutput(83.3,9,stages).basis,'proportional-output-estimate');
+  assert(Math.abs(auxiliaryPowerFromOutput(83.3,9,stages).kw-4.497)<1e-9,'other percentages interpolate between stages');
+  assert.deepEqual(auxiliaryPowerFromOutput(66,9,null),auxiliaryPowerFromOutput(66,9));
+  assert.equal(auxiliaryCapacityKw(9,stages),6); assert.equal(auxiliaryCapacityKw(9),9);
+  for (const invalid of [[3,6],[3,2,6],[3,3,10],[0,3,6],[3,3,Number.NaN],3])
+    assert.equal(auxiliaryPowerFromOutput(34,9,invalid),null,'an invalid stage table never assumes capacity');
+  assert.deepEqual(controlConfiguration({auxiliary_stage_kw:stages}).auxStageKw,stages);
+  assert.equal(controlConfiguration({auxiliary_stage_kw:[]}).auxStageKw,null);
+  assert.equal(controlConfiguration({}).auxStageKw,null);
+  for (const invalid of [[3,6],[3,2,6],[3,3,10],'3'])
+    assert.throws(()=>controlConfiguration({auxiliary_stage_kw:invalid}),/three non-decreasing/);
 });
 
 test('admin scenario consent uses effective limits for exactly the reviewed cycle and keeps learning exposure context', async t => {

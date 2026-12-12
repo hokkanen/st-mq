@@ -1,6 +1,6 @@
 import { predictThermalStep } from '../control/adaptive-learning.js';
 import { estimateHeatPumpPerformance } from '../domain/heat-pump-performance.js';
-import { auxiliaryPowerFromOutput } from '../domain/telemetry.js';
+import { auxiliaryCapacityKw, auxiliaryPowerFromOutput } from '../domain/telemetry.js';
 import { observationTimeAdmitted } from '../domain/time-evidence.js';
 import { H66_SETTING_LIMITS } from '../domain/heating-control-state.js';
 
@@ -106,7 +106,7 @@ export function controlObservations({ latest, now, observations, outlook, checkp
   const compressorDuty = observations.actual?.source === 'simulation' ? observations.actual.compressorDuty
     : compressor ?? predicted?.compressorDuty ?? null;
   const auxiliaryObserved = output !== null || observations.actual?.source === 'simulation';
-  const auxiliaryPower = auxiliaryPowerFromOutput(output, config.auxRatedKw);
+  const auxiliaryPower = auxiliaryPowerFromOutput(output, config.auxRatedKw, config.auxStageKw);
   const auxKw = observations.actual?.source === 'simulation' ? observations.actual.auxKw ?? 0 : auxiliaryPower?.kw ?? null;
   // A dedicated power observation may replace nominal component estimates. Whole-house current never does.
   const meter = fresh('heat_pump_meter_power');
@@ -116,7 +116,7 @@ export function controlObservations({ latest, now, observations, outlook, checkp
   const powerInput = meter ?? (powerBasis === 'observed' ? fresh('compressor_active') : null);
   const source = estimateHeatPumpPerformance({ supplyC: supply, brineC: equipment.brineC, modelConfirmed: config.heatPumpModelConfirmed });
   const powerKw = meter ? meter.value : finite(compressorDuty) ? compressorDuty * source.electricalKw
-    + (auxKw ?? (currentMode === 2 ? 0 : (phase === 'recovery' ? 0.03 : 0.015) * config.auxRatedKw * (checkpoint.model.energy.auxiliaryRiskScale ?? 1)))
+    + (auxKw ?? (currentMode === 2 ? 0 : (phase === 'recovery' ? 0.03 : 0.015) * auxiliaryCapacityKw(config.auxRatedKw, config.auxStageKw) * (checkpoint.model.energy.auxiliaryRiskScale ?? 1)))
     + (source.pumpsIncluded ? 0 : config.circulationKw * compressorDuty) : null;
   const priceRow = outlook.prices.find(row => row.start <= now && row.end > now);
   const price = priceRow?.allInCentsPerKWh ?? null;

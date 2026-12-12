@@ -9,11 +9,18 @@ const HOUR = 3_600_000;
 const MAX_PAUSE_MS = 366 * 24 * HOUR;
 const MAX_TIMER_MS = 2_147_483_647;
 const SETTINGS = ['0203', '0212', '0208', '2201'];
+/** A dispatched but unconfirmed controller write may still reach the pump. The
+ * gateway has delivered such writes about a minute late; this bound keeps its
+ * value attributable to the controller long after any observed delay. */
+export const H66_UNRESOLVED_WRITE_MS = HOUR;
+const MAX_UNRESOLVED_WRITES = 4;
 const LIMITS = H66_SETTING_LIMITS;
 export const H66_WRITABLE_REGISTERS = Object.freeze([...SETTINGS]);
 const timestamp = value => typeof value === 'number' ? value : Date.parse(value);
 const copy = value => structuredClone(value);
 const equal = (a, b) => Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < 0.005;
+const withinLimits = (index, value) => Number.isFinite(value) && value >= H66_SETTING_LIMITS[index][0]
+  && value <= H66_SETTING_LIMITS[index][1] && (index !== '2201' || Number.isInteger(value));
 function failure(code, message) { return Object.assign(new Error(message), { code }); }
 function validateValues(values) {
   if (!values || typeof values !== 'object' || Array.isArray(values) || !Object.keys(values).length)
@@ -69,6 +76,9 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
   let compressorState = null;
   const readings = new Map(), pending = new Map();
   const nativeDispatches = new Map();
+  // Registers whose late controller write must return to its native baseline.
+  // The obligation itself is durable; restart restores every remaining obligation.
+  const lateRestores = new Set();
   let manualDispatch = null;
   const writes = createWriteScope({ closeTimeoutMs: closeWriteTimeoutMs,
     runWrite: (operation, options) => store.runWrite ? store.runWrite(operation, options) : Promise.resolve().then(operation) });
@@ -88,6 +98,65 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
     return writes.run(commit, { priority: 'control', ...options });
   };
   const saveResult = result => writeState(() => { state.lastResult = { ...result, at: clock() }; });
+  // Controller writes whose MQTT dispatch is known but whose readback missed its
+  // deadline. Their values stay attributable to this controller, so a delayed
+  // gateway delivery is never mistaken for an independent native edit. Updates
+  // replace the record object so transaction rollback keeps the prior value.
+  const unresolvedEntries = (index, now = clock()) =>
+    (state.unresolvedWrites?.[index] ?? []).filter(entry => entry.until > now);
+  function setUnresolved(index, entries) {
+    const next = { ...(state.unresolvedWrites ?? {}) };
+    if (entries.length) next[index] = entries; else delete next[index];
+    if (Object.keys(next).length) state.unresolvedWrites = next; else delete state.unresolvedWrites;
+  }
+  function recordUnresolved(index, value, baseline, dispatchedAt) {
+    const entries = unresolvedEntries(index).filter(entry => !equal(entry.value, value));
+    entries.push({ value, baseline, dispatchedAt, until: dispatchedAt + H66_UNRESOLVED_WRITE_MS });
+    setUnresolved(index, entries.slice(-MAX_UNRESOLVED_WRITES));
+  }
+  /** A confirmed native value supersedes the return target of earlier
+   * unresolved writes; a confirmed matching value resolves that write. */
+  function rebaseUnresolved(index, baseline, resolvedValue = baseline) {
+    if (!state.unresolvedWrites?.[index]) return;
+    setUnresolved(index, unresolvedEntries(index).filter(entry => !equal(entry.value, resolvedValue))
+      .map(entry => ({ ...entry, baseline })));
+  }
+  /** A report equal to an unresolved controller write, received after its
+   * dispatch, is that write arriving late. It never becomes a native baseline,
+   * tariff ROOM reference or external change; the register returns to its
+   * native value through the ordinary restoring write and readback path. */
+  function settleLateWrite(reading) {
+    const index = reading.register, saved = state.unresolvedWrites?.[index];
+    if (!reading.usableForControl || !saved) return false;
+    const entries = unresolvedEntries(index);
+    const entry = entries.find(item => equal(item.value, reading.value) && reading.receivedAt >= item.dispatchedAt);
+    if (!entry) {
+      // Without an owning obligation, an independent report is the current native
+      // value and the return target. A reduced-tariff ROOM is transient and is
+      // never a baseline, as for Preheat and recovery starts.
+      const independent = !state.obligations[index] && withinLimits(index, reading.value)
+        && (index !== '0203' || liveTariff()?.mode === 'normal');
+      const next = independent ? entries.map(item => equal(item.baseline, reading.value) ? item : { ...item, baseline: reading.value }) : entries;
+      if (next.length !== saved.length || next.some((item, i) => item !== saved[i])) { setUnresolved(index, next); persist(); }
+      return false;
+    }
+    setUnresolved(index, entries.filter(item => item !== entry));
+    const obligation = state.obligations[index];
+    // The current owner still requests this value, or the pump already holds
+    // its native value: the delayed delivery changes nothing.
+    if (obligation ? equal(obligation.expected, reading.value) : equal(entry.baseline, reading.value)) { persist(); return 'unchanged'; }
+    const baseline = obligation?.baseline ?? entry.baseline;
+    if (obligation) state.obligations[index] = { ...obligation, previousValue: reading.value };
+    else {
+      state.baseline[index] = baseline; state.requested[index] = reading.value;
+      state.obligations[index] = { baseline, expected: reading.value, previousValue: baseline, originalAt: clock(),
+        requestedAt: clock(), requestedRevision: reading.revision, confirmed: true, confirmedAt: reading.receivedAt, restoring: false };
+    }
+    lateRestores.add(index);
+    noteResult({ status: 'late-write', register: index, restorationPending: true });
+    event('h66-late-write-restored', { register: index, value: reading.value, baseline, dispatchedAt: entry.dispatchedAt });
+    return 'restore';
+  }
   const current = (index, now = clock()) => {
     const reading = readings.get(index);
     const age = now - (reading?.observedAt ?? reading?.receivedAt);
@@ -273,7 +342,7 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
     }
   }
   function queueReconciliation() {
-    if (closed || !connected || !restoreRequired) return;
+    if (closed || !connected || !restoreRequired && !lateRestores.size) return;
     // A missing register can report while another restoration is awaiting its
     // readback. Revisit that new evidence once the active operation releases.
     if (active) { reconcileAfterActive = true; return; }
@@ -281,7 +350,7 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
     reconcileQueued = true;
     queueMicrotask(async () => {
       reconcileQueued = false;
-      if (!closed && !active && connected && restoreRequired) {
+      if (!closed && !active && connected && (restoreRequired || lateRestores.size)) {
         try { await reconcile({ now: clock() }); } catch { /* Remaining obligation is visible and retried on new telemetry. */ }
       }
     });
@@ -456,6 +525,7 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
         delete written.dispatchedAt; delete written.dispatchedRevision; delete written.confirmedAt;
         state.obligations[index] = written;
         state.requested[index] = value;
+        if (!restoring) lateRestores.delete(index);
         attempt = createControlAttempt({ store, context: 'heat-pump-command' });
         attempt.storageWaiting(true);
         return written;
@@ -489,6 +559,9 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
           if (restoring) delete state.obligations[index];
           else state.obligations[index] = { ...writtenObligation, confirmed: true, confirmedAt: readback.receivedAt };
         }
+        // Readback of this value resolves an earlier delivery of the same value
+        // only; other unresolved values may still arrive and remain attributable.
+        if (state.unresolvedWrites?.[index]) setUnresolved(index, unresolvedEntries(index).filter(entry => !equal(entry.value, value)));
         if (restoring && index === '0203' && !state.obligations[index]) state.manualPreheat = null;
       });
       changes.push(index);
@@ -503,6 +576,8 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
             if (state.obligations[index] === writtenObligation)
               state.obligations[index] = { ...writtenObligation,
                 dispatchedAt: error.dispatchedAt, dispatchedRevision: error.dispatchedRevision };
+            // Delivery remains possible after the deadline; keep the value ours.
+            recordUnresolved(index, value, writtenObligation.baseline, error.dispatchedAt);
           });
         throw error;
       }
@@ -512,10 +587,10 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
     armExpiry();
     return changes;
   }
-  async function restoreInternal({ now = clock(), reason = 'restore-normal', phase = 'normal' } = {}) {
+  async function restoreInternal({ now = clock(), reason = 'restore-normal', phase = 'normal', only = null } = {}) {
     const values = {}, restoreTokens = {};
     await writeState(() => {
-      const remaining = Object.keys(state.obligations);
+      const remaining = Object.keys(state.obligations).filter(index => !only || only.includes(index));
       if (remaining.length) requireConnection(clock());
       for (const index of SETTINGS.filter(index => remaining.includes(index))) {
         const observed = current(index, clock()), obligation = state.obligations[index];
@@ -534,8 +609,16 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
       if (!state.obligations['0203']) state.manualPreheat = null;
     });
     const changed = Object.keys(values).length ? await apply(values, { now, reason, restoring: true, restoreTokens }) : [];
+    if (only) return writeState(() => {
+      for (const index of only) if (!state.obligations[index]) lateRestores.delete(index);
+      const result = { status: only.some(index => state.obligations[index]) ? 'pending' : 'confirmed', phase: state.phase,
+        changed, restorationPending: restoreRequired || lateRestores.size > 0 };
+      state.lastResult = { ...result, at: clock() };
+      return result;
+    });
     const result = await writeState(() => {
       restoreRequired = Object.keys(state.obligations).length > 0;
+      if (!restoreRequired) lateRestores.clear();
       state.phase = restoreRequired ? 'restoration-pending' : phase;
       if (!restoreRequired) { state.baseline = {}; state.requested = {}; state.expiresAt = null; state.pauseId = null; state.manualPreheat = null; state.manualMode = null; }
       const result = { status: restoreRequired ? 'pending' : 'confirmed', phase: state.phase, changed, restorationPending: restoreRequired };
@@ -552,8 +635,11 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
   async function reconcile({ now = clock() } = {}) {
     if (state.expiresAt != null && (timestamp(state.expiresAt) <= now
       || elapsedExpiry && elapsedExpiry.end <= monotonicClock())) restoreRequired = true;
-    if (!restoreRequired) return { status: 'unchanged', phase: state.phase };
-    return restore({ now, reason: 'expiry-or-reconnect' });
+    if (restoreRequired) return restore({ now, reason: 'expiry-or-reconnect' });
+    // A late controller write returns only its own register; other held
+    // settings and the current phase keep their owners.
+    if (lateRestores.size) return exclusive(() => restoreInternal({ now, reason: 'late-write', only: [...lateRestores] }), false);
+    return { status: 'unchanged', phase: state.phase };
   }
   async function writeSettings(values, { now = clock(), reason = 'explicit-test', expiresAt } = {}) {
     return exclusive(async () => {
@@ -582,6 +668,14 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
         state.expiresAt = null; state.pauseId = null; state.manualMode = null; restoreRequired = false;
       }
     }
+    // A confirmed owner edit is the new native value: it invalidates plans made
+    // from the previous settings and becomes the return target of earlier
+    // unresolved controller writes.
+    if (!equal(request.previousValue, request.value)) {
+      state.externalChangeRevision = (state.externalChangeRevision ?? 0) + 1;
+      state.externalChangeAt = clock();
+    }
+    rebaseUnresolved(register, readback.value);
     const { code, error, ...receipt } = request;
     state.lastManual = { ...receipt, status: 'confirmed', confirmed: true,
       sent: Number.isFinite(dispatchedAt) ? true : request.sent,
@@ -811,7 +905,9 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
     const prior = readings.get(reading.register);
     if (reading.usableForControl || !prior?.usableForControl) readings.set(reading.register, copy(reading));
     if (reading.usableForControl) lastPublicationAt = reading.receivedAt;
-    observeRoom(reading);
+    const lateWrite = !pending.get(reading.register) || !equal(reading.value, pending.get(reading.register).value)
+      ? settleLateWrite(reading) : false;
+    if (lateWrite !== 'restore') observeRoom(reading);
     if (state.tariffRoom !== beforeContext) persist();
     if (reading.usableForControl)
       afterCommit(() => { committedRevisions.set(reading.register, Math.max(committedRevisions.get(reading.register) ?? -1, reading.revision)); });
@@ -838,10 +934,11 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
     const watched = !obligation && !Boolean(state.manualMode)
       && ['preheat', 'reduction', 'recovery'].includes(state.phase)
       && Object.hasOwn(state.requested, reading.register);
-    if (!waiter && reading.usableForControl && (obligation?.confirmed && !equal(reading.value, obligation.expected)
+    if (!waiter && !lateWrite && reading.usableForControl && (obligation?.confirmed && !equal(reading.value, obligation.expected)
       || watched && !equal(reading.value, state.requested[reading.register]))) {
       delete state.obligations[reading.register];
       state.baseline[reading.register] = reading.value;
+      rebaseUnresolved(reading.register, reading.value);
       state.externalChangeRevision=(state.externalChangeRevision??0)+1;
       state.externalChangeAt=clock();
       if (!state.manualMode) { state.phase = 'external-change'; restoreRequired = true; }
@@ -881,7 +978,7 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
       externalChangeRevision:state.externalChangeRevision??0,externalChangeAt:state.externalChangeAt??null,
       lastPublicationAt, maxAgeMs, timeBasis: 'mqtt-received-unless-source-time-provided',
       sensorMeasurementTimeKnown: false, baseline: copy(state.baseline), requested: copy(state.requested),
-      expiresAt: state.expiresAt, pauseId: state.pauseId ?? null, restorationPending: restoreRequired || state.phase === 'restoration-pending',
+      expiresAt: state.expiresAt, pauseId: state.pauseId ?? null, restorationPending: restoreRequired || lateRestores.size > 0 || state.phase === 'restoration-pending',
       obligations: copy(state.obligations), lastResult: copy(state.lastResult), lastTest: copy(state.lastTest ?? null), lastManual: copy(state.lastManual ?? null),
       preheatPreparation: copy(preparation), normalRoomReady: normalRoomReady(),
       manualPreheat: copy(state.manualPreheat ?? null),

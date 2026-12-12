@@ -1,12 +1,35 @@
 import { H66_MAX_AGE_MS } from './reading-freshness.js';
 import { instantMs } from './prices.js';
 
-export function auxiliaryPowerFromOutput(percent, ratedKw = 9) {
-  if (!Number.isFinite(percent) || percent < 0 || percent > 100 || !Number.isFinite(ratedKw) || ratedKw <= 0) return null;
-  const nearest = Math.round(percent / (100 / 3));
+/** A configured AUX stage table: the measured electrical power of H66 stages 1–3,
+ * non-decreasing and within the heater rating. */
+export function validAuxiliaryStages(stages, ratedKw) {
+  return Array.isArray(stages) && stages.length === 3 && Number.isFinite(ratedKw) && ratedKw > 0
+    && stages.every((kw, index) => Number.isFinite(kw) && kw > 0 && kw <= ratedKw && (index === 0 || kw >= stages[index - 1]));
+}
+/** Electrical power of each AUX stage: the configured table, otherwise nominal
+ * thirds of the heater rating. Invalid inputs never assume capacity. */
+export function auxiliaryStagesKw(ratedKw = 9, stageKw = null) {
+  if (!Number.isFinite(ratedKw) || ratedKw <= 0) return null;
+  if (stageKw == null) return [1, 2, 3].map(stage => stage / 3 * ratedKw);
+  return validAuxiliaryStages(stageKw, ratedKw) ? [...stageKw] : null;
+}
+/** Effective AUX electrical capacity: the power of the highest stage. */
+export function auxiliaryCapacityKw(ratedKw = 9, stageKw = null) {
+  return auxiliaryStagesKw(ratedKw, stageKw)?.[2] ?? null;
+}
+/** H66 3104 is a combined output percentage whose thirds are the heater stages.
+ * Stage power comes from the stage table; other percentages interpolate between
+ * stages and stay explicitly proportional estimates. */
+export function auxiliaryPowerFromOutput(percent, ratedKw = 9, stageKw = null) {
+  const stages = auxiliaryStagesKw(ratedKw, stageKw);
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100 || stages === null) return null;
+  const points = [0, ...stages], position = percent / (100 / 3);
+  const nearest = Math.round(position);
   const stage = Math.abs(percent - nearest * 100 / 3) <= 2 ? nearest : null;
-  return { kw: stage === null ? percent / 100 * ratedKw : stage / 3 * ratedKw, stage,
-    basis: stage === null ? 'proportional-output-estimate' : 'nominal-three-stage' };
+  const lower = Math.min(2, Math.floor(position));
+  const kw = stage !== null ? points[stage] : points[lower] + (points[lower + 1] - points[lower]) * (position - lower);
+  return { kw, stage, basis: stage === null ? 'proportional-output-estimate' : stageKw == null ? 'nominal-three-stage' : 'configured-stage-power' };
 }
 
 // MQTT uses engineering units; Modbus's fixed-point encoding is a different protocol.

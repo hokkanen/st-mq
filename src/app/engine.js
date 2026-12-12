@@ -1198,7 +1198,10 @@ export class Engine {
     if (!this.h66 || !['mqtt', 'providers'].includes(this.config.input)) throw new Error('H66 is not available.');
     if (!input || typeof input !== 'object' || Array.isArray(input)
       || Object.keys(input).some(key => !['register', 'value'].includes(key))) throw new Error('Choose an H66 register and value.');
-    if (this.dispatchPending || this.heatingTestBusy || this.cycles.active())
+    // An owner can always correct a native setting once the controller has no
+    // transition in flight. H66 itself refuses while owned overrides or their
+    // restoration remain; a confirmed change invalidates any active cycle.
+    if (this.dispatchPending || this.heatingTestBusy)
       throw new Error('Wait for the current heating operation to finish before changing a native setting.');
     this.heatingTestBusy = true;
     try {
@@ -2051,7 +2054,8 @@ export class Engine {
     const persist = (signal,value,unit,raw,quality=['estimated']) => this.recorder.record({source:'controller-estimate',device:input,signal,value,unit,sourceTime:now,receivedAt:now,quality,raw});
     if (input !== 'offline') {
       if (sample.auxiliaryObserved) persist('auxiliary_power',sample.auxKw,'kW',{basis:sample.auxiliaryPowerBasis,
-        nominalStage:sample.auxiliaryStage,ratedPowerKw:this.control.auxRatedKw,route:sample.auxRoute,verified:true,usableForControl:true});
+        nominalStage:sample.auxiliaryStage,ratedPowerKw:this.control.auxRatedKw,
+        ...(this.control.auxStageKw != null ? { stageKw: [...this.control.auxStageKw] } : {}),route:sample.auxRoute,verified:true,usableForControl:true});
     }
     const metrics = this.cycles.metrics(checkpoint.baselineC);
     if (input !== 'offline') this.cycles.snapshot(metrics,now,checkpoint.model.trainedAt ?? 'prior-v1');

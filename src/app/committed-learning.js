@@ -22,7 +22,7 @@ export { LEARNING_ALGORITHM } from '../domain/learning-contract.js';
 export const LEARNING_WINDOW_MS = 15 * 60_000;
 const HOUR = 3_600_000;
 const PHASES = ['normal', 'preheat', 'reduction', 'recovery'];
-const EQUIPMENT_KEYS = ['heatPumpCompressorKw', 'auxRatedKw', 'circulationKw', 'dhwrKw',
+const EQUIPMENT_KEYS = ['heatPumpCompressorKw', 'auxRatedKw', 'auxStageKw', 'circulationKw', 'dhwrKw',
   'compressorIntegralA1', 'compressorHysteresisC', 'auxIntegralA2', 'auxHysteresisC', 'a2Basis',
   'recoveryCompressorOnly', 'recoveryHoldMinutes', 'recoveryComfortMarginC',
   'dhwrPulseMinutes', 'heatPumpModelConfirmed', 'floorThermalPriors'];
@@ -34,7 +34,9 @@ const readingAge = (row, fallback) => row.source === 'husdata-h66' ? H66_MAX_AGE
 export function learningConfiguration(config = {}) {
   const resolved = { ...CONTROL_DEFAULTS, ...config,
     homeModel: { ...CONTROL_DEFAULTS.homeModel, ...config.homeModel } };
-  return Object.fromEntries(MODEL_KEYS.filter(key => resolved[key] !== undefined).map(key => [key, structuredClone(resolved[key])]));
+  // An absent AUX stage table leaves the configuration identity unchanged.
+  return Object.fromEntries(MODEL_KEYS.filter(key => resolved[key] !== undefined && !(key === 'auxStageKw' && resolved[key] === null))
+    .map(key => [key, structuredClone(resolved[key])]));
 }
 const canonicalLearningValue = input => Array.isArray(input) ? input.map(canonicalLearningValue) : input && typeof input === 'object'
   ? Object.fromEntries(Object.keys(input).sort().map(key => [key, canonicalLearningValue(input[key])])) : input;
@@ -350,7 +352,7 @@ export function committedLearningSample({ store, input, at, config = {}, windowM
     const observedCompressor = valueAt(compressor, start), observedRoute = valueAt(route, start);
     const compressorDuty = [0, 1].includes(observedCompressor) ? observedCompressor : null;
     const knownRoute = [0, 1].includes(observedRoute);
-    const auxiliaryPower = configuration ? auxiliaryPowerFromOutput(valueAt(auxiliary, start), configuration.auxRatedKw ?? 9) : null;
+    const auxiliaryPower = configuration ? auxiliaryPowerFromOutput(valueAt(auxiliary, start), configuration.auxRatedKw ?? 9, configuration.auxStageKw ?? null) : null;
     const auxKw = auxiliaryPower?.kw ?? null;
     const supplyC = valueAt(supply, start), brineC = valueAt(brine, start);
     const performance = estimateHeatPumpPerformance({ supplyC, brineC, modelConfirmed: configuration?.heatPumpModelConfirmed });
@@ -559,7 +561,7 @@ export function applyLearningRecord(checkpoint, entry, fireplaceContext = {}, { 
       initial.equipmentEpochAt = entry.at;
       initial.model.equipmentResponse = { phases: {}, validation: null };
       initial.model.forecastValidation = null;
-      const structuralChanged = ['auxRatedKw', 'heatPumpModelConfirmed', 'floorThermalPriors'].some(key =>
+      const structuralChanged = ['auxRatedKw', 'auxStageKw', 'heatPumpModelConfirmed', 'floorThermalPriors'].some(key =>
         learningVersion(previous[key] ?? null) !== learningVersion(configuration[key] ?? null));
       if (structuralChanged) {
         initial = resetThermalLearning(initial, configuration, entry.at, { measurementChanged: false });

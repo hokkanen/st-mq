@@ -67,6 +67,7 @@ const DEFINITIONS = {
   'heating-test-failed': ['home', 'Heating action failed', 'The requested heating action could not be confirmed.', { severity: 'error', evidence: 'Recorded command failure' }],
   'h66-settings-confirmed': ['home', 'Heat-pump settings confirmed', 'The heat-pump controller reported the requested native settings.', { evidence: 'Device readback' }],
   'h66-native-setting-confirmed': ['home', 'Heat-pump setting confirmed', 'The heat-pump controller reported the requested native value.', { evidence: 'Device readback' }],
+  'h66-late-write-restored': ['home', 'Delayed heat-pump write restored', 'An earlier controller write reached the heat pump after its confirmation deadline. It is not a native change; the setting returns to its native value.', { severity: 'warning', evidence: 'Native report after recorded dispatch' }],
   'h66-external-setting-preserved': ['home', 'Native heat-pump setting preserved', 'A separately observed native setting was preserved. Its actor is not established by this event.', { evidence: 'Native setting observation' }],
   'cycle-started': ['home', 'Heating cycle started', 'A planned heating cycle began. Its final outcome is assessed separately.', { evidence: 'Recorded controller cycle' }],
   'cycle-completed': ['home', 'Heating cycle ended', 'The cycle ended. Any saving is an assessment, not a separate measured physical outcome.', { evidence: 'Recorded cycle assessment' }],
@@ -170,7 +171,11 @@ export function presentGeneral(type, payload) {
       : typeof p.value === 'number' ? `${p.setting === 'fan' ? 'Speed' : 'Position'} ${p.value}` : values[p.value]));
   }
   if (type === 'garage-intent' && p.selection) out.details.push(...detail('Selection', lookup({ normal: 'Normal', away: 'Away' }, p.selection.mode)));
-  if (type.startsWith('h66-')) out.details.push(...detail('Setting', p.register ? register(p.register) : null), ...detail('Confirmed value', reading(p.value, ['0203', '0208', '0212'].includes(p.register) ? '°C' : '')));
+  const h66Unit = ['0203', '0208', '0212'].includes(p.register) ? '°C' : '';
+  if (type === 'h66-late-write-restored') out.details.push(...detail('Setting', p.register ? register(p.register) : null),
+    ...detail('Delayed value', reading(p.value, h66Unit)), ...detail('Native value restored', reading(p.baseline, h66Unit)),
+    ...detail('Original dispatch', validTime(p.dispatchedAt) ? new Date(p.dispatchedAt).toISOString() : null));
+  else if (type.startsWith('h66-')) out.details.push(...detail('Setting', p.register ? register(p.register) : null), ...detail('Confirmed value', reading(p.value, h66Unit)));
   if (type === 'h66-native-setting-confirmed') {
     out.details.push(...detail('Previous value', reading(p.previousValue, ['0203', '0208', '0212'].includes(p.register) ? '°C' : '')),
       ...detail('Original dispatch', validTime(p.dispatchedAt) ? new Date(p.dispatchedAt).toISOString() : null),

@@ -41,7 +41,7 @@ test('checkpoint digests match the original canonical JSON for active and archiv
 test('thermal equipment assumptions do not replace room measurements or reset their normal reference',t=>{
   const prior={...config,indoorSensorWeights:{indoor_temperature:.5,downstairs_temperature:.3,bedroom_temperature:.2},
     floorThermalPriors:{capacityKwhPerC:3.2,nativeCapacityKwhPerC:8.8}};
-  for(const change of [{floorThermalPriors:{capacityKwhPerC:3.2}},{auxRatedKw:6},{heatPumpModelConfirmed:true}]){
+  for(const change of [{floorThermalPriors:{capacityKwhPerC:3.2}},{auxRatedKw:6},{auxStageKw:[3,3,6]},{heatPumpModelConfirmed:true}]){
     const store=new Store(':memory:');t.after(()=>store.close());
     const reference=currentComfortReference(21.25,start),seed={version:1,samples:[],model:initialAdaptiveModel(prior),
       baselineC:21.25,comfortReference:reference};
@@ -68,6 +68,9 @@ test('committed configuration resolves every initial coefficient and owns its sn
   assert.deepEqual(overridden.homeModel, { ...DEFAULT_HOME_MODEL, lossPerHour: .02 });
   overridden.homeModel.lossPerHour = .03;
   assert.equal(learningConfiguration().homeModel.lossPerHour, DEFAULT_HOME_MODEL.lossPerHour);
+  assert.equal(Object.hasOwn(learningConfiguration(), 'auxStageKw'), false, 'nominal stages keep the existing configuration identity');
+  assert.equal(Object.hasOwn(learningConfiguration({ auxStageKw: null }), 'auxStageKw'), false);
+  assert.deepEqual(learningConfiguration({ auxStageKw: [3, 3, 6] }).auxStageKw, [3, 3, 6]);
 });
 function knownContext(store, at = start, changes = {}, configuration = config) {
   return recordLearningContext(store, 'mqtt', { phase: 'normal', regime: 'occupied', targetC: 21,
