@@ -635,6 +635,9 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
             return json(200, result);
           });
         }
+        if (req.method === 'POST' && url.pathname === '/api/heat-pump/power-corrections')
+          return await mutate(async (current, input, commit) =>
+            json(200, { correction: await commit(() => current.recordPowerCorrection(input)) }));
         if (req.method === 'POST' && url.pathname === '/api/settings/reload') {
           return await mutate(async (_engine, input) => {
             if (!reloadSettings) return json(409, { error: settingsReloadStatus().reason });

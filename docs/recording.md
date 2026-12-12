@@ -419,7 +419,10 @@ Requested hot-water circulation alone does not establish actual energy use.
 
 Power assumptions are recorded when first used and whenever they change, with
 an effective time and calculation version. Historical calculations use those
-saved assumptions instead of today's settings. Source verification, freshness
+saved assumptions instead of today's settings. A dated
+[AUX stage correction](configuration.md) replaces the saved stage power for its
+past interval in charts and energy totals without rewriting recorded values.
+Source verification, freshness
 and availability bound every reconstructed interval. Missing source data or
 missing historical power assumptions leave gaps; the chart does not fill them
 with live model predictions. The timing calculation uses the underlying

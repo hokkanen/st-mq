@@ -45,6 +45,21 @@ recorded with the dated power assumptions and does not reinterpret earlier
 recorded estimates. Changing the rating or the stage table restarts the Home
 learning evidence window while keeping learned thermal parameters.
 
+When a past interval ran with different stage power than was assumed, for
+example before a heater fault was found or after its repair, an admin can record
+a dated correction on the master:
+`POST /api/heat-pump/power-corrections` with
+`{"from":…,"to":…,"auxStageKw":[3,3,6],"reason":"…"}` (epoch milliseconds; the
+interval must have ended; `auxStageKw: null` means nominal thirds of the
+recorded rating). Heat pump and auxiliary power charts and their energy totals
+then use the corrected stage power for that interval, and the chart names the
+correction. A later correction supersedes an earlier one where they overlap.
+Recorded assumptions, controller estimates and learning journal entries are not
+rewritten, and learning replay keeps the configuration recorded at the time.
+A recorded estimate without a recorded stage becomes unknown in a corrected
+interval rather than guessed. The correction is replicated with the master's
+events and appears in the event log as **Auxiliary heater power corrected**.
+
 Home indoor weights belong to `controller.indoor_sensor_weights`. The default
 empty map selects configured indoor membership with relative weights Upstairs 1,
 Downstairs 1 and Bedroom 2, giving 25% / 25% / 50% when all three are configured.

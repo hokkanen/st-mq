@@ -93,6 +93,7 @@ const DEFINITIONS = {
   'history-recovery-reverted': ['system', 'Recovered history contribution excluded', 'A recovered contribution was excluded from the selected history. Original source records remain retained.'],
   'history-recovery-restored': ['system', 'Recovered history contribution restored', 'A recovered contribution returned to the selected history.'],
   'heat-pump-power-config': ['home', 'Heat-pump power assumptions recorded', 'Dated nominal power assumptions were recorded for historical interpretation.', { important: false, evidence: 'Configured assumptions' }],
+  'heat-pump-power-correction': ['home', 'Auxiliary heater power corrected', 'A dated correction replaced the AUX stage power assumed for a past interval in charts and energy totals; recorded values are unchanged.', { evidence: 'Owner correction' }],
   'simulated-command-readback': ['home', 'Simulated command outcome', 'The simulation produced a command outcome. This is not device evidence.', { important: false, evidence: 'Simulation' }],
 };
 for (const [type, area, subject] of [
@@ -171,6 +172,11 @@ export function presentGeneral(type, payload) {
       : typeof p.value === 'number' ? `${p.setting === 'fan' ? 'Speed' : 'Position'} ${p.value}` : values[p.value]));
   }
   if (type === 'garage-intent' && p.selection) out.details.push(...detail('Selection', lookup({ normal: 'Normal', away: 'Away' }, p.selection.mode)));
+  if (type === 'heat-pump-power-correction') out.details.push(
+    ...detail('From', validTime(p.from) ? new Date(p.from).toISOString() : null),
+    ...detail('To', validTime(p.to) ? new Date(p.to).toISOString() : null),
+    ...detail('AUX stages', Array.isArray(p.auxStageKw) ? `${p.auxStageKw.join(' / ')} kW` : p.auxStageKw === null ? 'Nominal thirds of the rating' : null),
+    ...detail('Reason', typeof p.reason === 'string' ? p.reason : null));
   const h66Unit = ['0203', '0208', '0212'].includes(p.register) ? '°C' : '';
   if (type === 'h66-late-write-restored') out.details.push(...detail('Setting', p.register ? register(p.register) : null),
     ...detail('Delayed value', reading(p.value, h66Unit)), ...detail('Native value restored', reading(p.baseline, h66Unit)),

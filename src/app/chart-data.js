@@ -26,7 +26,7 @@ import { addRecordedEnergy } from './chart-energy.js';
 import { propertyMaximum, PropertyHighestPhaseHistory } from './chart-property-phase.js';
 import { createChartQueryContext } from './chart-query-context.js';
 import { mergeCoverageRows } from './chart-coverage.js';
-import { addHistoricalHeatPump } from './chart-heat-pump.js';
+import { addHistoricalHeatPump, correctedAuxiliaryEstimate, powerCorrections } from './chart-heat-pump.js';
 import { getHeatingBenefit } from './chart-heating-benefit.js';
 import { RelatedStepSampler, alignRelatedSamples } from './chart-related-series.js';
 import { alignEaseePowerSnapshots } from './chart-phase-snapshots.js';
@@ -489,6 +489,12 @@ export function getChartData({ store, input = 'offline', contract = null, market
   // narrower than their source cadence. Context never crosses selected dates.
   const queryTo = Math.min(detail ? Math.min(selection.to, range.to + 3 * HOUR) : range.to, now + 1);
   const shading = { ...Object.fromEntries(['heatOff', 'compressorGarage', 'dhwr', 'fireplace'].map(key => [key, new ActivityEnvelope(range, points, now)])), ...activities }, warnings = [];
+  // Dated AUX stage corrections reinterpret recorded estimates for display and
+  // energy totals; the recorded values themselves are unchanged.
+  const auxCorrections = names.some(name => ['auxiliary_power', 'heat_pump_power'].includes(name))
+    ? powerCorrections(store.db, range.from - H66_MAX_AGE_MS, Math.min(range.to, now), input) : [];
+  for (const correction of auxCorrections) warnings.push(`Auxiliary and heat-pump power from ${moment.tz(correction.from, CHART_TIME_ZONE).format('YYYY-MM-DD HH:mm')} to ${moment.tz(correction.to, CHART_TIME_ZONE).format('YYYY-MM-DD HH:mm')} use a dated AUX stage correction (${correction.auxStageKw ? correction.auxStageKw.join('/') + ' kW' : 'nominal thirds of the rating'}): ${correction.reason}`);
+  const chartValue = (row, flags) => correctedAuxiliaryEstimate(row, valueOf(row, flags), auxCorrections);
   const propertyHighestPhase = maximumPropertyCurrent && !projecting
     ? new PropertyHighestPhaseHistory(range, now, points) : null;
   if (propertyHighestPhase) shading.propertyHighestPhase = propertyHighestPhase;
@@ -907,7 +913,7 @@ export function getChartData({ store, input = 'offline', contract = null, market
     time = row.source_time;
     if (LEARNING.includes(row.signal) && (row.source !== 'controller-learning' || row.device !== input)) continue;
     if (['controller_phase', 'dhwr_request'].includes(row.signal) && (row.source !== 'controller' || row.device !== input)) continue;
-    const flags = row.flags ?? flagsOf(row.quality), value = valueOf(row, flags);
+    const flags = row.flags ?? flagsOf(row.quality), value = chartValue(row, flags);
     if (value === null) invalidRows++;
     if (aggregatePhases && PHASES.includes(row.signal)) {
       const prefix = row.signal.startsWith('property') ? 'property' : 'ev1';
@@ -1060,7 +1066,7 @@ export function getChartData({ store, input = 'offline', contract = null, market
   const relatedGroups = [...(powerNames.length > 1 ? [powerNames] : []), ...(phaseNames.length > 1 ? [phaseNames] : []), ['all_in_price', 'spot_price']];
   for (const group of relatedGroups) if (group.some(name => envelopes[name].count > series[name].length)) {
     const compositeTimes = group === powerNames && aggregatePower ? powerExtremaTimes({ store,range,now,input,
-      points,readValue:valueOf,voltageReader,queryContext }) : [];
+      points,readValue:chartValue,voltageReader,queryContext }) : [];
     const times = [...new Set([...group.flatMap(name => series[name].map(point => point.x)),...compositeTimes])].sort((a, b) => a - b);
     const priceGroup = group[0] === 'all_in_price';
     const projected = getChartData({ store, input, contract, now, startDate, endDate, ...(view === undefined ? { left } : { view }), points, viewFrom, viewTo,

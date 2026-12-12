@@ -63,6 +63,9 @@ changes from published 0.9.5.
   is restored as ST-MQ's own delayed write. It no longer becomes the native
   setting, the normal ROOM reference or an external change that cancels the
   cycle; a delayed recovery-start boost previously left ROOM raised for hours.
+- Admins can record a dated AUX stage power correction for a past interval
+  (`POST /api/heat-pump/power-corrections`). Charts and energy totals use it;
+  recorded values stay unchanged and the chart names the correction.
 - `controller.auxiliary_stage_kw` sets the measured electrical power of the three
   auxiliary-heater stages. Without it, every H66 stage counted a third of the
   rating, so a heater whose stages differ showed more Heat pump power than the

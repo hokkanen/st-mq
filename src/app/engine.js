@@ -20,7 +20,7 @@ import { CycleTracker } from './cycles.js';
 import { rebuildCycleWorking, assessCycle } from './cycle-evaluation.js';
 import { controlObservations, applyNativeControlTrends } from './control-observations.js';
 import { heatingFeedback } from './heating-feedback.js';
-import { recordHeatPumpConfiguration } from './chart-heat-pump.js';
+import { recordHeatPumpConfiguration, recordHeatPumpPowerCorrection } from './chart-heat-pump.js';
 import { Recorder } from '../storage/recorder.js';
 import { createWriteScope } from '../storage/write-scope.js';
 import { VoltageEstimator, voltageTelemetryAt, validateVoltageState } from '../storage/voltage.js';
@@ -172,6 +172,14 @@ function decorate(reading, signal, now) {
 }
 
 export class Engine {
+  /** Records a dated AUX stage correction for a past interval of this input. */
+  recordPowerCorrection(payload) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)
+      || Object.keys(payload).some(key => !['from', 'to', 'auxStageKw', 'reason'].includes(key)))
+      throw new TypeError('A heat-pump power correction takes from, to, auxStageKw and reason.');
+    return recordHeatPumpPowerCorrection(this.store, this.config.input, payload, this.clock());
+  }
+
   providerStatus() {
     const providers = { ...(this.store.getState('providers:health') ?? {}) };
     providers.electricityForecast = this.electricityForecast?.status({ now: this.clock() })

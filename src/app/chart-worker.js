@@ -249,6 +249,7 @@ parentPort.on('message', ({ id, args, operation, wire, checkpoint, configure: co
         FROM state WHERE key IN ('adaptive:mqtt','adaptive:providers','adaptive:simulated')) adaptiveModels,
       CASE WHEN ? THEN (SELECT group_concat(value) FROM state WHERE key IN ('fireplace:rebuild:mqtt','fireplace:rebuild:providers','fireplace:rebuild:simulated')) END fireplaceRebuilds,
       (SELECT MAX(id) FROM active_events AS events WHERE type='heat-pump-power-config') heatPowerConfig,
+      (SELECT MAX(id) FROM active_events AS events WHERE type='heat-pump-power-correction') heatPowerCorrection,
       (SELECT MAX(id) FROM active_energy_audits AS energy_audits) energyAudits,
       (SELECT MAX(id) FROM active_events AS events WHERE type='charging-session-check') chargingSessionChecks,
       (SELECT COUNT(*) FROM active_imports AS imports WHERE status='complete' AND completed_at<=?) imports`).get(

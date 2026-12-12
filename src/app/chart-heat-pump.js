@@ -1,8 +1,9 @@
 import { H66_MAX_AGE_MS } from '../domain/reading-freshness.js';
-import { auxiliaryPowerFromOutput, validAuxiliaryStages } from '../domain/telemetry.js';
+import { auxiliaryPowerFromOutput, auxiliaryStagesKw, validAuxiliaryStages } from '../domain/telemetry.js';
 import { selectedCoverageSpan } from '../storage/coverage-history.js';
 
 export const HEAT_PUMP_CONFIG_EVENT = 'heat-pump-power-config';
+export const HEAT_PUMP_POWER_CORRECTION_EVENT = 'heat-pump-power-correction';
 const AGE = H66_MAX_AGE_MS, HOUR = 3_600_000;
 const SIGNALS = ['compressor_active', 'auxiliary_output'];
 const CONFIG_KEYS = ['heatPumpCompressorKw', 'circulationKw', 'auxRatedKw'];
@@ -31,6 +32,73 @@ export function recordHeatPumpConfiguration(store, input, config, at) {
     store.event(HEAT_PUMP_CONFIG_EVENT, value, at);
     store.setState(key, value);
   });
+}
+
+const CORRECTION_KEYS = ['version', 'scope', 'from', 'to', 'auxStageKw', 'reason'];
+const correctionScope = input => input === 'simulated' ? 'simulated' : 'physical';
+
+/** A dated correction of the AUX stage power assumed for a past interval, for
+ * example a heater element later found disconnected. `auxStageKw: null` restores
+ * nominal thirds of the recorded rating. It supersedes the recorded assumption in
+ * charts and energy reconstruction only: recorded assumptions, estimates and
+ * learning journal entries stay unchanged, and a later correction supersedes it. */
+export function validPowerCorrection(value) {
+  const stages = value?.auxStageKw;
+  return value?.version === 1 && ['physical', 'simulated'].includes(value.scope)
+    && Number.isSafeInteger(value.from) && Number.isSafeInteger(value.to) && value.from < value.to
+    && (stages === null || Array.isArray(stages) && stages.length === 3
+      && stages.every((kw, index) => Number.isFinite(kw) && kw > 0 && kw <= 20 && (index === 0 || kw >= stages[index - 1])))
+    && typeof value.reason === 'string' && value.reason.trim().length >= 3 && value.reason.length <= 500
+    && Object.keys(value).length === CORRECTION_KEYS.length && CORRECTION_KEYS.every(key => Object.hasOwn(value, key));
+}
+
+/** Records one past-interval correction; the interval must already have ended. */
+export function recordHeatPumpPowerCorrection(store, input, { from, to, auxStageKw, reason } = {}, at) {
+  const value = { version: 1, scope: correctionScope(input), from, to,
+    auxStageKw: Array.isArray(auxStageKw) ? [...auxStageKw] : auxStageKw === null ? null : undefined,
+    reason: typeof reason === 'string' ? reason.trim() : reason };
+  if (input === 'offline' || !validPowerCorrection(value) || !Number.isFinite(at) || to > at)
+    throw new TypeError('Invalid heat-pump power correction');
+  return { id: store.event(HEAT_PUMP_POWER_CORRECTION_EVENT, value, at), ...value };
+}
+
+/** Corrections overlapping a range, oldest first; a later one supersedes it. */
+export function powerCorrections(db, from, to, input) {
+  return db.prepare(`SELECT id,payload FROM active_events AS events WHERE type=?
+    AND json_extract(payload,'$.scope')=? AND json_extract(payload,'$.from')<? AND json_extract(payload,'$.to')>? ORDER BY id`)
+    .all(HEAT_PUMP_POWER_CORRECTION_EVENT, correctionScope(input), to, from)
+    .map(row => ({ id: row.id, value: parse(row.payload, null) })).filter(row => validPowerCorrection(row.value))
+    .map(row => ({ id: row.id, ...row.value }));
+}
+
+/** The correction in force at a time: the newest one covering it. */
+export function powerCorrectionAt(corrections, time) {
+  let found = null;
+  for (const correction of corrections) if (correction.from <= time && time < correction.to) found = correction;
+  return found;
+}
+
+/** The AUX stage table for an interval: a correction replaces the recorded one. */
+export function correctedStageKw(config, correction) {
+  return correction ? correction.auxStageKw : config?.auxStageKw ?? null;
+}
+
+/** A recorded controller AUX estimate read under any correction in force at its
+ * time. The recorded stage selects the corrected stage power; an estimate without
+ * a recorded stage, or a correction its recorded rating cannot hold, is unknown. */
+export function correctedAuxiliaryEstimate(row, value, corrections) {
+  if (!corrections.length || value === null || row.signal !== 'auxiliary_power' || row.source !== 'controller-estimate') return value;
+  const correction = powerCorrectionAt(corrections, row.source_time);
+  if (!correction) return value;
+  const raw = typeof row.raw === 'string' ? parse(row.raw, {}) : row.raw ?? {};
+  if (!Number.isInteger(raw.nominalStage) || raw.nominalStage < 0 || raw.nominalStage > 3) return null;
+  if (raw.nominalStage === 0) return 0;
+  return auxiliaryStagesKw(raw.ratedPowerKw, correction.auxStageKw)?.[raw.nominalStage - 1] ?? null;
+}
+
+function* correctionBoundaries(corrections, from, to) {
+  for (const at of [...new Set(corrections.flatMap(row => [row.from, row.to]))].sort((a, b) => a - b))
+    if (at > from && at < to) yield { at, correctionBoundary: true };
 }
 
 function* configurations(db, from, to, input) {
@@ -105,7 +173,8 @@ function* merge(iterables) {
 export function* historicalHeatPumpIntervals({ store, range, now, input }) {
   const end = Math.min(range.to, now);
   if (end <= range.from) return;
-  const streams = [configurations(store.db, range.from, end, input),
+  const corrections = powerCorrections(store.db, range.from, end, input);
+  const streams = [configurations(store.db, range.from, end, input), correctionBoundaries(corrections, range.from, end),
     ...SIGNALS.map(signal => observations(store.db, signal, range.from, end, input, now)),
     ...SIGNALS.map(signal => coverage(store.db, signal, range.from, end, input, now))];
   const devices = new Map();
@@ -117,16 +186,21 @@ export function* historicalHeatPumpIntervals({ store, range, now, input }) {
       const next = Math.min(until, ...expires);
       const usable = config && Number.isFinite(compressor?.value) && Number.isFinite(auxiliary?.value)
         && compressor.until > at && auxiliary.until > at;
-      const kw = usable ? compressor.value * (config.heatPumpCompressorKw + config.circulationKw)
-        + auxiliaryPowerFromOutput(auxiliary.value, config.auxRatedKw, config.auxStageKw ?? null).kw : null;
-      yield { start: at, end: next, kw, configId,
-        quality: kw === null ? 'missing' : input === 'simulated' ? 'simulated-estimate' : 'nominal-power-estimate' };
+      const correction = powerCorrectionAt(corrections, at);
+      // A correction that the recorded rating cannot hold leaves a gap, never a guess.
+      const auxiliaryKw = usable ? auxiliaryPowerFromOutput(auxiliary.value, config.auxRatedKw, correctedStageKw(config, correction))?.kw ?? null : null;
+      const kw = auxiliaryKw === null ? null : compressor.value * (config.heatPumpCompressorKw + config.circulationKw) + auxiliaryKw;
+      yield { start: at, end: next, kw, configId, ...(correction ? { correctionId: correction.id } : {}),
+        quality: kw === null ? 'missing' : input === 'simulated' ? 'simulated-estimate'
+          : correction ? 'corrected-nominal-power-estimate' : 'nominal-power-estimate' };
       at = next;
     }
   }
   for (const event of merge(streams)) {
     if (event.at >= end) break;
     yield* advance(Math.max(range.from, event.at));
+    // A correction boundary only splits the interval; the next one reads it.
+    if (event.correctionBoundary) continue;
     if (Object.hasOwn(event, 'config')) { config = event.config; configId = event.configId; }
     else {
       device = event.device;
@@ -141,7 +215,8 @@ export function addHistoricalHeatPump({ store, range, now, input, envelope, timi
   let intervals = 0, coveredMs = 0;
   for (const row of historicalHeatPumpIntervals({ store, range, now, input })) {
     intervals++;
-    const metadata = { estimated: true, basis: row.quality, configurationEventId: row.configId };
+    const metadata = { estimated: true, basis: row.quality, configurationEventId: row.configId,
+      ...(row.correctionId ? { correctionEventId: row.correctionId } : {}) };
     envelope?.add(row.start, row.kw, metadata);
     envelope?.add(row.end - 1, row.kw, metadata);
     if (row.kw !== null) {
@@ -151,7 +226,7 @@ export function addHistoricalHeatPump({ store, range, now, input, envelope, timi
           auxiliaryAssumed: false, auxiliaryUnknown: false });
     }
   }
-  return { intervals, coveredMs, basis: 'Recorded compressor activity and auxiliary output with dated nominal power assumptions',
-    configuration: HEAT_PUMP_CONFIG_EVENT, maxSourceAgeMs: AGE,
+  return { intervals, coveredMs, basis: 'Recorded compressor activity and auxiliary output with dated nominal power assumptions and any dated AUX stage corrections',
+    configuration: HEAT_PUMP_CONFIG_EVENT, corrections: HEAT_PUMP_POWER_CORRECTION_EVENT, maxSourceAgeMs: AGE,
     gaps: 'Missing, stale or unverified equipment data, or missing dated power assumptions; no model fallback' };
 }
