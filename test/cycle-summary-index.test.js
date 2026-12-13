@@ -63,6 +63,12 @@ test('completed-cycle seeks retain latest start ordering, recovery exclusions an
     assertCompletedSeeks(reads.plans);
     assert.equal(store.cycleSummaries({ input: 'providers', limit: 1 })[0].status, 'incomplete',
       'Ordinary all-cycle summaries still include incomplete attempts');
+    assert.deepEqual(store.cycleOutcome({ id: 'completed-33', input: 'providers' }),
+      { status: 'completed', incompleteReason: null, assessment: { profitCents: 33, uncertaintyCents: 1 } });
+    assert.deepEqual(store.cycleOutcome({ id: 'completed-34', input: 'providers' }),
+      { status: 'completed', incompleteReason: null, assessment: null }, 'One-cycle outcomes honour assessment exclusions');
+    assert.equal(store.cycleOutcome({ id: 'completed-35', input: 'providers' }), null);
+    assert.equal(store.cycleOutcome({ id: 'another-input', input: 'providers' }), null);
   } finally { store.close(); }
 });
 

@@ -907,6 +907,16 @@ export class Store {
     return this.transaction(() => appendCycleEvidence(this, input, cycle, rows, options));
   }
 
+  /** One cycle's lifecycle and recorded assessment, without its evidence tape.
+   * An assessment excluded from the selected history is withheld. */
+  cycleOutcome({ id, input }) {
+    const row = this.db.prepare(`SELECT status, json_extract(payload,'$.incompleteReason') AS incompleteReason,
+      CASE WHEN NOT ${cycleAssessmentExcluded('learning_cycles.id')} THEN json_extract(payload,'$.assessment') END AS assessment
+      FROM active_learning_cycles AS learning_cycles WHERE id=? AND input=?`).get(label(id, 'cycle id'), label(input, 'input'));
+    return row ? { status: row.status, incompleteReason: row.incompleteReason ?? null,
+      assessment: row.assessment == null ? null : JSON.parse(row.assessment) } : null;
+  }
+
   cycleEvidencePage(options) { return cycleEvidencePage(this, options); }
   cycleEvidence(id, options) { return cycleEvidence(this, id, options); }
 

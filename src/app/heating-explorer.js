@@ -18,7 +18,7 @@ const digest = value => createHash('sha256').update(JSON.stringify(value)).diges
 const uuid = value => typeof value === 'string' && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);
 function validTrial(trial) {
   const keys = ['version', 'id', 'approvedAt', 'latestStartAt', 'expiresAt', 'limits', 'snapshotAt', 'basis', 'status',
-    'binding', 'scopeBinding', 'plan', 'cycleId', 'startedAt', 'reason', 'endedAt', 'outcome'];
+    'binding', 'scopeBinding', 'plan', 'cycleId', 'startedAt', 'reason', 'endedAt'];
   if (!trial || trial.version !== 1 || !uuid(trial.id)
     || Object.keys(trial).some(key => !keys.includes(key)) || !trial.limits
     || !['pending', 'running', 'completed', 'cancelled', 'expired', 'interrupted', 'rejected'].includes(trial.status)
@@ -99,7 +99,12 @@ export class HeatingExplorer {
     const trial = this.trial();
     if (!trial) return null;
     const { binding, scopeBinding, plan, version, ...visible } = trial;
-    return { ...visible, learningTrials: typeof plan?.config?.learningTrials === 'boolean' ? plan.config.learningTrials : null };
+    // The cycle owns its outcome. Approval may end before the cycle's recovery
+    // does, and corrections or history exclusions may revise its assessment.
+    const cycle = typeof trial.cycleId === 'string'
+      ? this.engine.store.cycleOutcome({ id: trial.cycleId, input: this.engine.config.input }) : null;
+    return { ...visible, learningTrials: typeof plan?.config?.learningTrials === 'boolean' ? plan.config.learningTrials : null,
+      cycleStatus: cycle?.status ?? null, cycleEndReason: cycle?.incompleteReason ?? null, outcome: cycle?.assessment ?? null };
   }
   binding() {
     const e = this.engine, checkpoint = e.checkpoint, native = e.h66Status?.();
@@ -290,10 +295,8 @@ export class HeatingExplorer {
     if (!trial || !ACTIVE.has(trial.status)) return null;
     const active = this.engine.cycles.active();
     if (trial.status === 'running' && active?.id !== trial.cycleId) {
-      const row = this.engine.store.db.prepare('SELECT payload FROM active_learning_cycles AS learning_cycles WHERE id=?').get(trial.cycleId);
-      const cycle = row ? JSON.parse(row.payload) : null;
-      this.finish(cycle?.status === 'completed' ? 'completed' : 'interrupted', cycle?.incompleteReason ?? 'Cycle and recovery ended.',
-        { outcome: cycle?.assessment ?? null });
+      const cycle = this.engine.store.cycleOutcome({ id: trial.cycleId, input: this.engine.config.input });
+      this.finish(cycle?.status === 'completed' ? 'completed' : 'interrupted', cycle?.incompleteReason ?? 'Cycle and recovery ended.');
       return null;
     }
     const reason = now >= trial.expiresAt ? 'One-cycle scenario expired.'

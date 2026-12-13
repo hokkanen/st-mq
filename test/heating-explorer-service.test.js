@@ -362,6 +362,15 @@ test('unknown or malformed saved approval fails closed before Engine constructio
   assert.deepEqual(r.store.db.prepare('SELECT * FROM state ORDER BY key').all(), before);
 });
 
+test('a saved approval carrying a copied cycle outcome is a retired format and fails closed', async t => {
+  const r = fixture(t), preview = await r.preview(); r.service.apply({ previewId: preview.previewId });
+  r.service.cancel({ approvalId: r.service.publicTrial().id });
+  r.store.setState(r.service.key, { ...r.service.trial(), outcome: null });
+  const before = r.store.db.prepare('SELECT * FROM state ORDER BY key').all();
+  assert.throws(() => new Engine({ store: r.store, config: { input: 'simulated', settings: validateSettings() } }), /Unsupported heating trial state/);
+  assert.deepEqual(r.store.db.prepare('SELECT * FROM state ORDER BY key').all(), before);
+});
+
 test('real explorer worker uses isolated read-only inputs and releases its thread', async t => {
   const worker = new HeatingExplorerWorker(); t.after(() => worker.close());
   const now = Date.parse('2026-09-27T12:00Z');
@@ -486,6 +495,48 @@ test('approved state can end from an actual completed cycle and exposes its reco
   assert.equal(r.service.reconcile(r.now), null);
   assert.equal(r.service.publicTrial().status, 'completed');
   assert.deepEqual(r.service.publicTrial().outcome, cycle.assessment);
+  assert.equal(r.service.publicTrial().cycleStatus, 'completed');
+  assert.equal(Object.hasOwn(r.service.trial(), 'outcome'), false);
+});
+
+test('an approval rejected during recovery shows the outcome its cycle records afterwards', async t => {
+  const r = fixture(t), preview = await r.preview(); r.service.apply({ previewId: preview.previewId });
+  const cycle = { id: 'simulated:recovering', startedAt: r.now, status: 'active', plan: r.engine.pendingPlan };
+  r.store.cycle('simulated', cycle); r.setActive(cycle); r.service.started(cycle);
+  assert.equal(r.service.trial().status, 'running');
+  r.advance(HOUR); r.service.reject('native-settings-changed');
+  let visible = r.service.publicTrial();
+  assert.equal(visible.status, 'rejected'); assert.equal(visible.cycleId, cycle.id);
+  assert.equal(visible.cycleStatus, 'active'); assert.equal(visible.outcome, null);
+  r.advance(HOUR);
+  const assessment = { profitCents: 17, recoveryErrorCents: 2, uncertaintyCents: 5 };
+  r.store.cycle('simulated', { ...cycle, status: 'completed', endedAt: r.now, assessment }); r.setActive(null);
+  assert.equal(r.service.reconcile(r.now), null);
+  visible = r.service.publicTrial();
+  assert.equal(visible.status, 'rejected'); assert.equal(visible.reason, 'native-settings-changed');
+  assert.equal(visible.cycleStatus, 'completed'); assert.deepEqual(visible.outcome, assessment);
+});
+
+test('an approved cycle that ends incomplete exposes its recorded end reason without an outcome', async t => {
+  const r = fixture(t), preview = await r.preview(); r.service.apply({ previewId: preview.previewId });
+  const cycle = { id: 'simulated:incomplete', startedAt: r.now, status: 'active', plan: r.engine.pendingPlan };
+  r.store.cycle('simulated', cycle); r.setActive(cycle); r.service.started(cycle);
+  r.advance(HOUR);
+  r.store.cycle('simulated', { ...cycle, status: 'incomplete', endedAt: r.now, incompleteReason: 'recovery-evidence-unavailable' });
+  r.setActive(null);
+  assert.equal(r.service.reconcile(r.now), null);
+  const visible = r.service.publicTrial();
+  assert.equal(visible.status, 'interrupted'); assert.equal(visible.reason, 'recovery-evidence-unavailable');
+  assert.equal(visible.cycleStatus, 'incomplete'); assert.equal(visible.cycleEndReason, 'recovery-evidence-unavailable');
+  assert.equal(visible.outcome, null);
+});
+
+test('an approval that never started a cycle reports no cycle state', async t => {
+  const r = fixture(t), preview = await r.preview(); r.service.apply({ previewId: preview.previewId });
+  r.service.cancel({ approvalId: r.service.publicTrial().id });
+  const visible = r.service.publicTrial();
+  assert.equal(visible.status, 'cancelled');
+  assert.equal(visible.cycleStatus, null); assert.equal(visible.cycleEndReason, null); assert.equal(visible.outcome, null);
 });
 
 for (const change of ['credential', 'engine']) test(`an in-flight explorer read rejects ${change} replacement before releasing its result`, async t => {

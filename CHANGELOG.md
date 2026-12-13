@@ -23,6 +23,10 @@ changes from published 0.9.5.
   or disabled. The approval belongs to that cycle and equipment. Configured
   comfort limits apply from startup. Native protection, independent manual
   holds and restoration requirements still apply.
+- The last approved cycle's outcome comes from the cycle the approval started.
+  It now appears after recovery, even when the approval was cancelled or
+  rejected earlier. A missing outcome now says whether the cycle never started,
+  is still recovering, or ended incomplete, and why.
 - Automatic learning trials follow heating demand and a complete-cycle cost
   allowance. The Finnish-day limit counts attempts, including interrupted
   trials, with a default maximum of four. A further automatic trial requires

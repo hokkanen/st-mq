@@ -24,6 +24,8 @@ const atTime = value => Number.isFinite(value) ? timeFormat.format(value) : 'Tim
 const phaseName = phase => ({ normal: 'Normal heating', preheat: 'Preheat', reduction: 'Reduction', recovery: 'Recovery', hold: 'Normal heating' })[phase] ?? 'Heating';
 const humanize = value => String(value ?? '').replace(/[-_]/g, ' ');
 const reasonsText = reasons => (reasons ?? []).map(heatingReasonText).join(' · ');
+const sentence = text => !text ? '' : /[.!?]$/.test(text) ? text : `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+
 export function heatingEvidenceText(evidence = {}) {
   const validationNames = {
     'awaiting-held-out-thermal-trajectories': 'thermal response',
@@ -263,6 +265,13 @@ export function heatingTrialDetails(result) {
           ? 'Room temperature recovered, but modelled stored heat had not settled within 12 hours. Savings remain unassessed.'
         : 'A savings assessment is unavailable. Recorded operation alone does not establish savings.'
       : active ? 'Available after the cycle and recovery, if recorded evidence is sufficient.'
+        : trial.cycleStatus === 'active'
+          ? 'The approval has ended, but the cycle it started is still in recovery. Its outcome appears here after recovery, if recorded evidence is sufficient.'
+        : trial.cycleStatus === 'incomplete'
+          ? `The cycle ended without a complete outcome. ${sentence(heatingReasonText(trial.cycleEndReason)) || 'No end reason was recorded.'} Savings remain unassessed.`
+        : trial.cycleStatus === 'completed'
+          ? 'The cycle completed, but its assessment is excluded from the current history. Savings remain unassessed.'
+        : !trial.cycleId ? 'The approved cycle did not start, so there is no outcome to assess.'
         : 'No complete outcome assessment is available. Savings remain unassessed.',
     metrics: outcome ? [
       [outcome.profitCents < 0 ? 'Estimated extra cost' : 'Estimated space-heating saving',

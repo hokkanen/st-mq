@@ -9,8 +9,8 @@ test('one-cycle details separate authorization, execution and missing recovery e
     { key: 'minimumHomeBenefitCents', label: 'Minimum estimated saving', unit: 'cents' },
     { key: 'learningTrials', label: 'Enable learning trials' },
   ], activeTrial: { status: 'interrupted', approvedAt: now, endedAt: now + 60_000, expiresAt: now + 12 * 3_600_000,
-    reason: 'recovery-evidence-unavailable', learningTrials: false,
-    limits: { maxReductionHours: .25, minimumHomeBenefitCents: -150 } } });
+    reason: 'recovery-evidence-unavailable', learningTrials: false, cycleId: 'synthetic:cycle', cycleStatus: 'incomplete',
+    cycleEndReason: 'recovery-evidence-unavailable', limits: { maxReductionHours: .25, minimumHomeBenefitCents: -150 } } });
   assert.equal(details.status, 'Interrupted');
   assert.equal(details.title, 'Last approved heating cycle');
   assert.match(details.caption, /Historical approval record.*do not describe the selected plan/);
@@ -18,7 +18,7 @@ test('one-cycle details separate authorization, execution and missing recovery e
   assert.deepEqual(details.dates.map(([label]) => label), ['Approved', 'Ended', 'Authorization deadline']);
   assert.match(details.reason, /missing evidence prevented recovery confirmation/);
   assert.doesNotMatch(details.reason, /recovery-evidence-unavailable/);
-  assert.match(details.assessment, /Savings remain unassessed/);
+  assert.match(details.assessment, /missing evidence prevented recovery confirmation\. Savings remain unassessed/);
   assert.deepEqual(details.metrics, []);
   assert.deepEqual(details.limits, [['Maximum reduction', '0.25 h'], ['Minimum estimated saving', '-150 cents'], ['Enable learning trials', 'Off']]);
 });
@@ -38,6 +38,23 @@ test('one-cycle assessments retain unavailable values, valid zero and estimated 
     ]);
   }
   assert.equal(heatingTrialDetails({}), null);
+});
+test('an ended approval without an outcome explains its cycle state instead of a generic gap', () => {
+  const ended = extra => heatingTrialDetails({ activeTrial: { status: 'rejected', approvedAt: now, endedAt: now + 60_000,
+    expiresAt: now + 12 * 3_600_000, reason: 'native-settings-changed', ...extra } }).assessment;
+  assert.match(ended({ cycleId: 'synthetic:cycle', cycleStatus: 'active' }), /cycle it started is still in recovery.*appears here after recovery/);
+  assert.match(ended({ cycleId: 'synthetic:cycle', cycleStatus: 'incomplete', cycleEndReason: 'recovery-evidence-unavailable' }),
+    /ended without a complete outcome\. Treatment and the recovery hold ended, but missing evidence prevented recovery confirmation\. Savings remain unassessed/);
+  assert.match(ended({ cycleId: 'synthetic:cycle', cycleStatus: 'incomplete', cycleEndReason: 'synthetic-unlisted-reason' }),
+    /outcome\. Synthetic unlisted reason\. Savings/);
+  assert.match(ended({ cycleId: 'synthetic:cycle', cycleStatus: 'incomplete', cycleEndReason: null }), /No end reason was recorded\. Savings/);
+  assert.match(ended({ cycleId: 'synthetic:cycle', cycleStatus: 'completed' }), /excluded from the current history/);
+  assert.match(ended({ status: 'cancelled' }), /did not start, so there is no outcome/);
+  assert.match(ended({ cycleId: 'synthetic:cycle', cycleStatus: null }), /No complete outcome assessment is available/);
+  const assessed = heatingTrialDetails({ activeTrial: { status: 'rejected', cycleId: 'synthetic:cycle', cycleStatus: 'completed',
+    outcome: { profitCents: 17, recoveryErrorCents: 2, uncertaintyCents: 5 } } });
+  assert.match(assessed.assessment, /estimated Normal heating reference/);
+  assert.deepEqual(assessed.metrics[0], ['Estimated space-heating saving', '€0.17']);
 });
 test('approval relationship requires exact identity and distinguishes ended captured plans from earlier records', () => {
   const trial = { id: 'synthetic-approval', status: 'running', approvedAt: now };

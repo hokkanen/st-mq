@@ -680,6 +680,9 @@ try {
   for (const status of ['pending', 'running', 'interrupted', 'completed', 'cancelled', 'expired', 'rejected']) {
     await evaluate(`Object.assign(explorerFixture.value.activeTrial,{id:'synthetic-record-${status}',status:'${status}',reason:${status === 'interrupted' ? "'recovery-evidence-unavailable'" : 'null'},
       outcome:${status === 'completed' ? '{profitCents:-42,recoveryErrorCents:0,uncertaintyCents:null}' : 'null'},
+      cycleId:${['interrupted','completed'].includes(status) ? `'synthetic-cycle-${status}'` : 'null'},
+      cycleStatus:${status === 'interrupted' ? "'incomplete'" : status === 'completed' ? "'completed'" : 'null'},
+      cycleEndReason:${status === 'interrupted' ? "'recovery-evidence-unavailable'" : 'null'},
       limits:{maxReductionHours:.25,maxPreheatHours:.25,preheatRoomBoostC:1,minimumHomeBenefitCents:-150,economicUncertaintyFloorCents:10,savingsStrategy:'gentle'}});
       await explorerFixture.poll()`);
     assert.equal(await evaluate(`document.getElementById('heating-explorer-cancel').hidden`), !['pending','running'].includes(status));
@@ -687,7 +690,7 @@ try {
     if (!['pending','running'].includes(status)) assert.match(await evaluate(`document.getElementById('heating-explorer-trial-caption').textContent`), /Historical approval record/);
     if (status === 'interrupted') {
       assert.match(await evaluate(`document.getElementById('heating-explorer-trial-description').textContent`), /missing evidence prevented recovery confirmation/);
-      assert.match(await evaluate(`document.getElementById('heating-explorer-trial-outcome-summary').textContent`), /Savings remain unassessed/);
+      assert.match(await evaluate(`document.getElementById('heating-explorer-trial-outcome-summary').textContent`), /ended without a complete outcome.*Savings remain unassessed/);
     }
     if (status === 'completed') assert.match(await evaluate(`document.getElementById('heating-explorer-trial-outcome').textContent`), /Estimated extra cost€0.42.*forecast error€0.00.*uncertaintyUnavailable/);
     for (const width of [280,390,1280]) for (const theme of ['light','dark']) {

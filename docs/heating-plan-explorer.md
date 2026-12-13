@@ -91,13 +91,18 @@ savings strategy and the native ROOM increase used for preheat. The ceiling is
 the maximum permitted duration; it does not force the planner to choose that
 duration. Several limits can be changed together.
 
-The separate approval record follows exploration and review. Its status, approval and
-execution times, authorization deadline and outcome assessment are separate.
+The separate approval record follows exploration and review. Its status, approval
+and execution times, authorization deadline and outcome assessment are separate.
 **Approved limits** expands the original authorized values without changing them.
-A future authorization deadline does not mean an interrupted or completed cycle
-is still active. Missing recovery evidence leaves savings unassessed; restoration
-remains independent. Recorded cost differences still use an estimated Normal
-heating reference and do not establish measured savings or model validation.
+A future authorization deadline does not mean an interrupted or completed cycle is
+still active. The outcome assessment always comes from the cycle the approval
+started, read when shown. An approval that is cancelled or rejected while that
+cycle is still in recovery shows the cycle's outcome after recovery. A cycle that
+ended incomplete shows its recorded end reason, and an approval that never started
+a cycle says so. An assessment excluded from the selected history is not shown.
+Missing recovery evidence leaves savings unassessed; restoration remains
+independent. Recorded cost differences still use an estimated Normal heating
+reference and do not establish measured savings or model validation.
 
 The approval summary names the scenario's actual reduction duration and window.
 An illustration of using the full duration limit has its own disclosure and cannot
