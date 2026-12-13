@@ -2976,10 +2976,15 @@ Long crossing intervals and their admitted conflict cluster remain part of the
 same comparison; a date boundary never truncates their historical meaning.
 Changing periods replaces only scratch evidence. Counter/session refreshes use
 their verified new ID suffix, while range energy refreshes re-evaluate eligible
-overlap evidence. An ancient selection can still require scanning later interval
-ends because the current chronological indexes do not provide a two-dimensional
-interval-overlap search. Copied scratch rows remain period/overlap-owned; no
-universal range-independent scan bound is claimed.
+overlap evidence. The chronological indexes provide no two-dimensional
+interval-overlap search, so these reads, and older-period chart energy reads, are
+bounded by the longest recorded native energy interval: an interval crossing a
+boundary ends, or began, within that duration of it. The value is derived from
+recorded rows, never assumed, and reused across workers only while the
+transaction journal proves that history since then merely appended observations;
+otherwise it is rebuilt. One very long interval widens the bound for every
+selection without changing a result. Copied scratch rows remain
+period/overlap-owned.
 Home savings seek completed cycles by end time and active cycles separately,
 including arbitrarily old starts. Routine cycle metrics seek the latest completed
 cycles without traversing retained incomplete attempts. First-energy metadata seeks each signal's interval

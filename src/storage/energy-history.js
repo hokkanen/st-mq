@@ -3,6 +3,7 @@ import { ENERGY_SIGNALS } from '../domain/history-series.js';
 import { pendingEnergyObservations } from './pending-energy.js';
 import { recordedTransport } from '../domain/recording-source.js';
 import { observationTimeAdmitted } from '../domain/time-evidence.js';
+import { energyIntervalBound } from './energy-interval-bound.js';
 
 const invalid = new Set(['missing','invalid-numeric','invalid-unit','invalid-value','provider-error','provider-unavailable',
   'integration-gap','unknown-phase-share','conflicting-duplicate','stale','retained','failed','unavailable',
@@ -33,6 +34,19 @@ const prefixOf = signal => signal.startsWith('ev1_') ? 'ev1'
   : signal.startsWith('ev2_energy_l') ? 'ev2' : signal==='caravan_energy' ? 'caravan' : 'property';
 const totalOnly = prefix => prefix === 'caravan';
 const decodedRows = new WeakMap();
+const intervalBounds = new WeakMap();
+/** Offer a previously proven interval bound for a source. It is used only
+ * after the journal proves it still describes this database. */
+export function seedEnergyIntervalBound(db, bound) { if (bound && !intervalBounds.has(db)) intervalBounds.set(db, bound); }
+export const currentEnergyIntervalBound = db => intervalBounds.get(db) ?? null;
+// The longest recorded energy interval, or null when this source cannot prove
+// it from a transaction journal.
+function longestRecordedInterval(db) {
+  const bound = energyIntervalBound(db, intervalBounds.get(db) ?? null);
+  if (!bound) { intervalBounds.delete(db); return null; }
+  intervalBounds.set(db, bound);
+  return bound.duration;
+}
 let previousEncoding, previousDecoded;
 
 function energyRow(row) {
@@ -123,11 +137,16 @@ function* rawRows(store, { from, to, now, input, prefix, source, device }) {
       || text(prefixOf(a.signal), prefixOf(b.signal)) || a.id - b.id);
     return rows[Symbol.iterator]();
   };
+  // A row ending after from began at most the longest recorded interval of
+  // its group earlier. That journal-proven duration bounds older selections'
+  // interval starts, instead of every earlier start in the installation.
+  const longest = !cached && !recent && indexHint ? longestRecordedInterval(store.db) : null;
+  const bound = longest !== null, startsFrom = bound && Math.max(from - longest, -Number.MAX_SAFE_INTEGER);
   const iterator = cached ? residentRows() : store.db.prepare(`SELECT id,source,device,signal,value,unit,source_time,received_at,quality,raw
     FROM observations${indexHint}
     WHERE signal IN (${ENERGY_SIGNALS.map(signal => `'${signal}'`).join(',')}) AND import_id IS NULL
     AND ${selectedHistoryPredicate('observations', 'observations')}
-    AND signal IN (${signals.map(() => '?').join(',')}) AND ${geometry}<?
+    AND signal IN (${signals.map(() => '?').join(',')}) AND ${geometry}<? ${bound ? `AND ${geometry}>=?` : ''}
     AND source_time>? AND source_time<=? AND ${scope(input)} AND ${physicalWriter} AND received_at<=? AND import_id IS NULL
     ${source !== undefined ? 'AND source=?' : ''} ${device != null ? 'AND device=?' : ''}
     AND json_valid(raw) AND json_extract(raw,'$.intervalStart')<?
@@ -136,7 +155,8 @@ function* rawRows(store, { from, to, now, input, prefix, source, device }) {
     ORDER BY ${geometry},source_time,source,device,
       CASE WHEN signal LIKE 'ev1_%' THEN 'ev1'
       WHEN signal LIKE 'ev2_energy_l%' THEN 'ev2' WHEN signal='caravan_energy' THEN 'caravan' ELSE 'property' END,id`)
-    .iterate(...signals, to, from, now, now, ...(source !== undefined ? [source] : []), ...(device != null ? [device] : []), to);
+    .iterate(...signals, to, ...(bound ? [startsFrom] : []), from, now, now,
+      ...(source !== undefined ? [source] : []), ...(device != null ? [device] : []), to);
   const tail = pendingEnergyObservations(store, { now, input: input ?? 'providers', prefix, source, device })
     .filter(row => row.source_time > from && JSON.parse(row.raw).intervalStart < to);
   const lexical = (a, b) => a < b ? -1 : a > b ? 1 : 0;

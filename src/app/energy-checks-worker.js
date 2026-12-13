@@ -5,6 +5,7 @@ import { selectedHistoryPredicate } from '../storage/schema.js';
 import { recordedTransport } from '../domain/recording-source.js';
 import { isRecordedEnergyGap } from '../storage/energy-history.js';
 import { pendingEnergyObservations } from '../storage/pending-energy.js';
+import { energyIntervalBound } from '../storage/energy-interval-bound.js';
 import { observationTimeAdmitted } from '../domain/time-evidence.js';
 import { energyCheckSummaries } from './energy-checks.js';
 import { admittedReader, storageStep, releaseStorageLease, setStorageRequestActive } from '../storage/worker-admission.js';
@@ -91,13 +92,14 @@ function appendOnly(head) {
   }
 }
 
-parentPort.on('message', ({ id, now, checkpoint, range }) => {
+parentPort.on('message', ({ id, now, checkpoint, range, intervalBound: cachedBound = null }) => {
   setStorageRequestActive(true);
   let processed = 0, progressAt = 0;
   const progress = (stage, force = false) => {
     const at = performance.now();
     if (force || at - progressAt > 50) { parentPort.postMessage({ id, progress: { stage, processed } }); progressAt = at; }
   };
+  let intervalBound;
   try {
     source.exec('BEGIN');
     const head = readCheckpoint(source);
@@ -196,18 +198,23 @@ parentPort.on('message', ({ id, now, checkpoint, range }) => {
             WHERE signal=? AND (source_time,id)>(?,?) AND source_time<=?
             ORDER BY source_time,id LIMIT ?) r ORDER BY source_time,id`);
         // A row is accepted below only when its interval starts before the
-        // current closure boundary. Find the last later row that can satisfy
-        // that with bounded SQL aggregate steps, so an old period does not
-        // decode every later interval through now. Rows the SQL test cannot
-        // read also fail the exact JSON checks below.
+        // current closure boundary and ends at its source clock. It therefore
+        // ends within the longest recorded energy interval of that boundary.
+        // Find the last later row that can satisfy it with bounded SQL
+        // aggregate steps, so an old period does not decode every later
+        // interval through now. Rows the SQL test cannot read also fail the
+        // exact JSON checks below.
+        intervalBound = energyIntervalBound(source, cachedBound);
+        const longest = intervalBound?.duration ?? null;
         const reachable = source.prepare(`SELECT max(source_time) at
           FROM observations INDEXED BY observations_signal_time
           WHERE signal=? AND source_time>? AND source_time<=?
             AND CASE WHEN json_valid(raw) THEN json_extract(raw,'$.intervalStart') END<?`);
         const lastReachable = (phase, boundary) => {
+          const limit = longest === null ? now : Math.min(now, boundary + longest);
           let last = boundary;
-          for (let start = boundary; start < now; start += BOUND_WINDOW) {
-            const at = reachable.get(phase, start, Math.min(now, start + BOUND_WINDOW), boundary)?.at;
+          for (let start = boundary; start < limit; start += BOUND_WINDOW) {
+            const at = reachable.get(phase, start, Math.min(limit, start + BOUND_WINDOW), boundary)?.at;
             if (at != null) last = at;
           }
           return last;
@@ -289,7 +296,7 @@ parentPort.on('message', ({ id, now, checkpoint, range }) => {
     const result = energyCheckSummaries({ db: evidence }, { now, range });
     const evidenceBytes = evidence.prepare('PRAGMA page_count').get().page_count
       * evidence.prepare('PRAGMA page_size').get().page_size;
-    parentPort.postMessage({ id, result, evidenceBytes, evictEvidence: evidenceBytes > workerData.evidenceCacheBytes });
+    parentPort.postMessage({ id, result, evidenceBytes, evictEvidence: evidenceBytes > workerData.evidenceCacheBytes, intervalBound });
   } catch (error) {
     previous = null;
     const code = error?.code === 'ENERGY_CHECKPOINT_CHANGED' ? error.code

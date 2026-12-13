@@ -21,6 +21,9 @@ export function createChartService({ store, maxQueue = 8, idleMs = 60_000, cache
   let nextId = 1, closed = false, maintenanceTimer, pinned = false, warming = warmCache;
   let settings = { cacheDays, cacheBytes }, configurationRevision = 0;
   let projectionRetryAt=0,projectionFailures=0;
+  // A replaceable energy interval bound outlives idle worker generations. A
+  // worker uses it only after its journal proves that history merely appended.
+  let energyIntervalBound=null;
   let projectionRequested=false,projectionWritable=true,projectionRetirement=null,projectionRetireAck=null; const projectionInputs=new Set(),projectionDemands=new Map(),anchorFlights=new Set();
   const projectionCacheId=derivedCacheId(projectionCachePath,cacheIdentity);
   const anchor=derivedCacheAnchor??(!store.readOnly&&typeof store.runWrite==='function'?(request,{isCurrent})=>createDerivedCacheAnchorOwner({store,cacheId:projectionCacheId,purpose:'firewood',isCurrent})(request):null);
@@ -84,7 +87,7 @@ export function createChartService({ store, maxQueue = 8, idleMs = 60_000, cache
         lane.requestSignal = new Int32Array(new SharedArrayBuffer(4));
         lane.worker = new Worker(new URL('./chart-worker.js', import.meta.url), {
           workerData: { dbPath: store.path, projectionCachePath, projectionCacheId, projectionWritable:projectionWritable&&lane.name==='resident', anchorAvailable:Boolean(anchor), resident: lane.name === 'resident', settings, configurationRevision,
-            storageSignal: storageSignal.buffer, requestSignal: lane.requestSignal.buffer, storageLeaseMs: 25 },
+            storageSignal: storageSignal.buffer, requestSignal: lane.requestSignal.buffer, storageLeaseMs: 25, energyIntervalBound },
         });
         attachStorageAdmission(lane.worker, storageSignal, (operation, { maintenance }) => store.runStorageTask(operation, { kind: maintenance ? 'chart-cache' : 'history' }));
         const generation = lane.worker;
@@ -129,6 +132,7 @@ export function createChartService({ store, maxQueue = 8, idleMs = 60_000, cache
             return;
           }
           if (message.storageOperationComplete) {
+            if (message.energyIntervalBound) energyIntervalBound = message.energyIntervalBound;
             const observed = lane.observations.get(message.id); lane.observations.delete(message.id);
             if (message.cacheHit) observed?.observation?.discard();
             else observed?.observation?.finish(observed.aborted ? 'cancelled' : message.failed ? 'failed' : 'completed',

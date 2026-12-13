@@ -459,6 +459,7 @@ test('an old selected period admits bounded raw suffix candidates and foreground
     VALUES('easee',?,?,0.1,'kWh',?,?,'[]',?)`);
   const sourceAdmission = store.runStorageTask.bind(store);
   let intervals = 0, turns = 0, maximumTurn = 0, checking = false, write = null, writeDuringCheck = false;
+  const repeatedTurns = [];
   store.runStorageTask = (operation, options) => sourceAdmission(async () => {
     const began = performance.now();
     try { return await operation(); }
@@ -487,16 +488,23 @@ test('an old selected period admits bounded raw suffix candidates and foreground
     await write;
     assert(write && writeDuringCheck, 'A real queued foreground commit finishes before the history check');
     // Later intervals that start after the selected period cannot overlap it.
-    // SQL bounds them in admitted six-hour aggregate steps instead of decoding
-    // every later row, so inspected candidates no longer grow with later history.
-    assert(turns > 3 * Math.floor((args.now - range.to) / (6 * 3_600_000)), 'Later rows are bounded in admitted native steps');
+    // Newly appended rows are read once, in admitted steps, to extend the
+    // longest recorded interval; inspected candidates do not grow with them.
     assert.equal(completed.job.processed, 5, 'Progress counts inspected candidates rather than only retained overlaps');
     assert.deepEqual(completed.result, energyCheckSummaries(store, { now: args.now, range }));
     assert.equal(completed.result[0].summary.status, 'compared');
     assert.equal(completed.result[0].summary.readingCount, 2);
     t.diagnostic(JSON.stringify({ laterIntervals: count, inspectedRows: completed.job.processed, admittedTurns: turns,
       maximumTurnMs: maximumTurn, elapsedMs: performance.now() - began, foregroundCommittedDuringCheck: writeDuringCheck }));
+    // The bound outlives the worker generation. Repeating the check with
+    // unchanged history reads no later interval again.
+    turns = 0;
+    await service.action({ action: 'refresh' }, args);
+    const repeated = await finished(service, args);
+    assert.deepEqual(repeated.result, completed.result);
+    repeatedTurns.push(turns);
   }
+  assert(repeatedTurns[1] <= repeatedTurns[0] + 2, `Unchanged later history adds no admitted steps: ${repeatedTurns}`);
 });
 
 for (const pending of [false, true]) test(`selected-period ${pending ? 'pending' : 'recorded'} long intervals retain later overlap conflicts in fallback comparisons`, async t => {

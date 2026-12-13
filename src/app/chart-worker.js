@@ -10,6 +10,7 @@ import { readCheckpoint, matchingCheckpoint, checkpointAt, journalBase } from '.
 import { getChartData, chartRequestRange } from './chart-data.js';
 import { getHeatingBenefit } from './chart-heating-benefit.js';
 import { pendingEnergyObservations } from '../storage/pending-energy.js';
+import { seedEnergyIntervalBound, currentEnergyIntervalBound } from '../storage/energy-history.js';
 import { CHART_VIEW_BY_KEY } from '../domain/chart-views.js';
 import { CHARGING_ALLOWANCE_SIGNALS } from '../charging/allowance-history.js';
 import { CHARGING_ALLOWANCE_SERIES } from './chart-charging-allowances.js';
@@ -32,6 +33,7 @@ import { storageStep, admittedReader, setStorageMaintenance, releaseStorageLease
 const db = admittedReader(storageStep(() => new DatabaseSync(workerData.dbPath, { readOnly: true })), { batchRows: 192 });
 db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=1000; PRAGMA cache_size=-8192; PRAGMA temp_store=FILE;');
 const store = { db, path: workerData.dbPath };
+seedEnergyIntervalBound(db, workerData.energyIntervalBound);
 function assertRequestedCheckpoint(expected) {
   if (!expected) return;
   const actual = readCheckpoint(db);
@@ -343,6 +345,7 @@ parentPort.on('message', ({ id, args, operation, wire, checkpoint, configure: co
     let cleanupFailed = false;
     if (operation !== 'maintain' && db.isTransaction) try { db.exec('ROLLBACK'); } catch { observationFailed = true; cleanupFailed = true; }
     setStorageMaintenance(false); releaseStorageLease();
-    parentPort.postMessage({ id, storageOperationComplete: true, failed: observationFailed, cleanupFailed, cacheHit: observationCacheHit && !observationFailed });
+    parentPort.postMessage({ id, storageOperationComplete: true, failed: observationFailed, cleanupFailed, cacheHit: observationCacheHit && !observationFailed,
+      energyIntervalBound: currentEnergyIntervalBound(db) });
   }
 });

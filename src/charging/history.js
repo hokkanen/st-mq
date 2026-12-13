@@ -6,6 +6,8 @@ import { pendingEnergyObservations } from '../storage/pending-energy.js';
 import { recordedEnergyGroups, validEnergyQuality, isRecordedEnergyGap } from '../storage/energy-history.js';
 import { createVoltageReader, VOLTAGE_SIGNALS } from '../storage/voltage.js';
 import { observationTimeAdmitted } from '../domain/time-evidence.js';
+import { selectedHistoryPredicate } from '../storage/schema.js';
+import { ENERGY_SIGNALS } from '../domain/history-series.js';
 
 const SIGNALS = ['property_energy_l1', 'property_energy_l2', 'property_energy_l3',
   'ev1_energy_l1', 'ev1_energy_l2', 'ev1_energy_l3', 'ev2_energy_l1', 'ev2_energy_l2', 'ev2_energy_l3'];
@@ -18,6 +20,23 @@ const parse = (value, fallback) => { try { return typeof value === 'string' ? JS
 const voltages = voltageV => Array.isArray(voltageV) && voltageV.length === 3 ? voltageV : [voltageV, voltageV, voltageV];
 const nativeScope = input => `${input === 'simulated' ? "source='simulation'" : "source<>'simulation' AND NOT(source='controller-estimate' AND device='simulated')"}
   AND COALESCE(json_extract(CASE WHEN json_valid(raw) THEN raw ELSE '{}' END,'$.timeBasis'),'')<>'completed-hour'`;
+
+// The earliest saved native interval start of signals among active rows that
+// satisfy conditions. The geometry index streams starts in order, so its first
+// matching row is their minimum; it stops at the first saved interval instead
+// of reading every interval of these signals. Simulated sources rarely have
+// native rows to stop at and keep the aggregate.
+const START = "json_extract(CASE WHEN json_valid(raw) THEN raw ELSE '{}' END,'$.intervalStart')";
+export function earliestSavedStart(store, input, signals, conditions, args = []) {
+  const scope = `signal IN (${signals.map(() => '?').join(',')}) AND import_id IS NULL AND json_valid(raw)
+    AND ${conditions} AND ${nativeScope(input)}`;
+  if (input === 'simulated') return store.db.prepare(`SELECT min(json_extract(raw,'$.intervalStart')) AS at
+    FROM active_observations AS observations WHERE ${scope}`).get(...signals, ...args).at;
+  return store.db.prepare(`SELECT ${START} AS at FROM observations INDEXED BY observations_energy_geometry
+    WHERE signal IN (${ENERGY_SIGNALS.map(signal => `'${signal}'`).join(',')}) AND import_id IS NULL AND ${START} IS NOT NULL
+      AND ${selectedHistoryPredicate('observations', 'observations')} AND ${scope}
+    ORDER BY ${START} LIMIT 1`).get(...signals, ...args)?.at ?? null;
+}
 
 /** Subtract chargers only where their original energy intervals overlap. An
  * explicit zero is valid idle evidence. Missing Charger 2 records retain an
@@ -149,12 +168,10 @@ function addEntries(reference, spans, priority, voltageV) {
 // Discover the conservative native-peer lower bound only during explicit
 // reconstruction. Incremental source/receipt/admission rows can only lower it.
 function earliestPeerStart(store, now, input) {
-  const firstSavedPeer = store.db.prepare(`SELECT min(json_extract(raw,'$.intervalStart')) AS at FROM active_observations AS observations
-    WHERE signal IN ('ev2_energy_l1','ev2_energy_l2','ev2_energy_l3') AND import_id IS NULL
-      AND json_valid(raw) AND json_type(raw,'$.intervalStart')='integer'
-      AND json_extract(raw,'$.intervalStart')>=-9007199254740991
+  const firstSavedPeer = earliestSavedStart(store, input, ['ev2_energy_l1', 'ev2_energy_l2', 'ev2_energy_l3'],
+    `json_type(raw,'$.intervalStart')='integer' AND json_extract(raw,'$.intervalStart')>=-9007199254740991
       AND json_extract(raw,'$.intervalStart')<source_time AND json_extract(raw,'$.intervalEnd')=source_time
-      AND source_time<=? AND received_at<=? AND ${nativeScope(input)}`).get(now, now).at;
+      AND source_time<=? AND received_at<=?`, [now, now]);
   const firstPeer = Math.min(firstSavedPeer ?? Infinity,
     ...pendingEnergyObservations(store, { now, input: input === 'simulated' ? input : 'providers', prefix: 'ev2' })
       .map(row => parse(row.raw, {}).intervalStart).filter(Number.isSafeInteger));
@@ -523,8 +540,7 @@ export function householdReference(store, { now, input = 'live', voltageV, timez
     reference.advance(now);
     cohortContext.mutableAfter = reference.mutableAfter;
     if (input !== 'simulated') buildLegacy(store, reference, now, voltageV, { cohortContext });
-    const firstSaved = store.db.prepare(`SELECT min(json_extract(raw,'$.intervalStart')) AS at FROM active_observations AS observations
-      WHERE signal IN (${SIGNALS.map(() => '?').join(',')}) AND json_valid(raw) AND import_id IS NULL AND ${nativeScope(input)}`).get(...SIGNALS).at;
+    const firstSaved = earliestSavedStart(store, input, SIGNALS, '1');
     const first = Math.min(firstSaved ?? Infinity, ...pendingRows.map(row => parse(row.raw, {}).intervalStart));
     if (voltageAvailable && finite(first) && first <= now) updateModern(store, reference, { from: moment.tz(first - DAY, timezone).startOf('day').valueOf(), to: now, now, input, voltageV, cohortContext });
     // Admission is normally no later than live wall time. A historical cutoff
@@ -563,8 +579,7 @@ export function householdReference(store, { now, input = 'live', voltageV, timez
       cache.reference.removeDates(new Set([date]), 0);
       buildLegacy(store, cache.reference, now, voltageV, { from: from.valueOf(), to, cohortContext });
     }
-    const firstSaved = store.db.prepare(`SELECT min(json_extract(raw,'$.intervalStart')) AS at FROM active_observations AS observations
-      WHERE signal IN (${SIGNALS.map(() => '?').join(',')}) AND json_valid(raw) AND import_id IS NULL AND ${nativeScope(input)}`).get(...SIGNALS).at;
+    const firstSaved = earliestSavedStart(store, input, SIGNALS, '1');
     const first = Math.min(firstSaved ?? Infinity, ...pendingRows.map(row => parse(row.raw, {}).intervalStart));
     if (finite(first) && first <= now) updateModern(store, cache.reference,
       { from: moment.tz(first - DAY, timezone).startOf('day').valueOf(), to: now, now, input, voltageV, cohortContext });

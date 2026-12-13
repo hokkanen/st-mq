@@ -25,6 +25,9 @@ export function createEnergyChecksService({ store, clock = Date.now,
   let idleTimer = null;
   let result = null, latest = null, resultGeneratedAt = null, resultAsOf = null, resultContext = null;
   let job = idleJob(), latestCheckpoint = null, resultRange = null, latestRange = null;
+  // A replaceable bound outlives idle worker generations. The worker reuses it
+  // only after proving from the journal that history merely appended rows.
+  let intervalBound = null;
   const sameRange = (a, b) => a?.from === b?.from && a?.to === b?.to;
   const snapshot = range => ({ range, latest: sameRange(latestRange, range) ? latest : null,
     result: sameRange(resultRange, range) ? result : null,
@@ -90,6 +93,7 @@ export function createEnergyChecksService({ store, clock = Date.now,
       }
       if (message.latest) { latest = message.latest; latestRange = active.range; }
       if (message.result) {
+        if (message.intervalBound !== undefined) intervalBound = message.intervalBound;
         complete(active, null, message.result);
         // Large exact checks may exceed the retained-cache budget while they
         // run. Keep their small complete result and discard only scratch data.
@@ -132,7 +136,7 @@ export function createEnergyChecksService({ store, clock = Date.now,
         catch (error) { complete(entry, error); }
         return;
       }
-      try { ensureWorker().postMessage({ id: entry.id, now, checkpoint, range }); }
+      try { ensureWorker().postMessage({ id: entry.id, now, checkpoint, range, intervalBound }); }
       catch (error) { complete(entry, error); void retire(); }
     });
   }

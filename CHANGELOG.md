@@ -200,6 +200,17 @@ changes from published 0.9.5.
 - Restore reviews check recovered energy intervals against recorded history with
   one pass per stream instead of one full-history query per interval, so a
   review of thousands of intervals takes seconds instead of minutes.
+- Pair recovery compares each record the master lacks with nearby history
+  instead of all earlier history of its stream. On a five-day split, energy
+  intervals take about 9 ms instead of 345 ms each, readings 0.5 ms instead of
+  28 ms and recording spans 0.5 ms instead of 87 ms, so the comparison that grew
+  with the database takes minutes instead of hours. Results are unchanged.
+- Energy checks for older dates and older-period charts bound their energy reads
+  by the longest recorded energy interval, so they no longer read all later or
+  earlier history; a 38-day-old check takes 1.2 s instead of 2.9 s and repeating
+  it reads no later history again. The household reference finds its earliest
+  saved interval directly instead of reading every charging interval (1.5 s to
+  under 1 ms). Results are unchanged.
 - The firewood comparison keeps daily instead of weekly resume points, so a
   one-day view replays less history (2.7 s to 1.7 s). Its disposable cache is
   rebuilt once in the background after upgrading. Learning fits reuse

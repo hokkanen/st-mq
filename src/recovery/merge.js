@@ -38,6 +38,9 @@ const sameObservation = (a, b) => a && b
   && same(without(a, ['id', 'quality', 'raw']), without(b, ['id', 'quality', 'raw']))
   && same(decode(a.quality), decode(b.quality)) && same(decode(a.raw), decode(b.raw));
 const PENDING_ENERGY = 'recorder_pending_energy';
+// A recent clock has few later coverage spans. Beyond this many, the stream
+// start query is cheaper for the same exact answer.
+const COVERAGE_SUFFIX_LIMIT = 1024;
 const HOUR = 3_600_000;
 const caravanBoundary = (row, raw) => {
   const observation = { source: row.source, device: row.device,
@@ -99,10 +102,78 @@ export class HistoryMerge {
     this.now = now; this.metrics = new Recorder(target);
     this.recoveryId = recoveryId;
     this.yieldControl = yieldControl; this.signal=signal;
+    // Per-signal recorded interval geometry, extended by observation ID.
+    this.intervalBounds = new Map();
     this.fingerprintSession=donor.readOnly && donor.db.isTransaction && donorDigest
       ? pinnedSourceFingerprints(donor,{binding:donorDigest,isCurrent:()=>!signal?.aborted}) : null;
   }
   checkCancellation() {this.signal?.throwIfAborted();}
+  /** A rolled-back write can return its observation IDs to later rows, so no
+   * interval summary may retain rows read inside a failed transaction. */
+  transact(fn) {
+    try { return this.target.transaction(fn); }
+    catch (error) { this.intervalBounds.clear(); throw error; }
+  }
+  /** Observations are immutable. For each signal remember the longest regular
+   * interval (integer bounds ending at its source clock) and every other
+   * interval-shaped row, extending only by newer IDs. Rows with invalid JSON
+   * or a missing bound cannot satisfy an interval overlap predicate. */
+  intervalBound(signal) {
+    let bound = this.intervalBounds.get(signal);
+    if (!bound) this.intervalBounds.set(signal, bound = { after: 0, duration: 0, irregular: [] });
+    // Read the highest ID first: a row committed meanwhile stays above it.
+    const last = this.target.db.prepare('SELECT max(id) id FROM observations INDEXED BY observations_signal_id WHERE signal=?')
+      .get(signal).id ?? bound.after;
+    if (last <= bound.after) return bound;
+    for (const row of this.target.db.prepare(`SELECT id,
+        CASE WHEN json_type(raw,'$.intervalStart')='integer' AND json_type(raw,'$.intervalEnd')='integer'
+          AND json_extract(raw,'$.intervalEnd') IS source_time AND abs(source_time)<=8640000000000000 THEN 1 ELSE 2 END shape,
+        source_time-json_extract(raw,'$.intervalStart') duration
+      FROM observations INDEXED BY observations_signal_id WHERE signal=? AND id>? AND id<=? AND json_valid(raw)
+        AND json_extract(raw,'$.intervalStart') IS NOT NULL AND json_extract(raw,'$.intervalEnd') IS NOT NULL ORDER BY id`)
+      .iterate(signal, bound.after, last)) {
+      if (row.shape === 1) bound.duration = Math.max(bound.duration, row.duration); else bound.irregular.push(row.id);
+    }
+    bound.after = last;
+    return bound;
+  }
+  /** Active recorded intervals of one signal overlapping [start, end), newest
+   * ID first. A regular row overlapping it ends after start and begins at most
+   * the signal's longest regular interval before its source clock, so only
+   * that source-time window and the irregular rows can match. */
+  recordedIntervals(row, start, end, physical, hourly) {
+    const bound = this.intervalBound(row.signal), db = this.target.db;
+    const namespace = physical ? `observations.source${row.source === 'simulation' ? '=' : '<>'}'simulation'` : 'observations.device=?';
+    const scope = physical ? [] : [row.device];
+    const predicate = `${namespace} AND observations.signal=? AND observations.value IS NOT NULL
+      AND json_valid(observations.raw) AND json_extract(observations.raw,'$.intervalStart')<?
+      AND (CASE WHEN json_valid(observations.raw) THEN json_extract(observations.raw,'$.intervalEnd') END)>?
+      AND COALESCE(json_extract(observations.raw,'$.timeBasis')='completed-hour',0)=?`;
+    const args = [...scope, row.signal, end, start, Number(hourly)];
+    const until = Math.min(end + bound.duration, Number.MAX_SAFE_INTEGER);
+    const rows = new Map();
+    for (const match of db.prepare(`SELECT observations.* FROM observations AS candidate INDEXED BY observations_signal_time
+      CROSS JOIN active_observations AS observations ON observations.id=candidate.id
+      WHERE candidate.signal=? AND candidate.source_time>? AND candidate.source_time<? AND ${predicate}`)
+      .iterate(row.signal, start, until, ...args)) rows.set(match.id, match);
+    if (bound.irregular.length) for (const match of db.prepare(`SELECT * FROM active_observations AS observations
+      WHERE observations.id IN (SELECT value FROM json_each(?)) AND ${predicate}`)
+      .iterate(JSON.stringify(bound.irregular), ...args)) rows.set(match.id, match);
+    return [...rows.values()].sort((a, b) => b.id - a.id);
+  }
+  /** Active coverage spans of a signal that end after a clock (or at it) can
+   * be read through its end index. Spans grow in place, so their end is the
+   * exact bound; a stream start bound is not. When many spans end later,
+   * keep the stream query. Either source yields the same rows. */
+  coverageSource(alias, signal, at, inclusive = false) {
+    const after = `end_at${inclusive ? '>=' : '>'}?`;
+    const later = this.target.db.prepare(`SELECT count(*) n FROM (SELECT 1 FROM recorder_coverage INDEXED BY recorder_coverage_signal_time
+      WHERE signal=? AND ${after} LIMIT ${COVERAGE_SUFFIX_LIMIT + 1})`).get(signal, at).n;
+    if (later > COVERAGE_SUFFIX_LIMIT) return { from: `active_recorder_coverage AS ${alias}`, where: '', args: [] };
+    return { from: `recorder_coverage AS later INDEXED BY recorder_coverage_signal_time
+      CROSS JOIN active_recorder_coverage AS ${alias} ON ${alias}.id=later.id`,
+    where: `later.signal=? AND later.${after} AND `, args: [signal, at] };
+  }
   fingerprint(table,row) {
     if(this.preparedRow?.table===table && this.preparedRow.row===row) return this.preparedRow.fingerprint;
     if(this.preparedRow?.definition?.row===row && table==='learning_cycle_definitions') return this.preparedRow.definition.fingerprint;
@@ -189,7 +260,7 @@ export class HistoryMerge {
       while (next < batch.length) {
         const started = performance.now();
         this.checkCancellation();this.applyingRows=true;
-        try { this.target.transaction(() => {
+        try { this.transact(() => {
           do {
             const cohort = batch[next++];
             const forced = prepare?.(cohort);
@@ -395,15 +466,11 @@ export class HistoryMerge {
       const physical = !hourly && ENERGY_SIGNALS.includes(row.signal);
       // Physical chart/model streams have one logical installation scope. A
       // changed native device ID or acquisition provider cannot overlap it.
-      const namespace = physical ? `source${row.source === 'simulation' ? '=' : '<>'}'simulation'` : 'device=?';
       // An existence-only caller may answer from recordedOverlaps; the result
       // is then true rather than the matching row.
       const known = recordedOverlap?.(row, raw);
-      const recorded = known !== undefined ? known || null : firstUsable(db.prepare(`SELECT * FROM active_observations AS observations WHERE ${namespace} AND signal=? AND value IS NOT NULL
-        AND json_valid(raw) AND json_extract(raw,'$.intervalStart')<?
-        AND (CASE WHEN json_valid(raw) THEN json_extract(raw,'$.intervalEnd') END)>?
-        AND COALESCE(json_extract(raw,'$.timeBasis')='completed-hour',0)=? ORDER BY id DESC`)
-        .iterate(...(physical ? [] : [row.device]), row.signal, raw.intervalEnd, raw.intervalStart, Number(hourly)));
+      const recorded = known !== undefined ? known || null
+        : firstUsable(this.recordedIntervals(row, raw.intervalStart, raw.intervalEnd, physical, hourly));
       if (recorded || hourly) return recorded;
       // Pending energy is already durable master history. Check it under the
       // same write transaction as the insert, including other source labels.
@@ -418,10 +485,12 @@ export class HistoryMerge {
         if (!reportBoundary(previous, decode(previous.raw))) yield previous;
     })());
     if (point) return point;
-    if (row.source_time !== null) return firstUsable(db.prepare(`SELECT o.* FROM active_recorder_coverage c JOIN active_observations o ON o.id=c.observation_id
-      WHERE c.source=? AND c.device=? AND c.signal=? AND c.start_at<=? AND c.end_at>? AND c.status='fresh'
-      AND o.value IS NOT NULL ORDER BY c.id DESC`).iterate(row.source, row.device, row.signal, row.source_time, row.source_time));
-    return null;
+    if (row.source_time === null) return null;
+    const coverage = this.coverageSource('c', row.signal, row.source_time);
+    return firstUsable(db.prepare(`SELECT o.* FROM ${coverage.from} CROSS JOIN active_observations o ON o.id=c.observation_id
+      WHERE ${coverage.where}c.source=? AND c.device=? AND c.signal=?
+      AND c.start_at<=? AND c.end_at>? AND c.status='fresh' AND o.value IS NOT NULL ORDER BY c.id DESC`)
+      .iterate(...coverage.args, row.source, row.device, row.signal, row.source_time, row.source_time));
   }
   existingObservation(row, raw, mappedRaw, importId) {
     // Presence is separate from usable measurement coverage. An unavailable
@@ -597,14 +666,21 @@ export class HistoryMerge {
           row.source_time, row.samples, row.id)) {
         if (old.evidence === row.evidence && this.sameObservationReference(old.observation_id, observationId)) return { id: old.id, disposition: 'duplicates' };
       }
-      const old = this.target.db.prepare(`SELECT * FROM active_recorder_coverage AS recorder_coverage WHERE source=? AND device=? AND signal=?
-        AND start_at<=? AND end_at>=? ORDER BY id DESC LIMIT 1`).get(row.source, row.device, row.signal, row.start_at, row.end_at);
+      // Only spans ending at or after this one can contain or overlap it.
+      const containing = this.coverageSource('recorder_coverage', row.signal, row.end_at, true);
+      const old = this.target.db.prepare(`SELECT recorder_coverage.* FROM ${containing.from}
+        WHERE ${containing.where}recorder_coverage.source=? AND recorder_coverage.device=? AND recorder_coverage.signal=?
+        AND recorder_coverage.start_at<=? AND recorder_coverage.end_at>=? ORDER BY recorder_coverage.id DESC LIMIT 1`)
+        .get(...containing.args, row.source, row.device, row.signal, row.start_at, row.end_at);
       if (old) {
         return { id: old.id, disposition: old.status === row.status
           && this.sameObservationReference(old.observation_id, observationId) ? 'duplicates' : 'conflicts' };
       }
-      const overlaps = this.target.db.prepare(`SELECT * FROM active_recorder_coverage AS recorder_coverage WHERE source=? AND device=? AND signal=?
-        AND start_at<? AND end_at>?`).iterate(row.source, row.device, row.signal, row.end_at, row.start_at);
+      const later = this.coverageSource('recorder_coverage', row.signal, row.start_at);
+      const overlaps = this.target.db.prepare(`SELECT recorder_coverage.* FROM ${later.from}
+        WHERE ${later.where}recorder_coverage.source=? AND recorder_coverage.device=? AND recorder_coverage.signal=?
+        AND recorder_coverage.start_at<? AND recorder_coverage.end_at>?`)
+        .iterate(...later.args, row.source, row.device, row.signal, row.end_at, row.start_at);
       let continued;
       for (const prior of overlaps) {
         if (continued === undefined) {
@@ -669,14 +745,14 @@ export class HistoryMerge {
         if (!(error instanceof TypeError || error instanceof SyntaxError)) throw error;
       }
       if (!valid) {
-        this.target.transaction(() => {
+        this.transact(() => {
           this.count(PENDING_ENERGY, 'skipped');
           this.remember(PENDING_ENERGY, digest([checkpoint.key, 'invalid']), null, 'skipped');
         });
       } else {
         const fingerprints=rows.map(row=>this.fingerprint('observations',row));
         await this.yieldControl();this.checkCancellation();
-        this.target.transaction(() => {
+        this.transact(() => {
         const ids = rows.map(row => digest([checkpoint.key, row.signal]));
         const prior = ids.map(id => this.known(PENDING_ENERGY, id));
         const removed = prior.some(value => value?.disposition === 'missing' && value.id !== null
