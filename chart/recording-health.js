@@ -137,6 +137,8 @@ export function recordingHealthView(health, recording, now = Date.now()) {
       observed: observed === null ? 'Unknown' : decimal(observed),
       usable: usable === null ? 'Unknown' : decimal(usable),
       attention: attention === null || metadataUnknown && attention === 0 ? 'Unknown' : attentionLabel,
+      paused: readOnly || !(count(sources?.coldDeferredStreams) > 0) ? ''
+        : 'Caravan dehumidifier recording is paused: cold protection keeps it Off and its power check waits for warmer Caravan air. This expected gap is not counted as needing attention.',
       unknown: readOnly || unknown === 0 ? '' : unknown === null ? 'Unknown status: count not available.'
         : `${decimal(unknown)} ${unknown === 1 ? 'stream has' : 'streams have'} unknown status, included in Needs attention.`,
       sourceTitle: readOnly ? 'Recorded source exceptions' : 'Sources needing attention',
@@ -498,6 +500,8 @@ export function createRecordingHealth({ document, request, reviewBackup, downloa
     for (const field of ['observed', 'usable', 'attention', 'unknown']) set(`recording-recording-${field}`, view.recording[field]);
     $('recording-recording-counts').hidden = !view.recording.countsVisible;
     $('recording-recording-unknown').hidden = !view.recording.unknown;
+    set('recording-recording-paused', view.recording.paused);
+    $('recording-recording-paused').hidden = !view.recording.paused;
     set('recording-recording-sources-title', view.recording.sourceTitle);
     set('recording-recording-sources-empty', view.recording.sourcesEmpty);
     const groups = view.recording.groups;

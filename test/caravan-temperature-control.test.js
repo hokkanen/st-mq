@@ -13,6 +13,7 @@ import { bluHtEquipment } from '../integrations/shelly/blu-ht.js';
 import { getDatabaseOverview } from '../src/app/database-overview.js';
 import { caravanPowerTimingKey, CARAVAN_NATIVE_RESTART_DELAY_MS } from '../src/domain/caravan-power-timing.js';
 import { createEquipmentActions } from '../chart/equipment.js';
+import { caravanColdDeferredStatus } from '../src/domain/caravan-recording-evidence.js';
 
 const START = Date.parse('2026-09-22T10:00:00Z');
 const SIGNAL = 'caravan_dehumidifier_state';
@@ -1079,6 +1080,30 @@ test('fresh cold air defers an automatic-power placement test until above the Of
   assert.equal(f.guard().reason, 'cold');
   f.advance(1000); f.air(1.5); f.dryer('off'); f.meter(100); await settle();
   await f.sample(5000, 'off', 100); assert.deepEqual(f.sent, [{ power: 'on' }]);
+});
+
+test('only the cold-deferred placement gap is marked as an expected recording pause', async t => {
+  const f = fixture(t); await f.start({ temperature: 1 }); await f.sample(5000, 'off', 100);
+  const deferred = () => f.capture.coldDeferredRecording(f.now);
+  const row = () => caravanColdDeferredStatus(f.recorder.sourceStatus(f.now), deferred())
+    .exactParameters.find(row => row.signal === SIGNAL);
+  assert.equal(f.guard().reason, 'cold'); assert.deepEqual([...deferred()], [SIGNAL]);
+  const before = f.recorder.sourceStatus(f.now);
+  assert.equal(row().coldDeferred, true); assert.equal(row().freshness.status, 'unavailable');
+  assert.deepEqual(f.recorder.sourceStatus(f.now), before, 'the presentation flag changes no recorder evidence');
+  f.authority(false); assert.equal(deferred().size, 0, 'a read-only role is not reported as cold-deferred');
+  f.authority(true); f.advance(1000); f.air(1.5); f.dryer('off'); f.meter(100); await settle();
+  assert.equal(deferred().size, 0, 'warmer air allows the check, so the gap is not deferred');
+});
+
+test('a measured placement failure keeps its warning during later cold protection', async t => {
+  const f = fixture(t); await f.start(); await f.sample(5000, 'off', 100);
+  for (let index = 0; index < 4; index++) await f.sample(45000, 'on', 100);
+  await f.sample(1000, 'off', 100);
+  assert.equal(f.guard().locationTest.status, 'failed');
+  f.advance(1000); f.air(1); f.dryer('off'); f.meter(100); await settle();
+  assert.equal(f.guard().reason, 'cold');
+  assert.equal(f.capture.coldDeferredRecording(f.now).size, 0);
 });
 
 test('a fresh cold boundary interrupts an automatic-power probe and restores native Off', async t => {

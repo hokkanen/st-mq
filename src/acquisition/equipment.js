@@ -1765,8 +1765,20 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
         return { confirmed: true, status: 'confirmed', sent: true, commands: [...commands], acknowledged: commands.length, acknowledgement: 'equipment-state-readback' };
       } finally { heatingBusy = false; }
     },
+    /** Recorded Caravan state signals whose gap is only the enabled cold-Off
+     * deferral of the power check, with appliance, meter and authority ready.
+     * A measured failure, restoration or active test keeps its warning. */
+    coldDeferredRecording(now = engine.clock()) {
+      const signals = new Set();
+      for (const device of devices.filter(row => row.temperatureControl && row.record !== false)) {
+        const guard = temperatureGuardStatus(device, now), test = guard?.locationTest;
+        if (guard?.reason === 'cold' && !guard.qualified
+          && (['waiting', 'passed'].includes(test.status) || test.status === 'failed' && test.reason === 'cold')) signals.add(device.stateSignal);
+      }
+      return signals;
+    },
     status(now = engine.clock()) {
-      const nativeStatus = native?.status(now), rows = [...(nativeStatus?.devices ?? []), ...devices.map(device => ({ id: device.id, role: device.id,
+      const nativeStatus = native?.status(now), rows =[...(nativeStatus?.devices ?? []), ...devices.map(device => ({ id: device.id, role: device.id,
         label: device.label, area: device.area, kind: device.kind, source: device.source, connection: device.connection, available: healthy(device, now),
         observedAt: device.lastAt, controls: { switch: device.controlsSwitch, tariff: device.controlsHeat,
           ...(device.kind === 'dehumidifier' ? { dehumidifier: device.controlsDehumidifier } : {}),

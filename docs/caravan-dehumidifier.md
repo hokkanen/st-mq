@@ -275,6 +275,12 @@ Enabled Automatic power retains its cold-temperature protection during the
 test. Fresh Caravan temperature at or below the Off threshold defers testing
 or aborts an active test to native Off. Warmer temperature evidence allows a
 new test. The dashboard explains this wait; humidity remains independent.
+While fresh appliance, meter and authority evidence leaves this cold deferral as
+the only reason the check cannot run, Recording health shows the state gap as an
+expected pause rather than a source warning. The recorded gap, freshness and
+timestamps are unchanged, and the state is not counted as usable. A measured
+failure, restoration, active test, lost source or other missing state evidence
+keeps its warning.
 
 The test temporarily changes native power and durably saves the previous
 setting before sending a command. It restores that setting and confirms fresh

@@ -2,6 +2,7 @@ import { continuationInput, deliveredHeatLimit, scheduledHeatingPhase, withoutFu
 import { createHash, randomUUID } from 'node:crypto';
 import { weatherAcquisitionIdentity } from '../acquisition/weather-identity.js';
 import { outdoorStandbyStatus } from '../domain/provider-standby.js';
+import { caravanColdDeferredStatus } from '../domain/caravan-recording-evidence.js';
 import { unavailableElectricityForecast } from '../acquisition/electricity-forecast.js';
 import { createFloorOverride, floorOverrideObligation, floorOverrideStatus } from '../control/floor-override.js';
 import { FLOOR_COMMAND_ERRORS } from '../domain/floor-command-errors.js';
@@ -2335,7 +2336,8 @@ export class Engine {
     return this.latestStatus;
   }
   recordingSourceStatus(now = this.clock()) {
-    return outdoorStandbyStatus(this.recorder.sourceStatus(now), this.store.getState('providers:health')?.outdoor, now);
+    const recording = outdoorStandbyStatus(this.recorder.sourceStatus(now), this.store.getState('providers:health')?.outdoor, now);
+    return caravanColdDeferredStatus(recording, this.equipment?.coldDeferredRecording?.(now));
   }
   async initializeCommittedStatus({ signal, isCurrent = () => true } = {}) {
     const current = () => !this.suspended && this.canControl() && isCurrent();

@@ -35,6 +35,22 @@ test('recording counts explain expected standby evidence without calling it usab
   assert.equal(view.recording.issues.length, 0);
 });
 
+test('a cold-deferred Caravan recording gap is explained as a neutral pause, not as attention', () => {
+  const sources = { observedStreams: 2, usableStreams: 1, attentionStreams: 0, attentionCount: 0, impactCount: 0,
+    unknownStreams: 0, coldDeferredStreams: 1, issues: [] };
+  const view = recordingHealthView(health({ recording: { sources } }), undefined, now);
+  assert.equal(view.recording.usable, '1'); assert.equal(view.recording.attention, '0');
+  assert.equal(view.recording.tone, 'neutral');
+  assert.match(view.recording.paused, /Caravan dehumidifier recording is paused.*cold protection.*not counted as needing attention/);
+  assert.equal(recordingHealthView(health({ recording: { sources: { ...sources, coldDeferredStreams: 0 } } }), undefined, now).recording.paused, '');
+  const panel = panelFixture();
+  panel.panel.update({ recordingHealth: health({ recording: { state: 'ok', sources } }) });
+  assert.equal(panel.element('recording-recording-paused').hidden, false);
+  assert.match(panel.element('recording-recording-paused').textContent, /power check waits for warmer Caravan air/);
+  panel.panel.update({ recordingHealth: health({ recording: { state: 'ok', sources: { ...sources, coldDeferredStreams: 0 } } }) });
+  assert.equal(panel.element('recording-recording-paused').hidden, true);
+});
+
 test('provider checks add source attention without inventing observed or usable measurement streams', () => {
   const view = recordingHealthView(health({ recording: { sources: {
     observedStreams: 0, usableStreams: 0, attentionStreams: 0, providerAttentionCount: 2, attentionCount: 2, impactCount: 0,

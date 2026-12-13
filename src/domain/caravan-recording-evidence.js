@@ -64,3 +64,18 @@ export function caravanCoverageDeadline(o, span, at) {
   return caravanEvidenceDeadline(span?.end_at <= at
     ? span.evidence ? JSON.parse(span.evidence) : null : caravanRecordingEvidence(o));
 }
+
+const COLD_DEFERRED_REASONS = new Set(['location-unconfirmed', 'source-expired', 'missing-report']);
+
+/** Mark the live recording gap that enabled cold protection causes. Recorder
+ * status, freshness and timestamps stay unchanged; the flag is presentation only. */
+export function caravanColdDeferredStatus(recording, signals) {
+  if (!signals?.size) return recording;
+  const mark = rows => rows?.map(row => {
+    const reasons = row.freshness?.reasons;
+    return row.source === 'mqtt-equipment' && row.unit === 'state' && signals.has(row.signal)
+      && row.freshness?.status === 'unavailable' && Array.isArray(reasons) && reasons.includes('location-unconfirmed')
+      && reasons.every(reason => COLD_DEFERRED_REASONS.has(reason)) ? { ...row, coldDeferred: true } : row;
+  });
+  return { ...recording, parameters: mark(recording.parameters), exactParameters: mark(recording.exactParameters) };
+}

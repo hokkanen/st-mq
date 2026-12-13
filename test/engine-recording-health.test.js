@@ -86,6 +86,39 @@ test('an expired Open-Meteo stream becomes standby only while committed FMI evid
   assert.equal((await f.status()).recording.sources.attentionStreams, 1, 'FMI stream behavior is unchanged');
 });
 
+test('a cold-deferred Caravan recording gap is reported as a pause without a source warning', async t => {
+  const f = fixture(t);
+  f.put(1); await f.store.runWrite(()=>f.engine.tick());
+  f.advance(1000); f.put(null,['location-unconfirmed']);
+  f.engine.ingest({source:'synthetic',device:'synthetic-pump',signal:'supply_temperature',value:35,unit:'degC',
+    sourceTime:f.now(),receivedAt:f.now(),quality:[]});
+  let warning = await f.status();
+  assert.equal(warning.recording.sources.impactCount,1);
+  assert(warning.attention.some(item=>item.id === 'recording-sources'));
+  const recorded = f.engine.recorder.sourceStatus(f.now());
+  f.advance(10*MINUTE);
+  f.engine.ingest({source:'synthetic',device:'synthetic-pump',signal:'supply_temperature',value:35,unit:'degC',
+    sourceTime:f.now(),receivedAt:f.now(),quality:[]});
+  await f.store.runWrite(()=>f.engine.tick());
+  // Only the live equipment answer is substituted; the recorder rows are real.
+  f.engine.equipment = { coldDeferredRecording:()=>new Set(['caravan_dehumidifier_state']) };
+  const row = stateRow(f.engine.recordingSourceStatus(f.now()));
+  assert.equal(row.coldDeferred,true); assert.equal(row.freshness.status,'unavailable');
+  assert.deepEqual(row.freshness.reasons,['location-unconfirmed','source-expired'],'the long pause keeps its original evidence');
+  const paused = await f.status();
+  assert.equal(paused.recording.state,'ok');
+  assert.equal(paused.recording.sources.coldDeferredStreams,1);
+  assert.equal(paused.recording.sources.impactCount,0);
+  assert.equal(paused.recording.sources.usableStreams,1,'the paused state is not declared usable');
+  assert.deepEqual(paused.recording.sources.issues,[]);
+  assert(!paused.attention.some(item=>item.id === 'recording-sources'));
+  assert.equal(f.engine.recorder.sourceStatus(f.now()).exactParameters.length,recorded.exactParameters.length);
+  f.put(null,['state-evidence-unavailable']);
+  warning = await f.status();
+  assert.equal(warning.recording.sources.coldDeferredStreams,0,'other missing state evidence keeps its warning');
+  assert(warning.attention.some(item=>item.id === 'recording-sources'));
+});
+
 test('status and independent health use committed recovery and loss between controller updates without writes', async t=>{
   const f = fixture(t);
   f.put(null,['location-unconfirmed']);

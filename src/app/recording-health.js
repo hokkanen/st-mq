@@ -87,7 +87,7 @@ function sourceSummary(parameters, now, providers) {
     const backup = row.source === 'openmeteo' && row.signal === 'outdoor_temperature';
     const checkedBackup = backup && backupCheck && backupCheck.lastCheckedAt >= (row.lastPollAt ?? Infinity)
       && (backupCheck.status !== 'ok' || providers.feeds.outdoor?.status === 'available');
-    return !(backup && (row.standby === true || checkedBackup))
+    return !(backup && (row.standby === true || checkedBackup)) && row.coldDeferred !== true
       && (!usableSource(row, now) || row.freshness?.status === 'held-attention');
   });
   const streamIssues = issues.map((row, index) => {
@@ -160,6 +160,7 @@ function sourceSummary(parameters, now, providers) {
     attentionStreams: parameters === null ? null : streamIssues.length,
     unknownStreams: parameters === null ? null : issues.filter(row => !row.freshness).length,
     standbyStreams: parameters?.filter(row => row.standby === true && row.source === 'openmeteo' && row.signal === 'outdoor_temperature').length ?? null,
+    coldDeferredStreams: parameters?.filter(row => row.coldDeferred === true).length ?? null,
     providerAttentionCount: providerIssues.filter(issue => issue.kind === 'provider').length,
     attentionCount: groups.length, diagnosticCount: combined.length,
     impactCount: groups.filter(group => group.status !== 'available').length, metadataKnown: parameters !== null,

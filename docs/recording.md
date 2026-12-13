@@ -1757,7 +1757,10 @@ and primary/backup role while separately describing current feed availability.
 **Backup checks** retains the hourly schedule, completed outcome and check dates.
 `standbyStreams`
 counts that observed standby evidence separately, without declaring it fresh;
-the source-count explanation identifies the expected standby gap. Individual FMI
+the source-count explanation identifies the expected standby gap. Likewise,
+`coldDeferredStreams` counts a Caravan dehumidifier state whose only gap is the
+[cold-protection deferral](caravan-dehumidifier.md) of its power check; Recording
+details explain that pause without a source warning or usable count. Individual FMI
 station streams and other independent measurements keep their existing rules.
 Garage's saved Normal/Away selection is durable application intent without a
 reporting deadline. Its original event timestamp remains unchanged; its age
