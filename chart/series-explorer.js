@@ -71,22 +71,22 @@ export function explorerActivityTrack(key) {
   const color = key.startsWith('dhwr_') ? 'dhwr' : key === 'heat_savings_active' ? 'heatOff'
     : key === 'operating_mode' ? 'indoor' : ['compressor_active', 'dhw_routing'].includes(key) ? 'compressorSpace' : key === 'heating_pump_active' ? 'supply'
       : key.startsWith('garage_') ? definitions[key]?.color ?? 'garage'
-        : key.startsWith('alarm_') ? 'auxiliary' : key.startsWith('caravan_') ? 'garage'
+        : key.startsWith('alarm_') ? 'alert' : key.startsWith('caravan_') ? 'garage'
           : definitions[key]?.color ?? 'learning';
   const states = key === 'dhw_routing' ? [[0, 'Space heating', 'compressorSpace'], [1, 'Hot water', 'compressorDhw']]
     : key === 'garage_away_mode' ? [[0, 'Normal selected', 'reference'], [1, 'Away selected', color]]
       : key === 'garage_native_power' ? [[0, 'Pump off', 'muted'], [1, 'Pump on', color]]
         : key === 'garage_frost_active' ? [[0, 'No override', 'muted'], [1, 'Protection override', color]]
-          : key === 'garage_frost_available' ? [[0, 'Unavailable', 'auxiliary'], [1, 'Available', color]]
+          : key === 'garage_frost_available' ? [[0, 'Unavailable', 'alert'], [1, 'Available', color]]
             : key === 'garage_external_enabled' ? [[0, 'Disabled', 'muted'], [1, 'Enabled', color]]
     : ['controller_phase', 'model_controller_phase'].includes(key)
-          ? [[0, 'Normal', 'reference'], [1, 'Preheat', 'auxiliary'], [2, 'Reduction', 'heatOff'], [3, 'Recovery', 'learning']]
+          ? [[0, 'Normal', 'reference'], [1, 'Preheat', 'firewood'], [2, 'Reduction', 'heatOff'], [3, 'Recovery', 'learning']]
           : key === 'model_valve_override' ? [[0, 'Normal GPIO output mode', 'reference'], [1, 'GPIO override confirmed', color],
-            [2, 'Partial GPIO override', 'auxiliary'], [3, 'Unconfirmed GPIO override', 'muted', 'unknown']]
+            [2, 'Partial GPIO override', 'alert'], [3, 'Unconfirmed GPIO override', 'muted', 'unknown']]
             : key === 'operating_mode' ? [[0, 'Off', 'muted'], [1, 'Auto', 'indoor'], [2, 'Compressor only', 'outdoor'],
               [3, 'Auxiliary only', 'auxiliary'], [4, 'Hot water only', 'compressorDhw']]
               : key === 'caravan_dehumidifier_state' ? Object.entries(CARAVAN_DEHUMIDIFIER_STATES).map(([value, label]) =>
-                [Number(value), label, ['muted', 'garageFront', 'garage', 'auxiliary'][Number(value)]])
+                [Number(value), label, ['muted', 'garageFront', 'garage', 'alert'][Number(value)]])
                 : key.includes('door') ? [[0, 'Closed', 'muted'], [1, 'Open', color]]
                   : key === 'dhwr_request' ? [[0, 'Off requested', 'muted'], [1, 'On requested', color]]
                     : row.unit === 'code' ? [[0, 'No alarm', 'muted']]

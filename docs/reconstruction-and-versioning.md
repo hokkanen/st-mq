@@ -255,6 +255,73 @@ or old-format reader. Any specifically owner-approved, data-preserving preparati
 of an existing installation is an external controlled operation under the exact
 foundation exception, not a startup conversion or new supported historical format.
 
+## Recording a correction
+
+This is the standard method for correcting what recorded history means. Use it
+whenever a past interval was recorded or interpreted wrongly, for example a
+wrong equipment assumption, a mislabelled source or a known faulty reading.
+Reuse an existing correction kind when one fits; otherwise add a new kind with
+this method. Do not invent another mechanism.
+
+Never do any of the following to correct history:
+
+- edit, delete or re-insert recorded observations, journal entries or events;
+- add a table, column or schema version for a correction (under [F1](../AGENTS.md#f1)
+  that would make every existing database unsupported);
+- add a startup repair pass, backfill, migration or one-off database script;
+- change a current setting so that it reinterprets the past.
+
+First decide what the correction affects:
+
+| Affects | Method |
+| --- | --- |
+| Charts, energy totals, reports or other read-time interpretation only | A **dated correction event**, described below |
+| Learning inputs, fitted coefficients or cycle assessments | The existing learning correction paths: [manual source corrections](#manual-source-corrections), sensor changes or [recovery corrections](#recovery-source-corrections), which replay and publish atomically under [F2](../AGENTS.md#f2) |
+
+A correction that affects both uses the learning path, and read-time consumers
+read its published revision. Committed learning entries keep the configuration
+recorded with them; a read-time correction never alters learning replay.
+
+### Dated correction events
+
+A dated correction is one append-only row in the existing `events` table: a
+dedicated event type and a JSON payload. The
+[heat-pump power correction](configuration.md#auxiliary-heater-power-corrections)
+(`heat-pump-power-correction`, implemented in `src/app/chart-heat-pump.js`) is
+the reference implementation. A new kind provides all of the following:
+
+1. **Payload.** Use a strictly validated, versioned payload with exactly these
+   fields: `version`, `scope`, `from`, `to`, the corrected value or table and a
+   human-readable `reason`. Reject unknown or missing fields. The interval uses
+   epoch milliseconds and must already have ended; corrections never describe
+   the future. `scope` separates physical inputs from simulation.
+2. **Owner.** Record through one engine method behind an admin-only `POST`
+   route on the master, using the server's ordinary mutation path (new routes
+   get no family authority by default). The pair copies the event to the slave
+   with the other events; no separate replication is needed.
+3. **Precedence.** For overlapping intervals the newest correction wins. Undo a
+   correction by recording a newer one that restores the earlier meaning (for
+   example a nominal value); never delete an event.
+4. **Reader.** Apply the correction when the data is read, in the owner of the
+   affected interpretation, at the correction's boundaries, including when a
+   boundary falls in the middle of a state. Rebuild from original source readings
+   where a recorded derived value cannot express the corrected meaning. Unknown
+   stays unknown: a correction fills no gap and never guesses a missing input.
+5. **Disclosure.** Corrected output names the correction (a chart warning or
+   point metadata) and keeps the original provenance. Add an event-log entry in
+   `src/app/event-log-presentation.js`.
+6. **Caches.** Include the newest correction event ID in every affected cache key.
+7. **Tests.** Cover validation, refusal of unfinished intervals, precedence,
+   boundaries, cached results, and unchanged original rows.
+8. **Documentation.** Document the route and its meaning in the owning guide,
+   link it from this section, and add a changelog line.
+
+Current dated correction kinds:
+
+| Event type | Corrects | Guide |
+| --- | --- | --- |
+| `heat-pump-power-correction` | AUX stage power behind heat-pump and auxiliary power charts and their energy totals | [Configuration](configuration.md#auxiliary-heater-power-corrections) |
+
 ## Manual source corrections
 
 `fireplace_events` stores a load once and a removal once, with server timestamps,

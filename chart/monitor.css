@@ -49,10 +49,9 @@
   --chart-spot: #b7c4bd;
   --chart-integral: #80cbb3;
   --chart-heat-off: #7891a7;
-  --chart-aux: #bf7856;
-  --chart-aux-heat: var(--chart-aux);
   --chart-dhwr: #e47f79;
-  --chart-auxiliary: #e47f79;
+  --chart-auxiliary: #e0464b;
+  --chart-alert: #e47f79;
   --chart-compressor-space: #d5c456;
   --chart-compressor-dhw: #83b8da;
   --chart-learning: #c0a0df;
@@ -107,10 +106,10 @@
   --chart-spot: #606d65;
   --chart-integral: #377b60;
   --chart-heat-off: #668bb0;
-  --chart-aux: #c17c4e;
   --chart-dhwr: #ae4742;
-  --chart-auxiliary: #ae4742;
-  --chart-compressor-space: #b3941b;
+  --chart-auxiliary: #8f1d2c;
+  --chart-alert: #ae4742;
+  --chart-compressor-space: #a38412;
   --chart-compressor-dhw: #3278b3;
   --chart-learning: #8750ac;
   --chart-solar: #917018;

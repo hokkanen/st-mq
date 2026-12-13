@@ -112,3 +112,28 @@ dynamic windows, role transitions, permissions and failure states. The shared
 geometry check measures combined margin and padding so accidental double insets
 fail validation. Synthetic browser coverage does not certify every installed
 browser or physical device.
+
+## Chart colours
+
+Each physical quantity keeps one colour token in every chart, view, legend,
+activity track and explorer, and a token keeps one meaning. Colours are named
+tokens, not literal values: `chart/monitor.css` defines each token for both
+themes, `paletteVariables` in `chart/history-chart.js` maps the tokens, and
+`defaultPalette` in `chart/history-model.js` repeats the dark-theme values.
+A new token needs all three, in both themes.
+
+| Token | Means |
+| --- | --- |
+| `property` | Property electricity |
+| `ev`, `ev2` | Charger 1 and Charger 2 |
+| `compressorSpace` | Home compressor space heating, and heat-pump electrical power |
+| `compressorDhw` | Hot-water operation |
+| `auxiliary` | The AUX resistance heater only: its power, output, model input and Auxiliary only mode |
+| `alert` | Alarms, protection overrides and other states that need attention |
+| `dhwr` | Hot-water recirculation |
+| `firewood` | Firewood and the Preheat phase |
+
+Lines drawn together must stay distinguishable: at least 3:1 contrast with the
+card surface and an OKLab distance of at least 10 from each other in both
+themes. `test/chart-series-style.test.js` enforces this for property power, heat
+pump and auxiliary heat; extend it when adding a series to a shared view.

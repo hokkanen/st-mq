@@ -227,3 +227,50 @@ test('both garage probes and bounded interpreted readings share honest held tail
   assert.equal(historySeriesAt({ ...source, series: { garage_native_indoor_temperature: unbounded } }, 50).garage_native_indoor_temperature, unbounded);
   assert.equal(source.series.garage_temperature_2.length, 1);
 });
+
+test('heat-pump, auxiliary-heat and property power keep distinct, consistent colours in both themes', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const css = await readFile(new URL('../chart/monitor.css', import.meta.url), 'utf8');
+  const block = selector => css.slice(css.indexOf(`${selector} {`), css.indexOf('}', css.indexOf(`${selector} {`)));
+  const themes = { dark: block(':root'), light: block(':root[data-theme="light"]') };
+  const variable = (theme, name) => {
+    const value = themes[theme].match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1].trim();
+    const reference = value?.match(/^var\(--([a-z0-9-]+)\)$/)?.[1];
+    return reference ? variable(theme, reference) : value ?? (theme === 'light' ? variable('dark', name) : undefined);
+  };
+  const linear = channel => { const c = channel / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const rgb = hex => [1, 3, 5].map(index => linear(parseInt(hex.slice(index, index + 2), 16)));
+  const luminance = hex => { const [r, g, b] = rgb(hex); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  const oklab = hex => {
+    const [r, g, b] = rgb(hex);
+    const [l, m, s] = [0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b,
+      0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b].map(Math.cbrt);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  };
+  const distance = (a, b) => 100 * Math.hypot(...oklab(a).map((value, index) => value - oklab(b)[index]));
+  for (const theme of ['dark', 'light']) {
+    const [surface, property, auxiliary, heatPump] = ['surface', 'chart-property', 'chart-auxiliary', 'chart-compressor-space'].map(name => variable(theme, name));
+    for (const [name, color] of Object.entries({ auxiliary, heatPump })) {
+      assert.ok(contrast(color, surface) >= 3, `${theme} ${name} line contrast`);
+      assert.ok(distance(color, property) >= 10, `${theme} ${name} is distinguishable from property power`);
+    }
+    assert.ok(distance(auxiliary, heatPump) >= 10, `${theme} auxiliary heat is distinguishable from the heat pump`);
+  }
+  assert.equal(defaultPalette.auxiliary, variable('dark', 'chart-auxiliary'), 'the default palette is the dark theme');
+  assert.equal(defaultPalette.compressorSpace, variable('dark', 'chart-compressor-space'));
+
+  // The heat pump shares the compressor's yellow; the auxiliary colour means the
+  // AUX heater everywhere, never a generic warning.
+  const datasets = historyDatasets({ property_power: observations, heat_pump_power: observations, auxiliary_power: observations },
+    descriptor(['property_power', 'heat_pump_power', 'auxiliary_power']));
+  const colourOf = key => datasets.find(dataset => dataset.signal === key || dataset.key === key)?.borderColor;
+  assert.equal(colourOf('heat_pump_power'), defaultPalette.compressorSpace);
+  assert.equal(colourOf('auxiliary_power'), defaultPalette.auxiliary);
+  assert.equal(colourOf('property_power'), defaultPalette.property);
+  assert.equal(explorerActivityTrack('compressor_active').color, 'compressorSpace');
+  assert.equal(SIGNAL_INFO.garage_frost_active.color, 'alert');
+  assert.equal(activityTracks.find(track => track.key === 'operatingMode').colors[3], 'auxiliary');
+  assert.equal(activityTracks.find(track => track.key === 'compressorHome').colors[1], 'compressorSpace');
+});

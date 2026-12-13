@@ -1,5 +1,5 @@
 import { H66_MAX_AGE_MS } from '../domain/reading-freshness.js';
-import { auxiliaryPowerFromOutput, auxiliaryStagesKw, validAuxiliaryStages } from '../domain/telemetry.js';
+import { auxiliaryPowerFromOutput, validAuxiliaryStages } from '../domain/telemetry.js';
 import { selectedCoverageSpan } from '../storage/coverage-history.js';
 
 export const HEAT_PUMP_CONFIG_EVENT = 'heat-pump-power-config';
@@ -83,17 +83,39 @@ export function correctedStageKw(config, correction) {
   return correction ? correction.auxStageKw : config?.auxStageKw ?? null;
 }
 
-/** A recorded controller AUX estimate read under any correction in force at its
- * time. The recorded stage selects the corrected stage power; an estimate without
- * a recorded stage, or a correction its recorded rating cannot hold, is unknown. */
-export function correctedAuxiliaryEstimate(row, value, corrections) {
-  if (!corrections.length || value === null || row.signal !== 'auxiliary_power' || row.source !== 'controller-estimate') return value;
-  const correction = powerCorrectionAt(corrections, row.source_time);
-  if (!correction) return value;
-  const raw = typeof row.raw === 'string' ? parse(row.raw, {}) : row.raw ?? {};
-  if (!Number.isInteger(raw.nominalStage) || raw.nominalStage < 0 || raw.nominalStage > 3) return null;
-  if (raw.nominalStage === 0) return 0;
-  return auxiliaryStagesKw(raw.ratedPowerKw, correction.auxStageKw)?.[raw.nominalStage - 1] ?? null;
+/** Auxiliary power under the corrections in force. Recorded controller
+ * estimates are change-only, so a stage change that kept the old estimate has no
+ * row of its own; inside a corrected interval the line is therefore rebuilt from
+ * the original verified H66 output readings, the corrected stage table and the
+ * rating recorded with the dated power assumptions. Outside every correction the
+ * recorded estimates are read unchanged. */
+export function auxiliaryPowerCorrection(db, input, corrections) {
+  if (!corrections.length) return null;
+  const scope = input === 'simulated' ? "json_extract(payload,'$.input')='simulated'"
+    : "json_extract(payload,'$.input') IN ('mqtt','providers')";
+  const configuration = db.prepare(`SELECT payload FROM active_events AS events WHERE type=? AND at<=? AND ${scope}
+    ORDER BY at DESC,id DESC LIMIT 1`);
+  const ratings = new Map();
+  const rating = time => {
+    if (!ratings.has(time)) ratings.set(time, powerConfiguration(parse(configuration.get(HEAT_PUMP_CONFIG_EVENT, time)?.payload, null))?.auxRatedKw ?? null);
+    return ratings.get(time);
+  };
+  return {
+    corrections,
+    at: time => powerCorrectionAt(corrections, time),
+    /** A recorded estimate that a correction replaces is omitted, not redrawn. */
+    replaces: row => row.signal === 'auxiliary_power' && row.source === 'controller-estimate'
+      && powerCorrectionAt(corrections, row.source_time) !== null,
+    /** Corrected kW for an H66 output reading; undefined outside corrections and
+     * null for an unverified reading or an unknown recorded rating. */
+    fromOutput(time, percent, verified) {
+      const correction = powerCorrectionAt(corrections, time);
+      if (!correction) return undefined;
+      const rated = rating(time);
+      return verified && rated ? auxiliaryPowerFromOutput(percent, rated, correction.auxStageKw)?.kw ?? null : null;
+    },
+    boundaries: (from, to) => [...correctionBoundaries(corrections, from, to)].map(row => row.at),
+  };
 }
 
 function* correctionBoundaries(corrections, from, to) {

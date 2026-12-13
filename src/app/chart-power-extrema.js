@@ -65,7 +65,7 @@ function* currentIntervals(store,{ from,to,now,input,readValue,voltageReader }) 
   if(previous)yield* converted({...previous,start:previous.at,end:Math.min(to,previous.at+1)});
 }
 
-function* auxiliaryIntervals(store, { from, to, now, input, readValue }) {
+function* auxiliaryIntervals(store, { from, to, now, input, readValue, auxiliaryCorrection }) {
   const rows = store.db.prepare(`SELECT signal,value,unit,quality,raw,source,source_time,id FROM active_observations AS observations
     WHERE signal IN ('auxiliary_power','auxiliary_output') AND source_time>=? AND source_time<?
       AND received_at<=? AND import_id IS NULL AND ${scope(input)} ORDER BY source_time,id`)
@@ -73,12 +73,14 @@ function* auxiliaryIntervals(store, { from, to, now, input, readValue }) {
   let previous = null;
   const finish = end => ({ start: previous.at, end: Math.min(end,previous.at+H66_MAX_AGE_MS), value: previous.value });
   for (const row of rows) {
+    if (auxiliaryCorrection?.replaces(row)) continue;
     let flags; try { flags = JSON.parse(row.quality); } catch { flags = ['missing']; }
     let value = readValue(row,Array.isArray(flags)?flags:['missing']);
     if (row.signal === 'auxiliary_output') {
       let raw; try { raw = JSON.parse(row.raw); } catch { /* No native power basis. */ }
-      value = row.source === 'husdata-h66' && raw?.verified === true && raw?.usableForControl !== false
-        && Number.isFinite(raw?.ratedPowerKw) && raw.ratedPowerKw > 0
+      const verified = row.source === 'husdata-h66' && raw?.verified === true && raw?.usableForControl !== false;
+      const corrected = auxiliaryCorrection?.fromOutput(row.source_time, value, verified);
+      value = corrected !== undefined ? corrected : verified && Number.isFinite(raw?.ratedPowerKw) && raw.ratedPowerKw > 0
         ? auxiliaryPowerFromOutput(value,raw.ratedPowerKw,raw.stageKw ?? null)?.kw ?? null : null;
     }
     if (previous && row.source_time > previous.at) yield finish(row.source_time);
@@ -92,9 +94,9 @@ function* auxiliaryIntervals(store, { from, to, now, input, readValue }) {
  * envelopes already retain their own extrema. The four multi-component subsets
  * add only their finite min/max times; gap topology belongs to the original
  * component projection. Memory is bounded by display buckets and three heads. */
-export function powerExtremaTimes({ store, range, now, input, points, readValue, voltageReader, queryContext }) {
+export function powerExtremaTimes({ store, range, now, input, points, readValue, auxiliaryCorrection = null, voltageReader, queryContext }) {
   voltageReader ??= createVoltageReader(store, { input, from: range.from - 30*60000, to: Math.min(range.to, now), now });
-  const options = { from: range.from, to: range.to, now, input, readValue, voltageReader, queryContext };
+  const options = { from: range.from, to: range.to, now, input, readValue, auxiliaryCorrection, voltageReader, queryContext };
   const streams = [auxiliaryIntervals(store,options), energyIntervals(store,options,'ev1'), energyIntervals(store,options,'ev2')]
     .map(rows => intervalPoints(rows,range,now)[Symbol.iterator]());
   const values = [null,null,null], width = (range.to-range.from)/points;

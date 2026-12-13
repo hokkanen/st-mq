@@ -89,6 +89,9 @@ Checkpoints are replaceable caches. Retain required inputs; narrowing reconstruc
 or adding comprehensive decision archives needs owner agreement. Corrections keep
 original evidence and publish a complete caught-up result atomically while control
 remains available, including across restart. Failure retains the previous model.
+Every correction of recorded history uses the
+[standard correction method](docs/reconstruction-and-versioning.md#recording-a-correction):
+never edit records, add tables or add repair passes.
 Details: [reconstruction and corrections](docs/reconstruction-and-versioning.md).
 
 <a id="f3"></a>

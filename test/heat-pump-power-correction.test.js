@@ -7,8 +7,9 @@ import { Store } from '../src/storage/store.js';
 import { Engine } from '../src/app/engine.js';
 import { createChartService } from '../src/app/chart-service.js';
 import { chartRange, getChartData } from '../src/app/chart-data.js';
+import { Recorder } from '../src/storage/recorder.js';
 import { historicalHeatPumpIntervals, recordHeatPumpConfiguration, recordHeatPumpPowerCorrection,
-  correctedAuxiliaryEstimate, powerCorrections, validPowerCorrection } from '../src/app/chart-heat-pump.js';
+  auxiliaryPowerCorrection, powerCorrections, validPowerCorrection } from '../src/app/chart-heat-pump.js';
 import { presentGeneral } from '../src/app/event-log-presentation.js';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
@@ -22,9 +23,11 @@ const observation = (signal, value, at) => ({ source: 'husdata-h66', device: 'in
 const record = (store, at, duty, output) => {
   for (const [signal, value] of [['compressor_active', duty], ['auxiliary_output', output]]) store.observation(observation(signal, value, at));
 };
-const estimate = (store, at, value, nominalStage) => store.observation({ source: 'controller-estimate', device: 'mqtt',
+// Recorded estimates carry only their basis, as before stage fields were retained.
+const estimate = (store, at, value, basis = 'nominal-three-stage') => store.observation({ source: 'controller-estimate', device: 'mqtt',
   signal: 'auxiliary_power', value, unit: 'kW', sourceTime: at, receivedAt: at, quality: ['estimated'],
-  raw: { basis: 'nominal-three-stage', nominalStage, ratedPowerKw: 9, verified: true, usableForControl: true } });
+  raw: { basis, verified: true, usableForControl: true } });
+const valueAt = (series, time) => series.filter(point => point.x <= time).at(-1)?.y;
 const intervals = (store, now) => [...historicalHeatPumpIntervals({ store: { db: store.db }, range: day, now, input: 'mqtt' })];
 const at = (rows, time) => rows.find(row => row.start <= time && row.end > time);
 const faulty = { auxStageKw: [3, 3, 6], reason: 'Second AUX element was missing one phase' };
@@ -50,30 +53,50 @@ test('a dated AUX stage correction reinterprets only its interval, and a later c
     'recorded assumptions are unchanged');
 });
 
-test('recorded controller AUX estimates read the corrected stage power and charts disclose the correction', t => {
+test('corrected AUX power is rebuilt from H66 output readings, including stage changes without a new estimate', t => {
   const store = new Store(':memory:'); t.after(() => store.close());
   recordHeatPumpConfiguration(store, 'mqtt', config, start);
-  for (const [minute, output, kw, stage] of [[0, 34, 3, 1], [2, 66, 6, 2], [4, 100, 9, 3], [6, 0, 0, 0]]) {
-    record(store, start + minute * MINUTE, 0, output);
-    estimate(store, start + minute * MINUTE, kw, stage);
-  }
-  recordHeatPumpPowerCorrection(store, 'mqtt', { ...faulty, from: start, to: start + 10 * MINUTE }, start + 10 * MINUTE);
-  const corrections = powerCorrections(store.db, start, start + HOUR, 'mqtt');
-  const row = (value, nominalStage, extra = {}) => ({ signal: 'auxiliary_power', source: 'controller-estimate',
-    source_time: start + MINUTE, raw: JSON.stringify({ nominalStage, ratedPowerKw: 9 }), ...extra, value });
-  assert.deepEqual([[3, 1], [6, 2], [9, 3], [0, 0]].map(([value, stage]) => correctedAuxiliaryEstimate(row(value, stage), value, corrections)), [3, 3, 6, 0]);
-  assert.equal(correctedAuxiliaryEstimate(row(4.5, null), 4.5, corrections), null, 'an unrecorded stage is unknown, not guessed');
-  assert.equal(correctedAuxiliaryEstimate(row(6, 2, { source_time: start + HOUR }), 6, corrections), 6, 'outside the interval nothing changes');
-  assert.equal(correctedAuxiliaryEstimate(row(6, 2, { source: 'husdata-h66' }), 6, corrections), 6);
+  // Continuous H66 output reports; estimates are recorded only when their kW changes.
+  const outputs = [[0, 34], [5, 66], [10, 100], [15, 66], [22, 34], [25, 66], [30, 0], [35, 66]];
+  for (let minute = 0; minute < 40; minute++) record(store, start + minute * MINUTE, 0, outputs.filter(([from]) => from <= minute).at(-1)[1]);
+  // Faulty heater recorded with nominal thirds: 3, 6, 9 and 6 kW.
+  for (const [minute, kw] of [[0, 3], [5, 6], [10, 9], [15, 6]]) estimate(store, start + minute * MINUTE, kw);
+  // A temporary measured table then made stage 2 equal to stage 1. The change-only
+  // estimate stayed 3 kW, so the 25-minute stage 2 has no estimate row.
+  recordHeatPumpConfiguration(store, 'mqtt', { ...config, auxStageKw: [3, 3, 6] }, start + 20 * MINUTE);
+  for (const [minute, kw] of [[20, 6], [22, 3], [30, 0], [35, 3]]) estimate(store, start + minute * MINUTE, kw, 'configured-stage-power');
+  recordHeatPumpPowerCorrection(store, 'mqtt', { ...faulty, from: start, to: start + 20 * MINUTE }, start + HOUR);
+  recordHeatPumpPowerCorrection(store, 'mqtt', { auxStageKw: null, reason: 'Element reconnected; nominal stages measured',
+    from: start + 20 * MINUTE, to: start + 40 * MINUTE }, start + HOUR);
   const chart = getChartData({ store, input: 'mqtt', now: start + HOUR, startDate: day.startDate, endDate: day.endDate,
     view: 'power', points: 2000 });
-  const aux = chart.series.auxiliary_power.filter(point => point.y !== null && point.x < start + 7 * MINUTE);
-  assert.deepEqual([...new Set(aux.map(point => point.y))], [3, 6, 0]);
-  assert.ok(!aux.some(point => point.y === 9), 'the recorded 9 kW stage 3 is read as 6 kW');
-  assert.ok(chart.series.heat_pump_power.some(point => point.y === 6) && !chart.series.heat_pump_power.some(point => point.y === 9));
+  const aux = chart.series.auxiliary_power, pump = chart.series.heat_pump_power;
+  const expected = [[1, 3], [6, 3], [11, 6], [16, 3], [21, 6], [23, 3], [26, 6], [31, 0], [36, 6], [41, 3]];
+  assert.deepEqual(expected.map(([minute]) => valueAt(aux, start + minute * MINUTE)), expected.map(([, kw]) => kw),
+    'stage 3 reads 6 kW while faulty; repaired stage 2 reads 6 kW; boundaries re-read the stage in force');
+  assert.deepEqual(expected.map(([minute]) => valueAt(pump, start + minute * MINUTE)), expected.map(([, kw]) => kw),
+    'the heat-pump line agrees with the auxiliary line while the compressor is off');
+  assert.equal(valueAt(aux, start + 20 * MINUTE), 6, 'the second correction starts at its boundary, mid-stage');
+  assert.equal(valueAt(aux, start + 40 * MINUTE), 3, 'the recorded estimate applies again where the correction ends');
   assert.ok(chart.meta.warnings.some(text => /dated AUX stage correction \(3\/3\/6 kW\): Second AUX element/.test(text)));
-  assert.equal(store.db.prepare("SELECT value FROM observations WHERE signal='auxiliary_power' AND value=9").get().value, 9,
+  assert.ok(chart.meta.warnings.some(text => /dated AUX stage correction \(nominal thirds of the rating\): Element reconnected/.test(text)));
+  assert.equal(store.db.prepare("SELECT count(*) n FROM observations WHERE signal='auxiliary_power' AND value=9").get().n, 1,
     'recorded estimates are never rewritten');
+
+  const reader = auxiliaryPowerCorrection(store.db, 'mqtt', powerCorrections(store.db, start, start + HOUR, 'mqtt'));
+  assert.equal(reader.fromOutput(start + 50 * MINUTE, 66, true), undefined, 'outside corrections the recorded reading applies');
+  assert.equal(reader.fromOutput(start + MINUTE, 66, false), null, 'an unverified reading stays unknown');
+  assert.equal(reader.replaces({ signal: 'auxiliary_power', source: 'controller-estimate', source_time: start + 50 * MINUTE }), false);
+  assert.equal(auxiliaryPowerCorrection(store.db, 'mqtt', []), null);
+});
+
+test('recorded controller AUX estimates keep the stage, rating and stage table they were derived from', t => {
+  const store = new Store(':memory:'); t.after(() => store.close());
+  new Recorder(store).record({ source: 'controller-estimate', device: 'mqtt', signal: 'auxiliary_power', value: 3, unit: 'kW',
+    sourceTime: start, receivedAt: start, quality: ['estimated'], raw: { basis: 'configured-stage-power', nominalStage: 2,
+      ratedPowerKw: 9, stageKw: [3, 3, 6], route: 'heating', verified: true, usableForControl: true } });
+  const raw = JSON.parse(store.db.prepare("SELECT raw FROM observations WHERE signal='auxiliary_power'").get().raw);
+  assert.deepEqual([raw.basis, raw.nominalStage, raw.ratedPowerKw, raw.stageKw], ['configured-stage-power', 2, 9, [3, 3, 6]]);
 });
 
 test('a new correction refreshes cached chart results', async t => {

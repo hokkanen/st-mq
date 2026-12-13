@@ -65,7 +65,19 @@ changes from published 0.9.5.
   cycle; a delayed recovery-start boost previously left ROOM raised for hours.
 - Admins can record a dated AUX stage power correction for a past interval
   (`POST /api/heat-pump/power-corrections`). Charts and energy totals use it;
-  recorded values stay unchanged and the chart names the correction.
+  recorded values stay unchanged and the chart names the correction. Inside a
+  corrected interval the auxiliary line is rebuilt from the recorded H66 output
+  readings, so a stage change without its own estimate record is shown too.
+- Corrections of recorded history follow one documented standard method: dated
+  correction events for read-time interpretation and the existing replayed
+  correction paths for learning, never record edits, tables or repair passes.
+- Controller AUX estimate records keep the stage, rating and stage table they
+  were derived from; the recorder previously dropped them.
+- Heat-pump power is drawn in the compressor's yellow and auxiliary heat in a
+  darker red, distinct from property power in both themes. The auxiliary colour
+  now means the AUX heater only; alarms, overrides and similar states keep their
+  previous light red as a separate attention colour, and the Preheat phase uses
+  the same colour as in the heating explorer.
 - `controller.auxiliary_stage_kw` sets the measured electrical power of the three
   auxiliary-heater stages. Without it, every H66 stage counted a third of the
   rating, so a heater whose stages differ showed more Heat pump power than the

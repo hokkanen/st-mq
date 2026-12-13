@@ -68,7 +68,7 @@ export const defaultVisibility = Object.freeze({ heatOff: true, compressorHome: 
 export const operationModes = Object.freeze({ 0: 'Off', 1: 'Auto', 2: 'Compressor only', 3: 'Auxiliary only', 4: 'Hot water only' });
 export const defaultPalette = Object.freeze({
   text: '#e0ede6', muted: '#9bb4a5', border: '#334d3e', grid: '#243c30',
-  property: '#e99583', ev: '#66c7bd', ev2: '#b99bdc', auxiliary: '#e47f79', phase1: '#dfc16c', phase2: '#66c7bd', phase3: '#cf94c7',
+  property: '#e99583', ev: '#66c7bd', ev2: '#b99bdc', auxiliary: '#e0464b', alert: '#e47f79', phase1: '#dfc16c', phase2: '#66c7bd', phase3: '#cf94c7',
   indoor: '#81ca99', upstairs: '#e99583', downstairs: '#e5cb75', bedroom: '#d3b7ed', garage: '#c57739', garageFront: '#f4cd95', garagePump: '#bb8bd0', caravan: '#58c8d1', outdoor: '#83b8da', integral: '#80cbb3', price: '#ffffff', spot: '#b7c4bd',
   garagePipeRear: '#73a8f4', garagePipeFront: '#e28abc',
   supply: '#df9980', return: '#d5bb7d', brineIn: '#70c3bd', brineOut: '#86adda', reference: '#b6c6b7',
@@ -130,7 +130,7 @@ for (const [signal, info] of Object.entries(SIGNAL_INFO)) {
     PHASE_ENERGY_SIGNALS.includes(signal) ? 'interval-energy' : COUNTER_SIGNALS.includes(signal) ? 'audit' : 'line'];
 }
 Object.assign(seriesInfo, {
-  heat_pump_power: ['Heat pump', 'kW · reconstructed estimated electrical input', 'auxiliary'],
+  heat_pump_power: ['Heat pump', 'kW · reconstructed estimated electrical input', 'compressorSpace'],
   controller_phase: ['Requested phase', 'state · 0 normal, 1 preheat, 2 reduction, 3 recovery', 'learning'],
   dhwr_request: ['Hot-water circulation request', 'state · requested, not confirmed flow', 'dhwr'],
   garage_native_energy: ['Garage pump meter counter', 'kWh · native cumulative counter observation; not interval consumption', 'garagePump', 'audit'],
@@ -143,7 +143,7 @@ for (const [signal, info] of Object.entries({ ...MODEL_INPUT_INFO, ...MODEL_COEF
 for (const [key, color] of Object.entries({
   supply_temperature: 'supply', heating_setpoint: 'garage', return_temperature: 'return',
   brine_in_temperature: 'brineIn', brine_out_temperature: 'brineOut',
-  heating_pump_speed: 'supply', brine_pump_speed: 'brineIn', maximum_supply_setting: 'auxiliary',
+  heating_pump_speed: 'supply', brine_pump_speed: 'brineIn', maximum_supply_setting: 'alert',
   model_target_temperature: 'reference', room_setting: 'reference', heating_curve: 'garage', heat_stop_setting: 'outdoor', tariff_reduction_setting: 'learning',
   learning_aux_profit: 'auxiliary', compressor_hours: 'compressorSpace', dhw_hours: 'compressorDhw',
   auxiliary_3kw_hours: 'auxiliary', auxiliary_6kw_hours: 'garagePump',

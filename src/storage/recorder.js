@@ -1223,6 +1223,13 @@ function compactRaw(raw, observation) {
     if (Number.isSafeInteger(raw.deviceMonotonicMs) && raw.deviceMonotonicMs >= 0)
       result.deviceMonotonicMs = raw.deviceMonotonicMs;
   }
+  // A controller AUX estimate keeps the stage, rating and stage table it was
+  // derived from, so its historical meaning survives later setting changes.
+  if (observation?.source === 'controller-estimate' && observation.signal === 'auxiliary_power') {
+    if (Number.isInteger(raw.nominalStage) && raw.nominalStage >= 0 && raw.nominalStage <= 3) result.nominalStage = raw.nominalStage;
+    if (Number.isFinite(raw.ratedPowerKw) && raw.ratedPowerKw > 0) result.ratedPowerKw = raw.ratedPowerKw;
+    if (Array.isArray(raw.stageKw) && raw.stageKw.length === 3 && raw.stageKw.every(Number.isFinite)) result.stageKw = [...raw.stageKw];
+  }
   // Caravan appliance history stores one power/fan state. Keep its physical
   // identity and evidence clocks without retaining sensor or setting values.
   if (observation?.source === 'mqtt-equipment' && observation.signal === 'caravan_dehumidifier_state' && observation.unit === 'state') {
