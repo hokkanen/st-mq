@@ -63,6 +63,9 @@ changes from published 0.9.5.
   is restored as ST-MQ's own delayed write. It no longer becomes the native
   setting, the normal ROOM reference or an external change that cancels the
   cycle; a delayed recovery-start boost previously left ROOM raised for hours.
+- ROOM and the operating mode stay editable during the price-timed hot-water
+  hold, which owns only the two DHW thresholds. Previously any controller
+  obligation, including this frequent hold, blocked every native setting.
 - Admins can record a dated AUX stage power correction for a past interval
   (`POST /api/heat-pump/power-corrections`). Charts and energy totals use it;
   recorded values stay unchanged and the chart names the correction. Inside a

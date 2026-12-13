@@ -650,10 +650,16 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
       await saveResult(result); return result;
     });
   }
-  function manualConflict(pauseId, now = clock()) {
+  // A price-timed Normal DHW hold owns only the DHW thresholds: ROOM and the
+  // operating mode stay native and remain editable while it runs.
+  const DHW_HOLD = ['0212', '0208'];
+  function manualConflict(pauseId, now = clock(), register) {
     if (state.manualMode && state.pauseId === (pauseId ?? null)
       && (state.expiresAt === null || timestamp(state.expiresAt) > now)) return restoreRequired;
-    return restoreRequired || Object.keys(state.obligations).length > 0 || !['normal', 'recovery'].includes(state.phase);
+    const owned = Object.keys(state.obligations);
+    if (!restoreRequired && register !== undefined && state.phase === 'normal' && !state.manualMode
+      && owned.every(index => DHW_HOLD.includes(index))) return owned.includes(register);
+    return restoreRequired || owned.length > 0 || !['normal', 'recovery'].includes(state.phase);
   }
   function settleNative(request, readback, dispatchedAt = request.dispatchedAt) {
     if (state.lastManual?.at !== request.at || state.lastManual?.register !== request.register
@@ -700,8 +706,10 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
     const { register, value, now = clock() } = options;
     validateValues({ [register]: value });
     if (preparation) throw failure('H66_BUSY', 'Wait for Preheat preparation to finish.');
-    if (manualConflict(state.pauseId ?? undefined))
-      throw failure('H66_MANUAL_CONFLICT', 'Wait for the current controller override or restoration before changing a native setting.');
+    if (manualConflict(state.pauseId ?? undefined, clock(), register))
+      throw failure('H66_MANUAL_CONFLICT', state.obligations[register] && Object.keys(state.obligations).every(index => DHW_HOLD.includes(index))
+        ? 'The price-timed hot-water hold owns this setting until it ends; ROOM and the operating mode remain editable.'
+        : 'Wait for the current controller override or restoration before changing a native setting.');
     return exclusive(async () => {
       requireConnection(clock());
       const previous = current(register, clock());
@@ -713,7 +721,7 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
         const latest = current(register, clock());
         if (!latest) throw failure('H66_BASELINE_UNAVAILABLE', 'A fresh native-setting reading is required.');
         if (!equal(latest.value, previous.value)) throw failure('H66_SETTING_CHANGED', 'The native setting changed while its command was waiting.');
-        if (manualConflict(state.pauseId ?? undefined)) throw failure('H66_MANUAL_CONFLICT', 'A native-setting restoration became necessary while saving the command.');
+        if (manualConflict(state.pauseId ?? undefined, clock(), register)) throw failure('H66_MANUAL_CONFLICT', 'A native-setting restoration became necessary while saving the command.');
       };
       const supersede = () => {
         delete state.obligations[register]; delete state.baseline[register]; delete state.requested[register];
@@ -990,10 +998,11 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
         unavailableReasons: reading.connectionGeneration !== connectionGeneration ? ['awaiting-live-report'] : [],
         requested: state.requested[index] ?? null, baseline: state.baseline[index] ?? null }])),
       controls: Object.fromEntries(SETTINGS.map(index => [index, { register: index, signal: H66_REGISTERS[index].signal,
-        available: live && !closing && !preparation && config.writeEnabled === true && Boolean(current(index, now)) && !manualConflict(state.pauseId, now) && !active,
+        available: live && !closing && !preparation && config.writeEnabled === true && Boolean(current(index, now)) && !manualConflict(state.pauseId, now, index) && !active,
         reason: closing ? 'H66 is closing.' : !live ? 'No recent live H66 publications.' : config.writeEnabled !== true ? 'Native setting writes are disabled.'
           : !current(index, now) ? 'A fresh setting baseline is not available.' : restoreRequired ? 'Restoration is pending.'
-            : manualConflict(state.pauseId, now) ? 'A controller override is active.'
+            : manualConflict(state.pauseId, now, index) ? state.obligations[index] && Object.keys(state.obligations).every(key => DHW_HOLD.includes(key))
+              ? 'The price-timed hot-water hold owns this setting until it ends.' : 'A controller override is active.'
             : preparation ? preparation.reason : active ? 'A setting transition is in progress.' : null,
         unit: H66_REGISTERS[index].unit, min: LIMITS[index][0], max: LIMITS[index][1] }])),
       documentation: H66_DOCUMENTATION,

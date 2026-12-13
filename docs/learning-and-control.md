@@ -849,7 +849,10 @@ unavailable writable native settings keep native DHW service. Reduction and the
 recovery hold already apply the reduced pair. The hold uses the existing
 restoration obligation with a 30-minute lease renewed by each controller update.
 If updates stop, the native thresholds return when the lease expires. The ROOM
-setting stays native, so the Normal ROOM reference continues. Space-heating
+setting and operating mode stay native, so the Normal ROOM reference continues
+and both remain editable on the dashboard during the hold. Only the two held
+DHW thresholds refuse manual edits until the hold ends; ending it restores only
+those two registers. Space-heating
 learning and cycle assessments already exclude DHW service, and no saving is
 claimed for the hold.
 

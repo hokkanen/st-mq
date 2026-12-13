@@ -176,6 +176,28 @@ test('a price-timed Normal DHW hold owns only the reduced DHW pair, renews its l
     { code: 'H66_PHASE_INVALID' });
 });
 
+test('a price-timed Normal DHW hold leaves ROOM and the operating mode editable and keeps only its own registers', async t => {
+  const original = { ...baselines, '0212': 48, '0208': 55 };
+  const r = rig({ values: original }); t.after(() => r.controller.close());
+  await r.controller.setPhase({ phase: 'normal', holdDhwReduced: true, expiresAt: r.now + 30 * 60_000 });
+  const controls = r.controller.status().controls;
+  assert.equal(controls['0203'].available, true, 'ROOM stays native during the hot-water hold');
+  assert.equal(controls['2201'].available, true);
+  assert.equal(controls['0212'].available, false);
+  assert.match(controls['0212'].reason, /hot-water hold owns this setting/);
+  await assert.rejects(r.controller.setSetting({ register: '0208', value: 60 }), { code: 'H66_MANUAL_CONFLICT', message: /hot-water hold/ });
+  const room = original['0203'] + 1;
+  const result = await r.controller.setSetting({ register: '0203', value: room });
+  assert.equal(result.status, 'confirmed');
+  assert.equal(r.native['0203'], room);
+  assert.deepEqual(Object.keys(r.controller.status().obligations).sort(), ['0208', '0212'], 'the hold keeps its own registers');
+  r.setNow(r.now + 31 * 60_000);
+  for (const index of Object.keys(r.native)) r.feed(index);
+  await r.controller.reconcile();
+  assert.deepEqual(r.native, { ...original, '0203': room }, 'expiry restores only the held DHW pair; the owner ROOM edit stays');
+  assert.deepEqual(r.controller.status().obligations, {});
+});
+
 test('a Normal DHW hold returns recovery AUX ownership and plain Normal restores the hold', async t => {
   const original = { ...baselines, '0212': 48, '0208': 55 };
   const r = rig({ values: original }); t.after(() => r.controller.close());
