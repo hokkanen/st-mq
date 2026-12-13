@@ -1438,10 +1438,10 @@ rescan the previous nontraining suffix. A new import, changed selection or lost
 model cache invalidates that optimization; original CSV rows, sample ordering,
 the resampling cursor and committed learning journal remain authoritative.
 
-The current algorithm is `committed-house-v23-cumulative-posterior`. Saved configuration retains
+The current algorithm is `committed-house-v24-continuous-learning`. Saved configuration retains
 source-output assumptions, selected-slab priors, the relative ROOM increase and the
-bounded recovery policy. Changed equipment assumptions invalidate affected
-equipment/cost calibration. Checkpoint digests and journal-prefix identity detect
+bounded recovery policy. Changed equipment assumptions keep learned equipment/cost
+calibration, which later evidence continues to update. Checkpoint digests and journal-prefix identity detect
 accidental corruption and trigger replay. They are integrity checks, not authentication.
 Only this current native algorithm and segmented sensor-input payload are supported. Older development algorithms and checkpoints are rejected; they are neither archived for execution nor translated.
 

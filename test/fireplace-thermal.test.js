@@ -202,7 +202,7 @@ test('varying daily fires calibrate from an established house anchor without new
   assert.ok(result.model.parameters.fireplaceCPerKg > cp.model.parameters.fireplaceCPerKg);
 });
 
-test('checked action evidence survives a nearly unchanged house response only within the same equipment epoch', () => {
+test('checked action evidence survives a nearly unchanged house response', () => {
   const cp = { ...burnFixture({ daily: true }), model: anchoredHouse() };
   cp.model.equipmentResponse = { phases: { reduction: { ratio: 0.5, trainingEpisodes: 3 } },
     validation: { phases: { reduction: { accepted: true, episodes: 3, maxDurationHours: 2 } } } };
@@ -211,9 +211,6 @@ test('checked action evidence survives a nearly unchanged house response only wi
   assert.equal(updated.accepted, true);
   assert.equal(actionEvidenceReady(updated.model, 'reduction'), true);
   assert.equal(updated.model.equipmentResponse.validation.phases.reduction.fitStatus, 'retained-unchanged');
-  const changedEquipment = fitAdaptiveModel({ ...cp, equipmentEpochAt: start + HOUR });
-  assert.equal(changedEquipment.accepted, true);
-  assert.equal(actionEvidenceReady(changedEquipment.model, 'reduction'), false);
 });
 
 test('a later clean fit retains fireplace evidence while the anchored house response stays nearly unchanged', () => {

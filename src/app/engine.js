@@ -1568,40 +1568,23 @@ export class Engine {
     let checkpoint = yield { kind: 'adaptive', checkpoint: this.checkpoint, now };
     if (checkpoint !== this.checkpoint && checkpoint?.journalCursor) this.persistLearningCheckpoint(checkpoint);
     this.checkpoint = checkpoint;
-    const normalRoom = h66.readings?.['0203'];
-    const recordedRoom = this.recorder.committedAt('room_setting', now);
-    // A price-timed DHW hold owns only DHW thresholds; ROOM remains native.
-    if (!this.cycles.active() && ['normal','recovery'].includes(h66.phase) && normalRoom?.available
-      && !Object.keys(h66.obligations ?? {}).some(index => h66.phase !== 'normal' || !['0212', '0208'].includes(index))
-      && Number.isFinite(recordedRoom?.value)) {
-      const key = `native-room-reference:${input}`, previous = this.store.getState(key);
-      if (previous && Math.abs(previous.value-recordedRoom.value) > 0.005) {
-        this.store.setState(`learning:equipment-response-reset:${input}`, { at: now });
-        this.store.event('equipment-response-reset',{reason:'native-room-setting-changed'},now);
-      }
-      if (!previous || previous.value !== recordedRoom.value) this.store.setState(key,{value:recordedRoom.value,at:now});
-    }
     // Reference changes are durable ordered context, applied immediately without
     // adding off-grid temperature samples or advancing the thermal cursor.
     const reference = { timestamp: now };
-    const reset = this.store.getState(`learning:equipment-response-reset:${input}`)?.at;
-    if (Number.isFinite(reset) && reset <= now && reset > (checkpoint.equipmentEpochAt ?? -Infinity))
-      Object.assign(reference, { resetEquipmentResponseAt: reset, roomObservationId: recordedRoom?.id ?? null });
-    if (input !== 'simulated' && !this.cycles.active() && !reference.resetEquipmentResponseAt) {
+    if (input !== 'simulated' && !this.cycles.active()) {
       let history;
       try { history = this.store.getState('adaptive:history'); } catch { /* Background reconstruction can retry. */ }
       const compatibleHistory=history?.algorithmVersion===LEARNING_ALGORITHM
         && !checkpoint.measurementEpochAt && !Object.keys(checkpoint.sensorEpochs ?? {}).length && indoorWeights(this.control).indoor_temperature === 1;
       const modelReady = compatibleHistory && history?.model?.validation && !checkpoint.model.validation;
-      const baselineReady = compatibleHistory && Number.isFinite(history?.baselineC) && !Number.isFinite(checkpoint.baselineC)
-        && (!checkpoint.baselineResetAt || Date.parse(history.comfortReference?.establishedAt) >= checkpoint.baselineResetAt);
+      const baselineReady = compatibleHistory && Number.isFinite(history?.baselineC) && !Number.isFinite(checkpoint.baselineC);
       if (modelReady || baselineReady) reference.historySeed = {
         ...(modelReady ? { model: history.model } : {}),
         ...(baselineReady ? { baselineC: history.baselineC, comfortReference: history.comfortReference } : {}),
         source: { input: 'history', algorithmVersion: history.algorithmVersion,
           journalCursor: history.journalCursor ?? null, trainedAt: history.model?.trainedAt ?? null } };
     }
-    if (reference.resetEquipmentResponseAt || reference.historySeed) {
+    if (reference.historySeed) {
       appendLearningRecord(this.store, input, 'context', reference, { config: this.control, seed: checkpoint });
       checkpoint = yield* this.learningReplayStep(checkpoint);
       this.checkpoint = checkpoint;

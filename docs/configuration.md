@@ -43,8 +43,8 @@ The stage table applies to auxiliary power estimates, Heat pump charts, planning
 and committed learning from the configuration revision that sets it; it is
 recorded with the dated power assumptions and does not reinterpret earlier
 recorded estimates; to correct a past interval, record an
-[auxiliary heater power correction](#auxiliary-heater-power-corrections). Changing the rating or the stage table restarts the Home
-learning evidence window while keeping learned thermal parameters.
+[auxiliary heater power correction](#auxiliary-heater-power-corrections). Changing the rating or the stage table keeps all
+learned Home evidence; later intervals use the new power.
 
 Home indoor weights belong to `controller.indoor_sensor_weights`. The default
 empty map selects configured indoor membership with relative weights Upstairs 1,

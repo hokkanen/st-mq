@@ -195,7 +195,7 @@ test('an independent slow-heating plant learns from application defaults without
   assert.ok(thermalUncertaintyC(result.model, last.hours + 6, { solarRadiationWm2: 0 }) > last.errorC);
 });
 
-test('empirical action response uses distinct complete held-out episodes and expires at an equipment epoch', () => {
+test('empirical action response uses distinct complete held-out episodes', () => {
   const { config, samples, episodeArchive } = observedPlant();
   const cp = { samples, episodeArchive, model: initialAdaptiveModel(config), baselineC: 21 };
   const result = fitAdaptiveModel(cp, config);
@@ -206,9 +206,6 @@ test('empirical action response uses distinct complete held-out episodes and exp
   assert.equal(response.validation.kind, 'held-out-conditional-equipment-response');
   assert.ok(response.phases.reduction.ratio < 1);
   assert.equal(actionEvidenceReady(result.model, 'reduction', 24), false);
-  const changed = fitAdaptiveModel({ ...cp, equipmentEpochAt: start + 20 * 24 * HOUR }, config);
-  assert.equal(changed.accepted, true);
-  assert.deepEqual(changed.model.equipmentResponse.phases, {});
 });
 
 test('initial reduction estimates retain uncertainty and actual native demand can still run at full duty', () => {
@@ -310,20 +307,6 @@ test('advance forecast evidence rejects missing outcomes and needs three compara
   assert.equal(cp.model.forecastValidation.maxReductionHours, 0.5);
   cp = updateAdaptiveEpisode(cp, episode(4, 0.5, { minimumTemperatureErrorC: 1.2 }));
   assert.equal(cp.model.forecastValidation.accepted, false);
-});
-
-test('a cycle straddling an equipment epoch cannot recalibrate the replacement policy', () => {
-  const cp = restoreAdaptiveCheckpoint(null);
-  cp.equipmentEpochAt = start + HOUR;
-  const before = structuredClone(cp.model.energy);
-  const next = updateAdaptiveEpisode(cp, { id: 'invented-old-policy-cycle', startedAt: start,
-    endedAt: start + 6 * HOUR, complete: true, recoveryComplete: true, energyBasis: 'measured',
-    compressorEnergyMeasured: true, compressorKwh: 12, compressorRunHours: 2,
-    auxiliaryObserved: true, auxiliaryRouteKnown: true, spaceHeatingAuxKwh: 3,
-    predictedSpaceHeatingAuxKwh: 1, recoveryHours: 4, recoveryEnergyKwh: 9, recoveryAuxKwh: 3,
-    predictedRecoveryEnergyKwh: 4, predictedRecoveryAuxKwh: 1 });
-  assert.deepEqual(next.model.energy, before);
-  assert.equal(next.model.forecastValidation, undefined);
 });
 
 test('a failing current holdout revokes readiness while retaining coefficients, then good evidence recovers', () => {

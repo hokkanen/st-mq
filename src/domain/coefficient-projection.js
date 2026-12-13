@@ -20,10 +20,6 @@ export function projectCoefficientTransition(state, entry, prior, next) {
     if (validation?.accepted === true) for (const [parameter, evidence] of Object.entries(validation.parameterEvidence ?? {}))
       if (evidence?.status === 'identified' && evidence.fitStatus === 'retained-unchanged') learned.add(parameter);
   }
-  const initial = prior ?? entry.payload.seed;
-  const reset = initial?.learningConfiguration && ['auxRatedKw', 'auxStageKw', 'heatPumpModelConfirmed', 'floorThermalPriors']
-    .some(key => !isDeepStrictEqual(initial.learningConfiguration[key] ?? null, entry.payload.configuration[key] ?? null));
-  if (reset && !entry.payload.value.historySeed?.model && validation?.accepted !== true) { learned.clear(); fitted.clear(); }
   state.learned = [...learned]; state.fitted = [...fitted]; state.blocked = false;
   state.coefficients = Object.fromEntries(Object.entries(MODEL_COEFFICIENT_INFO).map(([key, info]) => {
     const value = next.model.parameters[info.parameter], old = previous?.[key];

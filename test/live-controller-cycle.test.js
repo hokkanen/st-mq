@@ -766,16 +766,17 @@ test('corrupt checkpoint replays persisted samples and corrupt background JSON c
   assert.equal(r.engine.checkpoint.cursor,valid.cursor);
 });
 
-test('manual ROOM change preserves the aggregate reference and learned physics while invalidating action evidence',async t=>{
+test('manual ROOM change preserves the aggregate reference, learned physics and action evidence',async t=>{
   const r=setup(t,{automationEnabled: false});const native=r.native();r.engine.tick();
   const history=restoreAdaptiveCheckpoint(null);history.algorithmVersion=LEARNING_ALGORITHM;
   history.baselineC=21.4;history.comfortReference=currentComfortReference(21.4,r.now);
   r.store.setState('adaptive:history',history);r.engine.tick();
   const reference=structuredClone(r.engine.checkpoint.comfortReference), parameters=structuredClone(r.engine.checkpoint.model.parameters);
+  const responses=structuredClone(r.engine.checkpoint.model.equipmentResponse), forecasts=structuredClone(r.engine.checkpoint.model.forecastValidation);
   r.advance(60_000);native.receive('0203',18);r.engine.tick();
   assert.equal(r.engine.checkpoint.baselineC,21.4);assert.deepEqual(r.engine.checkpoint.comfortReference,reference);
   assert.deepEqual(r.engine.checkpoint.model.parameters,parameters);
-  assert.deepEqual(r.engine.checkpoint.model.equipmentResponse,{ phases: {}, validation: null });assert.equal(r.engine.checkpoint.model.forecastValidation,null);
+  assert.deepEqual(r.engine.checkpoint.model.equipmentResponse,responses);assert.deepEqual(r.engine.checkpoint.model.forecastValidation,forecasts);
   r.engine.tick();assert.equal(r.engine.checkpoint.baselineC,21.4);
   assert.equal(r.store.learningJournal({input:'mqtt'}).at(-1).kind,'context');
   assert.deepEqual(replayLearningJournal(r.store,'mqtt',null,{rebuild:true}),r.engine.checkpoint);

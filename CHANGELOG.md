@@ -12,6 +12,12 @@ changes from published 0.9.5.
 
 ### Home heating
 
+- Home learning keeps all learned progress when settings or equipment change.
+  Editing the auxiliary heater rating or stage table, the heat-pump model, floor
+  settings, indoor sensor weights or the native ROOM setting no longer discards
+  coefficients, validation, accepted updates or learned equipment responses;
+  later evidence updates them. Changed indoor weights only prevent a temperature
+  interval from spanning the change.
 - A recovery lasting more than two hours after its reduction keeps using current
   prices and weather instead of reporting retained estimates for unavailable feeds.
 - Home starts with calibrated thermal defaults and initial estimates of how the

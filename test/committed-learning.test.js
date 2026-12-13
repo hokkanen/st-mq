@@ -38,27 +38,43 @@ test('checkpoint digests match the original canonical JSON for active and archiv
   assert.equal(validLearningCheckpoint(variants[2]), false);
 });
 
-test('thermal equipment assumptions do not replace room measurements or reset their normal reference',t=>{
-  const prior={...config,indoorSensorWeights:{indoor_temperature:.5,downstairs_temperature:.3,bedroom_temperature:.2},
-    floorThermalPriors:{capacityKwhPerC:3.2,nativeCapacityKwhPerC:8.8}};
-  for(const change of [{floorThermalPriors:{capacityKwhPerC:3.2}},{auxRatedKw:6},{auxStageKw:[3,3,6]},{heatPumpModelConfirmed:true}]){
-    const store=new Store(':memory:');t.after(()=>store.close());
-    const reference=currentComfortReference(21.25,start),seed={version:1,samples:[],model:initialAdaptiveModel(prior),
-      baselineC:21.25,comfortReference:reference};
-    appendLearningRecord(store,'mqtt','context',{timestamp:start},{config:prior,seed});
-    const before=replayLearningJournal(store,'mqtt');
-    appendLearningRecord(store,'mqtt','context',{timestamp:start+HOUR},{config:{...prior,...change}});
-    const after=replayLearningJournal(store,'mqtt',before);
-    assert.equal(after.baselineC,21.25);assert.deepEqual(after.comfortReference,reference);
-    assert.equal(after.measurementEpochAt,before.measurementEpochAt);
-    assert.equal(after.baselineResetAt,before.baselineResetAt);
-    assert.equal(after.equipmentEpochAt,start+HOUR);
-    assert.equal(after.model.provenance.equipmentChangedAt,start+HOUR);
-    assert.deepEqual(replayLearningJournal(store,'mqtt',null,{rebuild:true}),after);
-    appendLearningRecord(store,'mqtt','context',{timestamp:start+2*HOUR},
-      {config:{...prior,...change,indoorSensorWeights:{indoor_temperature:1}}});
-    const measurement=replayLearningJournal(store,'mqtt',after);
-    assert.equal(measurement.baselineC,null);assert.equal(measurement.measurementEpochAt,start+2*HOUR);
+test('settings changes never discard learned progress', t => {
+  const prior = { ...config, indoorSensorWeights: { indoor_temperature: .5, downstairs_temperature: .3, bedroom_temperature: .2 },
+    floorThermalPriors: { capacityKwhPerC: 3.2, nativeCapacityKwhPerC: 8.8 } };
+  const changes = [{ floorThermalPriors: { capacityKwhPerC: 3.2 } }, { auxRatedKw: 6 }, { auxStageKw: [3, 3, 6] },
+    { heatPumpModelConfirmed: true }, { heatPumpCompressorKw: 2.5 }, { recoveryCompressorOnly: true },
+    { compressorIntegralA1: -90 }, { targetC: 21.5 }, { indoorSensorWeights: { indoor_temperature: 1 } }];
+  for (const change of changes) {
+    const store = new Store(':memory:'); t.after(() => store.close());
+    const reference = currentComfortReference(21.25, start), model = initialAdaptiveModel(prior);
+    model.parameters = { ...model.parameters, lossPerHour: model.parameters.lossPerHour * .5,
+      hydronicCPerKwh: model.parameters.hydronicCPerKwh * .6 };
+    model.energy = { ...model.energy, recoveryMultiplier: 1.7, auxiliaryRiskScale: 1.3, recoveryCalibrationEpisodes: 4 };
+    const seed = { version: 1, samples: [], model, baselineC: 21.25, comfortReference: reference,
+      health: { status: 'learning', acceptedFits: 14, rejectedFits: 5 } };
+    appendLearningRecord(store, 'mqtt', 'context', { timestamp: start }, { config: prior, seed });
+    const before = replayLearningJournal(store, 'mqtt');
+    const next = { ...prior, ...change };
+    appendLearningRecord(store, 'mqtt', 'context', { timestamp: start + HOUR }, { config: next });
+    const after = replayLearningJournal(store, 'mqtt', before);
+    assert.deepEqual(after.model.parameters, before.model.parameters);
+    assert.deepEqual(after.model.posterior, before.model.posterior);
+    assert.deepEqual(after.model.validation, before.model.validation);
+    assert.deepEqual(after.model.equipmentResponse, before.model.equipmentResponse);
+    assert.deepEqual(after.model.forecastValidation, before.model.forecastValidation);
+    for (const key of ['recoveryMultiplier', 'auxiliaryRiskScale', 'recoveryCalibrationEpisodes'])
+      assert.equal(after.model.energy[key], before.model.energy[key]);
+    assert.equal(after.health.acceptedFits, 14); assert.equal(after.health.rejectedFits, 5);
+    assert.equal(after.baselineC, 21.25); assert.deepEqual(after.comfortReference, reference);
+    assert.deepEqual(after.samples, before.samples); assert.deepEqual(after.episodeArchive, before.episodeArchive);
+    assert.equal(Object.hasOwn(after, 'equipmentEpochAt'), false);
+    // Configured, unlearned inputs follow the current settings.
+    const configured = initialAdaptiveModel(next);
+    assert.deepEqual(after.model.performance, configured.performance);
+    assert.deepEqual(after.model.floor, Object.hasOwn(change, 'floorThermalPriors') ? configured.floor : before.model.floor);
+    // A new indoor weighting is a measurement boundary, not a reset.
+    assert.equal(after.measurementEpochAt, change.indoorSensorWeights ? start + HOUR : before.measurementEpochAt);
+    assert.deepEqual(replayLearningJournal(store, 'mqtt', null, { rebuild: true }), after);
   }
 });
 test('committed configuration resolves every initial coefficient and owns its snapshot', () => {
@@ -514,7 +530,7 @@ test('fresh learning saves the ROOM boost and shared recovery policy for determi
   appendLearningRecord(store, 'mqtt', 'context', { timestamp: start },
     { config: configuration, seed: { version: 1, samples: [], model } });
   const entry = store.learningJournal({ input: 'mqtt', algorithmVersion: LEARNING_ALGORITHM })[0];
-  assert.equal(LEARNING_ALGORITHM, 'committed-house-v23-cumulative-posterior');
+  assert.equal(LEARNING_ALGORITHM, 'committed-house-v24-continuous-learning');
   assert.equal(entry.payload.configuration.preheatRoomBoostC, 5);
   assert.equal(entry.payload.configuration.recoveryHoldMinutes, 60);
   assert.equal(entry.payload.seed.model.floor.enabled, true);
@@ -562,7 +578,7 @@ test('lightweight cycle summaries retain missing values and omit full observatio
   assert.equal(store.cycleSummaries({ input: 'mqtt', completedOnly: true }).length, 1);
 });
 
-test('native ROOM edits preserve the achieved reference and its progress while invalidating action response', t => {
+test('recorded native ROOM edits keep the reference, its progress and learned action responses', t => {
   const store = new Store(':memory:'); t.after(() => store.close());
   const configuration = { ...config, indoorSensorWeights: { indoor_temperature: 1 } };
   knownContext(store, start, {}, configuration);
@@ -578,8 +594,9 @@ test('native ROOM edits preserve the achieved reference and its progress while i
   assert.deepEqual(after.comfortReference, before.comfortReference);
   assert.deepEqual(after.comfortLearning, before.comfortLearning);
   assert.deepEqual(after.samples, before.samples);
-  assert.deepEqual(after.model.equipmentResponse, { phases: {}, validation: null });
-  assert.equal(after.model.forecastValidation, null);
+  assert.deepEqual(after.model.equipmentResponse, before.model.equipmentResponse);
+  assert.deepEqual(after.model.forecastValidation, before.model.forecastValidation);
+  assert.equal(Object.hasOwn(after, 'equipmentEpochAt'), false);
   assert.deepEqual(replayLearningJournal(store, 'mqtt', null, { rebuild: true }), after);
 });
 

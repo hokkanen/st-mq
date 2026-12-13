@@ -92,7 +92,7 @@ publication cannot renew source freshness: native OCPP snapshots retain their
 60-second source bound, ordinary electrical inputs retain their five-minute
 bound, and existing held-value exceptions require independent device telemetry.
 
-Home learning uses `committed-house-v23-cumulative-posterior` for the
+Home learning uses `committed-house-v24-continuous-learning` for the
 rolling fit boundary and bounded propagation through short telemetry gaps.
 Current journals replay deterministically under that algorithm. The current
 schema includes an index for bounded startup rejection of unsupported

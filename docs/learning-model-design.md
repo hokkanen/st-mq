@@ -207,11 +207,12 @@ is reported for comparison but is not a planning alternative, so it does not
 decide acceptance. A rejected update leaves the carried evidence unchanged; its
 observations are offered again with newer ones. A checked action response is a
 ratio to the normal duty predicted by the house terms it was checked with.
-Without fresh clean episodes it stays valid within the same equipment epoch while
-that predicted duty changes by less than 10%.
+Without fresh clean episodes it stays valid while that predicted duty changes by
+less than 10%. Settings and equipment changes never discard learned evidence;
+newer observations and the rolling cycle window update it.
 
-The regression suite checks trajectory fitting, evidence gates, configuration
-resets and deterministic replay using synthetic plants. These establish software
+The regression suite checks trajectory fitting, evidence gates, learned-state
+retention across configuration changes and deterministic replay using synthetic plants. These establish software
 behavior; no synthetic error score establishes accuracy or economic savings for
 the installed house after its hydraulic configuration changes.
 

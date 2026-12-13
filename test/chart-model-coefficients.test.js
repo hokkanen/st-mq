@@ -194,37 +194,24 @@ test('an accepted fireplace-only seed preserves previously fitted core coefficie
   assert.deepEqual(databaseSnapshot(store), before);
 });
 
-test('an auxiliary rating change labels the reset gain initial despite stale model validation', t => {
-  const store = new Store(':memory:'); t.after(() => store.close());
-  const seed = restoreAdaptiveCheckpoint(null);
-  seed.model.parameters.hydronicCPerKwh = 0.33;
-  seed.model.trainedAt = new Date(start - 60 * MINUTE).toISOString();
-  seed.model.validation = { accepted: true, fittedParameters: ['hydronicCPerKwh'],
-    parameterEvidence: { hydronicCPerKwh: { status: 'identified' } } };
-  seed.health = { status: 'learning', acceptedFits: 1, rejectedFits: 0 };
-  context(store, start, { seed, config: { auxRatedKw: 9 } });
-  context(store, start + 20 * MINUTE, { config: { auxRatedKw: 12 } });
-  context(store, start + 40 * MINUTE, { config: { auxRatedKw: 12 } });
-  const points = values(project(store), 'model_coefficient_hydronic_response');
-  assert(points.some(point => point.x < start + 20 * MINUTE && point.y === 0.33 && point.coefficientStatus === 'fitted'));
-  assert(points.some(point => point.x === start + 20 * MINUTE && point.y === initialAdaptiveModel({}).parameters.hydronicCPerKwh));
-  assert(points.filter(point => point.x >= start + 20 * MINUTE)
-    .every(point => point.y === initialAdaptiveModel({}).parameters.hydronicCPerKwh && point.coefficientStatus === 'initial'));
-});
-
-test('the first recorded seed can reset an older auxiliary rating without retaining fitted status', t => {
-  const store = new Store(':memory:'); t.after(() => store.close());
-  const seed = restoreAdaptiveCheckpoint(null);
-  seed.learningConfiguration = learningConfiguration({ auxRatedKw: 9 });
-  seed.model.parameters.hydronicCPerKwh = 0.33;
-  seed.model.trainedAt = new Date(start - 60 * MINUTE).toISOString();
-  seed.model.validation = { accepted: true, fittedParameters: ['hydronicCPerKwh'],
-    parameterEvidence: { hydronicCPerKwh: { status: 'identified' } } };
-  seed.health = { status: 'learning', acceptedFits: 1, rejectedFits: 0 };
-  context(store, start, { seed, config: { auxRatedKw: 12 } });
-  const points = values(project(store), 'model_coefficient_hydronic_response');
-  assert(points.length > 0);
-  assert(points.every(point => point.y === initialAdaptiveModel({}).parameters.hydronicCPerKwh && point.coefficientStatus === 'initial'));
+test('auxiliary rating changes keep the learned gain and its fitted status', t => {
+  for (const later of [false, true]) {
+    const store = new Store(':memory:'); t.after(() => store.close());
+    const seed = restoreAdaptiveCheckpoint(null);
+    seed.learningConfiguration = learningConfiguration({ auxRatedKw: 9 });
+    seed.model.parameters.hydronicCPerKwh = 0.33;
+    seed.model.trainedAt = new Date(start - 60 * MINUTE).toISOString();
+    seed.model.validation = { accepted: true, fittedParameters: ['hydronicCPerKwh'],
+      parameterEvidence: { hydronicCPerKwh: { status: 'identified' } } };
+    seed.health = { status: 'learning', acceptedFits: 1, rejectedFits: 0 };
+    // Either the first recorded entry or a later one changes the rating.
+    context(store, start, { seed, config: { auxRatedKw: later ? 9 : 12 } });
+    context(store, start + 20 * MINUTE, { config: { auxRatedKw: 12 } });
+    context(store, start + 40 * MINUTE, { config: { auxRatedKw: 12 } });
+    const points = values(project(store), 'model_coefficient_hydronic_response');
+    assert(points.length > 0);
+    assert(points.every(point => point.y === 0.33 && point.coefficientStatus === 'fitted'));
+  }
 });
 
 test('a missing first journal seed leaves a gap and blocks its dependent tail', t => {

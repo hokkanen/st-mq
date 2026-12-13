@@ -266,14 +266,17 @@ test('sensor changes isolate replay, settling and pre-change measurements withou
   assert.equal(live.samples.length, before.samples.length + 3);
 });
 
-test('membership changes create a measurement epoch and old CSV samples keep the original single sensor', t => {
+test('membership changes create a measurement epoch without discarding learning, and old CSV samples keep the original single sensor', t => {
   const store = new Store(':memory:'); t.after(() => store.close()); context(store, start, {}); window(store, start + W);
   appendLearningRecord(store, 'providers', 'sample', committedLearningSample({ store, input: 'providers', at: start + W }), {});
   let cp = replayLearningJournal(store, 'providers');
+  const before = structuredClone(cp);
   context(store, start + 2 * W, config);
   cp = replayLearningJournal(store, 'providers', cp);
   assert.equal(cp.measurementEpochAt, start + 2 * W);
-  assert.equal(cp.baselineC, null); assert.equal(cp.state, null); assert.deepEqual(cp.samples, []);
+  assert.equal(cp.state, null, 'No thermal interval crosses the changed weighting');
+  assert.deepEqual(cp.samples, before.samples); assert.equal(cp.baselineC, before.baselineC);
+  assert.deepEqual(cp.model.parameters, before.model.parameters); assert.deepEqual(cp.health, before.health);
   const afterSettling = committedLearningSample({ store, input: 'providers', at: start + 8 * W,
     config, measurementEpochAt: cp.measurementEpochAt });
   assert.equal(afterSettling.indoorC, null, 'Changing membership cannot revive pre-epoch held measurements after settling');

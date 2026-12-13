@@ -521,19 +521,6 @@ export function appendLearningRecord(store, input, kind, value, { config = {}, s
           initialization: 'explicit current v4 seed or configured initial thermal estimates' } } : {}) } });
 }
 
-function resetThermalLearning(checkpoint, configuration, at, { measurementChanged = true } = {}) {
-  const initial = restoreAdaptiveCheckpoint(checkpoint, configuration), fresh = initialAdaptiveModel(configuration);
-  return { ...initial, model: { ...fresh, parameters: { ...initial.model.parameters },
-      provenance: { ...fresh.provenance, [measurementChanged ? 'measurementChangedAt' : 'equipmentChangedAt']: at, retainedParameters: true } },
-    samples: [], episodeArchive: [], state: null, sinceFit: 0,
-    ...(measurementChanged ? { comfortLearning: null, baselineC: null, comfortReference: null,
-      baselineResetAt: at, measurementEpochAt: at } : {}),
-    cursor: new Date(at).toISOString(), windowCursor: Math.floor(at / LEARNING_WINDOW_MS) * LEARNING_WINDOW_MS,
-    equipmentEpochAt: at,
-    health: { status: 'prior-estimates', reason: measurementChanged ? 'sensor-measurement-changed' : 'equipment-model-changed',
-      acceptedFits: 0, rejectedFits: 0 } };
-}
-
 /** Apply one committed journal entry. Replay loops that persist or publish only
  * a page's final checkpoint pass digest: false for the entries before it and
  * seal the final one: hashing every intermediate checkpoint made full replays
@@ -551,31 +538,23 @@ export function applyLearningRecord(checkpoint, entry, fireplaceContext = {}, { 
   const configuration = entry.payload.configuration;
   let initial = checkpoint ?? entry.payload.seed ?? null;
   if (initial?.learningConfiguration && learningVersion(initial.learningConfiguration) !== entry.configVersion) {
+    // Configuration changes never discard learned evidence: coefficients, their
+    // carried information, validation, action responses, energy calibration,
+    // counters and the comfort reference continue under the new settings.
     initial = restoreAdaptiveCheckpoint(initial, configuration);
-    const defaults = initialAdaptiveModel(configuration).energy;
     const previous = initial.learningConfiguration;
-    if (learningVersion(indoorWeights(previous)) !== learningVersion(indoorWeights(configuration)))
-      initial = resetThermalLearning(initial, configuration, entry.at);
-    const changed = EQUIPMENT_KEYS.some(key => learningVersion(previous[key] ?? null) !== learningVersion(configuration[key] ?? null));
-    if (changed) {
-      initial.equipmentEpochAt = entry.at;
-      initial.model.equipmentResponse = { phases: {}, validation: null };
-      initial.model.forecastValidation = null;
-      const structuralChanged = ['auxRatedKw', 'auxStageKw', 'heatPumpModelConfirmed', 'floorThermalPriors'].some(key =>
-        learningVersion(previous[key] ?? null) !== learningVersion(configuration[key] ?? null));
-      if (structuralChanged) {
-        initial = resetThermalLearning(initial, configuration, entry.at, { measurementChanged: false });
-        initial.model.performance = initialAdaptiveModel(configuration).performance;
-        initial.model.floor = initialAdaptiveModel(configuration).floor;
-        initial.model.parameters.hydronicCPerKwh = initialAdaptiveModel(configuration).parameters.hydronicCPerKwh;
-      }
-      initial.model.energy = { ...initial.model.energy,
-        compressorKw: defaults.compressorKw, auxiliaryKw: defaults.auxiliaryKw,
-        circulationKw: defaults.circulationKw, dhwrKw: defaults.dhwrKw,
-        recoveryMultiplier: defaults.recoveryMultiplier, auxiliaryRiskScale: defaults.auxiliaryRiskScale,
-        relativeUncertainty: defaults.relativeUncertainty, basis: 'estimated',
-        recoveryCalibrationEpisodes: 0, auxiliaryCalibrationEpisodes: 0,
-        configurationChangedAt: entry.at };
+    const changed = key => learningVersion(previous[key] ?? null) !== learningVersion(configuration[key] ?? null);
+    // A changed indoor weighting redefines the measured average: no thermal
+    // interval crosses the boundary, as for a recorded sensor change.
+    if (learningVersion(indoorWeights(previous)) !== learningVersion(indoorWeights(configuration))) {
+      initial.state = null;
+      initial.measurementEpochAt = entry.at;
+    }
+    // Configured, unlearned model inputs follow the current configuration.
+    if (changed('heatPumpModelConfirmed') || changed('floorThermalPriors')) {
+      const configured = initialAdaptiveModel(configuration);
+      initial.model.performance = configured.performance;
+      initial.model.floor = configured.floor;
     }
   }
   const sensorChange = entry.payload.value.sensorChange;
@@ -594,16 +573,6 @@ export function applyLearningRecord(checkpoint, entry, fireplaceContext = {}, { 
       ...(Number.isFinite(historySeed.baselineC) ? { baselineC: historySeed.baselineC,
         comfortReference: structuredClone(historySeed.comfortReference), comfortLearning: null } : {}),
       historicalSeed: structuredClone(historySeed.source) };
-  }
-  if (Number.isFinite(entry.payload.value.resetEquipmentResponseAt)
-    && entry.payload.value.resetEquipmentResponseAt > (initial?.equipmentEpochAt ?? -Infinity)) {
-    initial = { ...restoreAdaptiveCheckpoint(initial, configuration),
-      equipmentEpochAt: entry.payload.value.resetEquipmentResponseAt };
-    // A native ROOM edit changes equipment response, not measurement identity
-    // or the achieved household temperature. Retain the reference and its
-    // chronological learning state while new Normal evidence follows the edit.
-    initial.model.equipmentResponse = { phases: {}, validation: null };
-    initial.model.forecastValidation = null;
   }
   let value = entry.kind === 'sample' ? withFireplaceInputs(withSensorMeasurements(entry.payload.value, initial, configuration), fireplaceContext) : entry.payload.value;
   const oldMeasurementEpisode = entry.kind === 'episode' && Number.isFinite(initial?.measurementEpochAt)

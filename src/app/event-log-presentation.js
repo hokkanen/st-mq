@@ -59,7 +59,7 @@ const DEFINITIONS = {
   'provider-cache-rebuild': ['system', 'Source cache rebuilt', 'The replaceable source cache was rebuilt.', { important: false }],
   'learning-error': ['home', 'Learning could not finish', 'The learning worker failed. The committed journal remains the reconstruction source.', { severity: 'warning' }],
   'checkpoint-rebuild': ['home', 'Learning checkpoint rebuilt', 'A replaceable learning checkpoint was reconstructed from retained inputs.'],
-  'equipment-response-reset': ['home', 'Heat-pump response evidence reset', 'A native ROOM setting change invalidated applicable response evidence.'],
+  'equipment-response-reset': ['home', 'Native ROOM setting changed', 'An earlier software version recorded this native ROOM change as a response-evidence boundary. Current learning keeps all learned response evidence across settings changes.'],
   'restoration-pending': ['home', 'Heating restoration was unconfirmed', 'Restoration was pending at this time. This historical event does not establish its current state.', { severity: 'warning', evidence: 'Recorded restoration obligation' }],
   'control-execution-failed': ['home', 'Heating command was unconfirmed', 'The command or native readback could not be established. Check current restoration status.', { severity: 'error', evidence: 'Recorded command failure' }],
   'heating-test-requested': ['home', 'Heating action requested', 'A heating action was requested.', { evidence: 'Saved request' }],

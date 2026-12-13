@@ -224,7 +224,9 @@ For a participating indoor sensor or the outdoor temperature, the action:
 
 Garage and zero-weight indoor sensor changes are recorded without resetting the
 house model. A change to indoor averaging membership or weights automatically
-establishes the corresponding model boundary. The event list also appears on a
+establishes the corresponding measurement boundary: no thermal interval crosses
+it, while learned coefficients, validation, responses and the comfort reference
+remain. The event list also appears on a
 read-only slave; changes must be managed on the controlling instance.
 
 To undo a mistaken entry, choose **Revert and relearn** beside it and confirm.
@@ -286,8 +288,8 @@ Persistent changes to local floor thermostats gradually move the overall
 reference in either direction according to each room's configured weight. This
 observes achieved temperature, not the person's intent: a faulty valve or open
 window can resemble a changed preference. A native ROOM setting edit also retains
-the previous reference while new Normal evidence refines it; it invalidates
-applicable equipment-response evidence without erasing that comfort reference.
+the previous reference while new Normal evidence refines it, together with all
+learned equipment-response evidence.
 Under the owner-approved 2026-11-04 amendment, provisional references use the
 configured comfort limits immediately. There is no separate startup temperature
 cap. Reference quality remains visible; actual equipment readiness, current

@@ -38,8 +38,8 @@ test('a crash between journal commit and checkpoint preserves sample/episode ord
       store.close(); store = new Store(path);
       assert.equal(store.getState('adaptive:mqtt').journalCursor, beforeCrash);
       checkpoint = replayLearningJournal(store, 'mqtt', store.getState('adaptive:mqtt'));
-      assert.equal(checkpoint.model.energy.episodes, 0,
-        'The durable episode straddles a power-configuration change and must not calibrate the new epoch');
+      assert.equal(checkpoint.model.energy.episodes, 1,
+        'A power-configuration change neither discards nor excludes the durable episode after restart');
     } else checkpoint = replayLearningJournal(store, 'mqtt', checkpoint);
   }
   assert.notEqual(checkpoint.model.validation?.accepted, true,

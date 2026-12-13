@@ -1253,8 +1253,7 @@ function fitThermalUpdate(cp, config, { fireplaceRejection = null } = {}) {
   if (scoreFrom < 0) return { accepted: false, reason: 'collecting-later-validation' };
   const training = samples.slice(0, split), prior = initialAdaptiveModel(config);
   const trainingEnd = time(training.at(-1).timestamp);
-  const actionEpisodes = (cp.episodeArchive ?? []).filter(episode => !finite(cp.equipmentEpochAt)
-    || time(episode.startedAt) >= cp.equipmentEpochAt);
+  const actionEpisodes = cp.episodeArchive ?? [];
   const earlierEpisodes = actionEpisodes.filter(episode => time(episode.endedAt) <= trainingEnd);
   const trainingScored = evaluateThermalModel(cp.model, training, { completeEpisodes: earlierEpisodes, requireWarmup: true });
   const completeTrainingIds = new Set(trainingScored.blocks.filter(block => block.completeEpisode).map(block => block.episodeId));
@@ -1379,22 +1378,19 @@ function fitThermalUpdate(cp, config, { fireplaceRejection = null } = {}) {
   const cleanHeldoutEpisodes = heldoutEpisodes.filter(episode => !fireEpisodeIds.has(episode.id));
   candidate.equipmentResponse = fitEquipmentResponse(candidate, diagnostics.rows, holdoutRows,
     cleanTrainingEpisodes, cleanHeldoutEpisodes);
-  candidate.equipmentResponse.validation.equipmentEpochAt = cp.equipmentEpochAt ?? null;
   // A checked action response is a ratio to the normal duty predicted by the
   // house terms it was checked with. With no fresh clean episodes of a phase,
-  // retain it within the same equipment epoch while the house terms still
-  // predict nearly the same normal duty; a larger change needs fresh episodes.
-  if ((cp.model.equipmentResponse?.validation?.equipmentEpochAt ?? null) === (cp.equipmentEpochAt ?? null)) {
-    const normalDutyScale = parameters => parameters.lossPerHour / parameters.hydronicCPerKwh;
-    for (const phase of PHASES.filter(phase => phase !== 'normal')) {
-      const checkedWith = cp.model.equipmentResponse?.validation?.phases?.[phase]?.houseResponse ?? cp.model.parameters;
-      if (!actionEvidenceReady(cp.model, phase)
-        || Math.abs(Math.log(normalDutyScale(candidate.parameters) / normalDutyScale(checkedWith))) > MAX_RETAINED_DUTY_SCALE_CHANGE
-        || [...cleanTrainingEpisodes, ...cleanHeldoutEpisodes].some(episode => episode.phases.includes(phase))) continue;
-      candidate.equipmentResponse.phases[phase] = structuredClone(cp.model.equipmentResponse.phases[phase]);
-      candidate.equipmentResponse.validation.phases[phase] = {
-        ...structuredClone(cp.model.equipmentResponse.validation.phases[phase]), fitStatus: 'retained-unchanged' };
-    }
+  // retain it while the house terms still predict nearly the same normal
+  // duty; a larger change needs fresh episodes.
+  const normalDutyScale = parameters => parameters.lossPerHour / parameters.hydronicCPerKwh;
+  for (const phase of PHASES.filter(phase => phase !== 'normal')) {
+    const checkedWith = cp.model.equipmentResponse?.validation?.phases?.[phase]?.houseResponse ?? cp.model.parameters;
+    if (!actionEvidenceReady(cp.model, phase)
+      || Math.abs(Math.log(normalDutyScale(candidate.parameters) / normalDutyScale(checkedWith))) > MAX_RETAINED_DUTY_SCALE_CHANGE
+      || [...cleanTrainingEpisodes, ...cleanHeldoutEpisodes].some(episode => episode.phases.includes(phase))) continue;
+    candidate.equipmentResponse.phases[phase] = structuredClone(cp.model.equipmentResponse.phases[phase]);
+    candidate.equipmentResponse.validation.phases[phase] = {
+      ...structuredClone(cp.model.equipmentResponse.validation.phases[phase]), fitStatus: 'retained-unchanged' };
   }
   const phaseSamples = Object.fromEntries(PHASES.map(phase => [phase,
     diagnostics.rows.filter(row => row.segments.some(segment => segment.phase === phase)).length]));
@@ -1552,8 +1548,7 @@ function appendAdaptiveSample(cp, sample, { nowAt, config }, finish = true) {
 /** Response evidence uses observed input windows, irrespective of who requested
  * the treatment. It does not claim complete recovery, savings or an advance forecast. */
 function refreshObservedResponse(cp) {
-  const episodes = cp.episodeArchive.filter(row => !finite(cp.equipmentEpochAt) || row.startedAt >= cp.equipmentEpochAt)
-    .sort((a,b) => a.endedAt-b.endedAt);
+  const episodes = [...cp.episodeArchive].sort((a,b) => a.endedAt-b.endedAt);
   if (!episodes.length) return;
   const samples = [...new Map([...episodes.flatMap(row=>row.samples),...cp.samples].map(row=>[time(row.timestamp),row])).values()]
     .sort((a,b)=>time(a.timestamp)-time(b.timestamp));
@@ -1572,7 +1567,6 @@ function refreshObservedResponse(cp) {
   // cannot manufacture a fresh held-out response check.
   const fitted=fitEquipmentResponse(cp.model,rows,[],episodes,[]);
   if (!Object.keys(fitted.phases).length) return;
-  fitted.validation.equipmentEpochAt=cp.equipmentEpochAt??null;
   const previous=cp.model.equipmentResponse;
   for(const phase of PHASES.filter(phase=>phase!=='normal')){
     const group=Object.assign(Object.create(null),previous?.treatments?.[phase]);
@@ -1678,8 +1672,7 @@ export function updateAdaptiveEpisode(input, episode, { config = {}, forecastCur
     if (typeof episode.id !== 'string' || !episode.id || !finite(time(episode.startedAt)) || !finite(time(episode.endedAt))
       || time(episode.endedAt) <= time(episode.startedAt) || !Array.isArray(episode.phases) || !episode.phases.length
       || episode.phases.some(phase => !PHASES.includes(phase)) || typeof episode.treatmentKey !== 'string'
-      || cp.episodeIds?.includes(episode.id)
-      || finite(cp.equipmentEpochAt) && time(episode.startedAt) < cp.equipmentEpochAt) return cp;
+      || cp.episodeIds?.includes(episode.id)) return cp;
     const start = time(episode.startedAt), end = time(episode.endedAt);
     cp.episodeArchive.push({ id: episode.id, startedAt: start, endedAt: end,
       treatmentKey: episode.treatmentKey, phases: [...episode.phases], responseOnly: true,
@@ -1692,9 +1685,6 @@ export function updateAdaptiveEpisode(input, episode, { config = {}, forecastCur
   }
   if (episode?.complete !== true || episode.recoveryComplete !== true || typeof episode.id !== 'string'
     || !episode.id || !finite(time(episode.endedAt)) || !['measured', 'estimated'].includes(episode.energyBasis)) return cp;
-  // A cycle that straddles a setting change cannot recalibrate the new equipment
-  // policy, even if the old cycle completed successfully. Its journal is retained.
-  if (finite(cp.equipmentEpochAt) && (!finite(time(episode.startedAt)) || time(episode.startedAt) < cp.equipmentEpochAt)) return cp;
   cp.episodeIds ??= [];
   if (cp.episodeIds.includes(episode.id) || finite(time(cp.lastEpisodeAt)) && time(episode.endedAt) <= time(cp.lastEpisodeAt)) return cp;
   const energy = { ...cp.model.energy }, priorCount = energy.episodes ?? 0;

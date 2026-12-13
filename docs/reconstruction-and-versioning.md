@@ -621,6 +621,18 @@ remain required.
   in verified backups. The slave receives a fresh verified snapshot. This grants
   no runtime converter or mixed-version reader.
 
+- **2026-12-13 — learning that never resets, algorithm 23 → 24.**
+  The owner approved the installation-only conversion and its paired deployment.
+  Algorithm 24 keeps every learned coefficient, its carried information,
+  validation, action response, energy calibration, counter and comfort reference
+  across equipment, treatment, source-model, slab-prior and indoor-weight changes
+  and native ROOM edits; only configured, unlearned inputs follow the settings,
+  and an indoor-weight change is a measurement boundary. Recorded ROOM-change
+  context entries remain in the journal without changing learned state. SQLite
+  schema 37 and journaled layout 32 stay unchanged. The same preservation,
+  rebuild, re-anchoring, verified-backup and fresh-snapshot terms as algorithm 23
+  apply. This grants no runtime converter or mixed-version reader.
+
 ## Version discipline
 
 [F9](../AGENTS.md#f9) and [production upgrades](pairing.md#software-upgrades)
@@ -629,7 +641,7 @@ Original observations, frozen forecasts and correction provenance keep their
 historical meaning; learning changes explicitly identify retained evidence,
 supported rebuilds or a new learning epoch.
 
-The 1.0.0 Home learning algorithm is `committed-house-v23-cumulative-posterior`,
+The 1.0.0 Home learning algorithm is `committed-house-v24-continuous-learning`,
 with thermal model version 4. A fresh database uses the explicit initial seed.
 An intact database from a private build with the same schema and algorithm can
 carry its existing history into 1.0.0. Incompatible development databases remain
@@ -640,8 +652,7 @@ ROOM preheat increase, shared recovery-hold duration, source assumptions and
 selected-slab priors. The actual ROOM increase respects the native setting limit;
 recorded heat delivery remains separate from the requested action. Action evidence
 is matched to the hydraulic treatment used throughout charging, reduction and
-recovery. Changes to equipment or treatment assumptions invalidate the relevant
-action evidence; source/rating and slab changes also clear thermal validation.
+recovery. Configuration and equipment changes never discard learned evidence.
 
 One hydronic coefficient acts on routed space-heating compressor heat plus AUX
 heat. Compressor thermal and electrical estimates remain separate. Domestic
@@ -711,11 +722,16 @@ schema versioning is separate from learning algorithm versioning. A journal whos
 algorithm is unsupported must be reported as such, never silently reinterpreted.
 Historical CSV imports retain their source meaning and timestamps.
 
-Equipment power and thermal-prior changes reset the affected model inputs and
-equipment-response evidence while preserving the occupied temperature reference
-and room measurement epoch. They do not imply a replaced temperature sensor or
-start sensor settling. A changed indoor weighting definition retains its own
-measurement boundary; actual sensor corrections keep their recorded boundaries.
+Learning never resets. Equipment power, treatment, source-model and thermal-prior
+changes keep the learned coefficients, their carried information, validation,
+action responses, energy calibration, counters and the occupied temperature
+reference; new observations continue to update them. Only configured, unlearned
+inputs follow the new settings: the source performance map and the optional slab
+geometry. These changes do not imply a replaced temperature sensor or start
+sensor settling. A changed indoor weighting definition is a measurement boundary
+that no thermal interval crosses; actual sensor corrections keep their recorded
+boundaries. Wrong historical settings are fixed with dated corrections and
+replay, not by discarding learning.
 
 Source events are stored once, input projections are derived and rolling state
 remains bounded. Do not add repeated full histories, per-minute model snapshots or
