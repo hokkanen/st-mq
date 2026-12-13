@@ -986,7 +986,10 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
       externalChangeRevision:state.externalChangeRevision??0,externalChangeAt:state.externalChangeAt??null,
       lastPublicationAt, maxAgeMs, timeBasis: 'mqtt-received-unless-source-time-provided',
       sensorMeasurementTimeKnown: false, baseline: copy(state.baseline), requested: copy(state.requested),
-      expiresAt: state.expiresAt, pauseId: state.pauseId ?? null, restorationPending: restoreRequired || lateRestores.size > 0 || state.phase === 'restoration-pending',
+      // A late controller write restores only its own register (see reconcile);
+      // full restoration of every held setting stays a separate duty.
+      expiresAt: state.expiresAt, pauseId: state.pauseId ?? null, restorationPending: restoreRequired || state.phase === 'restoration-pending',
+      lateRestorePending: lateRestores.size > 0,
       obligations: copy(state.obligations), lastResult: copy(state.lastResult), lastTest: copy(state.lastTest ?? null), lastManual: copy(state.lastManual ?? null),
       preheatPreparation: copy(preparation), normalRoomReady: normalRoomReady(),
       manualPreheat: copy(state.manualPreheat ?? null),

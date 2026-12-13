@@ -1037,6 +1037,44 @@ test('a late recovery-start ROOM write is restored as the controller write, neve
     .map(row => [row.type, row.detail.value, row.detail.baseline]), [['h66-late-write-restored', 22, 19]]);
 });
 
+test('an executor tick during a scoped late-write restore keeps the other held settings and the phase', async t => {
+  let gateway = 'hold-boost', deliverBoost = null, deliverRestore = null;
+  const writes = [];
+  const r = rig(t, { config: startConfig, nativeDelivery: ({ index, value, deliver }) => {
+    writes.push([index, value]);
+    if (index === '0203' && gateway === 'hold-boost' && value === 22) { deliverBoost = deliver; gateway = 'cached-room'; return; }
+    if (index === '0203' && gateway === 'cached-room') return;
+    if (index === '0203' && gateway === 'hold-restore' && value === 19) { deliverRestore = deliver; return; }
+    queueMicrotask(deliver);
+  } });
+  await idleAfterReduction(r);
+  await r.run('recovery', 1_800_000, startHold);
+  r.advance(30_000);
+  await r.run('recovery', 1_800_000, startHold);
+  await r.run('recovery', 1_800_000, startHold);
+  assert.equal(r.h66.status().obligations['0203'], undefined);
+  gateway = 'hold-restore';
+  const before = r.h66.status().obligations, firstWindowWrite = writes.length;
+  assert.ok(before['0212'], 'the recovery hold owns other settings before the late write');
+  deliverBoost();
+  for (let i = 0; i < 100 && !deliverRestore; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(deliverRestore, 'the late boost is restored for its own register');
+  assert.equal(r.h66.status().lateRestorePending, true);
+  await r.run('recovery', 1_800_000, startHold).catch(() => {});
+  gateway = 'normal';
+  deliverRestore();
+  for (let i = 0; i < 100 && (r.h66.status().lateRestorePending || r.values['0203'] !== 19); i++)
+    await new Promise(resolve => setTimeout(resolve, 5));
+  const status = r.h66.status();
+  assert.equal(r.values['0203'], 19);
+  assert.equal(status.lateRestorePending, false);
+  assert.equal(status.phase, 'recovery', 'the recovery hold keeps its phase');
+  assert.deepEqual(status.obligations['0212'], before['0212'], 'the recovery hold keeps its other owned settings');
+  assert.equal(status.restorationPending, false);
+  assert.deepEqual(writes.slice(firstWindowWrite).filter(([index]) => index !== '0203'), [],
+    'only the late register is written while its scoped restore is outstanding');
+});
+
 test('a recovery start ends at its time limit and is skipped while the compressor already runs', async t => {
   const r = rig(t, { config: startConfig });
   await idleAfterReduction(r);
