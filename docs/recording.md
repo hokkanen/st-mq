@@ -1300,8 +1300,10 @@ not elapsed time, estimated time remaining, or completion of the whole chart.
 Preparation, transfer and drawing can follow a completed reading stage.
 
 Recent energy requests seek the selected interval ends instead of repeatedly
-scanning all earlier retained energy. Long intervals overlapping the selection
-remain included. One request reuses energy boundaries, voltage interpretation and
+scanning all earlier retained energy. Older energy requests read interval starts
+only from the longest recorded native energy interval before the selection, so
+they do not scan all earlier retained energy either. Long intervals overlapping
+the selection remain included. One request reuses energy boundaries, voltage interpretation and
 a bounded set of reconstructed energy groups across related chart passes; dense
 requests fall back to streaming. These are temporary read caches, not retained
 chart summaries, model snapshots or additional recording. Original observations,
@@ -2990,7 +2992,12 @@ including arbitrarily old starts. Routine cycle metrics seek the latest complete
 cycles without traversing retained incomplete attempts. First-energy metadata seeks each signal's interval
 starts directly, without traversing another device's earlier energy history;
 selected history and source/receipt/admission clocks still decide its first usable
-interval. Temperature status seeks receipt ranges and predecessors by signal,
+interval. The household reference likewise takes its earliest saved charging
+interval as the first selected interval start in order. Recovery compares a
+missing interval only with its stream's recorded intervals that can overlap it:
+the source-clock window allowed by the stream's longest regular interval, plus
+every irregular interval. Coverage comparisons seek spans ending after the clock
+while few do. Temperature status seeks receipt ranges and predecessors by signal,
 source or exact device stream, including unavailable-sensor attempts. It preserves
 invalid-unit and retained-report diagnostics without traversing an older archive.
 Saved charging-report pages seek the saved subset directly, including when newer
