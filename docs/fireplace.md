@@ -50,13 +50,17 @@ independent experiments. Old periods before logging began are not proof of no fi
 Sauna use, cooking, open doors, omitted loads and variable wood moisture remain
 unmeasured disturbances; logging a fire does not make all heat inputs identifiable.
 
-Until the fireplace response is validated, meaningful remaining influence keeps
-automatic price-shifting cycles and trials on normal heating. Comfort protection
-still runs. Control sums overlapping loads: expected remaining warming plus a
-structural uncertainty allowance must be at most 0.1 degrees C, and the next hour's
-contribution at most 0.02 degrees C, before an unvalidated tail stops blocking price
-control. This allowance is not a statistical confidence interval. The full release
-curve still enters predictions. For baseline/core learning and cycle assessment,
+An unvalidated fireplace response is not a separate veto: automatic price-shifting
+cycles and trials can still be planned while a logged fire is releasing heat. The
+full release curve enters predictions, and until the response is validated its
+structural gain allowance is wider (at least 0.15 degrees C/kg, rather than half the
+learned gain), which widens the paired stress scenarios and the reported temperature
+envelope. Comfort protection still runs. Meaningful remaining influence keeps a
+period out of the startup Normal reference. Control sums overlapping loads:
+expected remaining warming plus the structural allowance must be at most 0.1
+degrees C, and the next hour's contribution at most 0.02 degrees C, before a tail
+stops counting as meaningful. This allowance is not a statistical confidence
+interval. For baseline/core learning and cycle assessment,
 release at or below 0.2 kg/hour is a known modelled input rather than a
 confounder: at the 0.15 °C/kg starting response it is 0.03 °C/hour, small beside
 the house's own heat flows. The onset, from lighting until the release curve peaks
