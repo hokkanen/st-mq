@@ -322,6 +322,17 @@ test('both Home views omit old H66 confirmations without register evidence, incl
   assert.deepEqual(readCheckpoint(store.db), checkpoint);
 });
 
+test('the Important view shows requested recovery starts and leaves skipped or ended ones to All', t => {
+  const { store, read } = fixture(t);
+  const add = (payload, offset) => id('event', store.event('heating-recovery-start', payload, NOW - offset));
+  const started = add({ outcome: 'started', roomBoostC: 3, gapC: 4 }, 1000);
+  const ended = add({ outcome: 'ended', reason: 'compressor-started' }, 2000);
+  const skipped = add({ outcome: 'skipped', reason: 'compressor-running' }, 3000);
+  assert.deepEqual(read('view=important&area=home').events.map(event => event.id), [started]);
+  assert.equal(read('view=important&area=home').events[0].title, 'Recovery start requested');
+  assert.deepEqual(read('view=all&area=home').events.map(event => event.id), [started, ended, skipped]);
+});
+
 test('the Home timeline discloses bounded coverage after a long run of empty H66 confirmations', t => {
   const { store, read } = fixture(t);
   store.event('h66-settings-confirmed', { registers: ['0208'] }, NOW - 200_000);

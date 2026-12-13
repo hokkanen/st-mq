@@ -135,7 +135,9 @@ export function presentGeneral(type, payload) {
       'compressor-running': 'The compressor was already running.', 'native-fast-start': 'The supply shortfall already starts the compressor natively.',
       'room-setting-maximum': 'ROOM is too close to its maximum.', 'aux-start-risk': 'The required increase could approach the AUX start threshold.',
       'native-hysteresis-unknown': 'The native start thresholds are not configured.', 'window-elapsed': 'No suitable moment occurred early in recovery.' };
-    out = p.outcome === 'started'
+    // The reader previews a type without a payload; that preview must admit the
+    // important started rows, and each row is still filtered by its own outcome.
+    out = p.outcome === 'started' || payload === undefined
       ? fixed('home', 'Recovery start requested', 'ROOM was raised briefly so the compressor starts now instead of waiting for the native integral. It returns as soon as the compressor runs.', { evidence: 'Device readback' })
       : p.outcome === 'ended'
         ? fixed('home', 'Recovery start ended', reasons[p.reason] ?? 'ROOM returned to normal.', { important: false, evidence: 'Device readback' })
