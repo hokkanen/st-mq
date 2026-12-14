@@ -1024,9 +1024,12 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
       // these transitions the last H66 or garage report would stay covered until
       // its freshness deadline although nothing can observe a change. They are
       // queued before reception stops and keep only the authority requirement, so
-      // no later receipt can reopen coverage and cancellation cannot discard them.
-      const boundary = { isCurrent: () => canControl(), signal: undefined }, transportBoundaries = [];
-      if (primary.connected) {
+      // no later receipt can reopen coverage and acquisition cancellation cannot
+      // discard them while earlier saves are still queued. Like other orderly
+      // shutdown saves they wait for blocked storage only briefly; revocation
+      // keeps its immediate close and records none.
+      const boundary = { isCurrent: () => canControl(), signal: AbortSignal.timeout(5000) }, transportBoundaries = [];
+      if (restore && primary.connected) {
         if (h66Signals.length && !disconnectedRecorded) {
           transportBoundaries.push(markUnavailable(h66Signals, ['mqtt-disconnected'], boundary));
           disconnectedRecorded = true;

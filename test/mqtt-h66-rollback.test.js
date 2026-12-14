@@ -108,7 +108,8 @@ test('MQTT shutdown waits for the restoration readback COMMIT before closing acq
   } finally { release(); }
   await closing;
   assert.deepEqual(f.store.getState(`h66:control:${DEVICE}`).obligations, {});
-  assert.equal(f.store.observations({ signal: 'dhw_start_setting' }).at(-1).value, 48);
+  assert.deepEqual(f.store.observations({ signal: 'dhw_start_setting' }).slice(-2).map(row => row.value), [48, null],
+    'the committed readback precedes the orderly-stop boundary');
   assert.deepEqual(f.diagnostics, []);
 });
 
