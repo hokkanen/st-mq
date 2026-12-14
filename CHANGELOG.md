@@ -174,6 +174,12 @@ changes from published 0.9.5.
 
 ### Garage and operation
 
+- Chart activity rows end together at an orderly restart. H66 and garage
+  heat-pump readings record the stop as unavailable instead of staying covered
+  until their freshness deadline, and the requested controller phase ends at the
+  stop instead of at its 30-minute expiry. A cycle that continues while the model
+  rebuilds after a restart is recorded as a requested phase instead of leaving
+  that row blank.
 - Meross MSG200 doors support signed local contact reports and Open/Close over
   MQTT. A pair can provide a shared TLS MQTT endpoint. Fresh contacts confirm
   the resulting open or closed state, and a missed state query gets one bounded

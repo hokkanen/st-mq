@@ -56,7 +56,10 @@ for (const outcome of ['confirmed', 'missing', 'authority-lost', 'revoked'])
     if (outcome === 'confirmed') {
       assert.equal(f.reader.h66.status().readings['0212'].value, 48);
       assert.deepEqual(saved.obligations, {});
-      assert.equal(f.store.observations({ signal: 'dhw_start_setting' }).at(-1).value, 48);
+      const starts = f.store.observations({ signal: 'dhw_start_setting' });
+      assert.equal(starts.at(-2).value, 48);
+      assert.deepEqual([starts.at(-1).value, starts.at(-1).quality.includes('mqtt-disconnected')], [null, true],
+        'the orderly stop then ends H66 coverage like a broker disconnection');
       assert.equal(f.store.events().filter(event => event.type === 'h66-shutdown-restoration-pending').length, 0);
     } else {
       assert.ok(saved.obligations['0212'], 'Unconfirmed restoration remains durable');

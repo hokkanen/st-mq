@@ -239,11 +239,11 @@ export function createGarageAdapter({ settings: input = {}, clock = Date.now, ca
     } finally { clearTimeout(timer); publications.delete(publication); cancellation.abort(); }
     return clone(receipt);
   }
-  function invalidateTelemetry(reason, at) {
+  function invalidateTelemetry(reason, at, emit = onObservation) {
     minimumTelemetryAt = Math.max(minimumTelemetryAt, at);
     for (const [signal, row] of Object.entries(latest)) {
       if (recordedTelemetry.has(signal) && row.diagnosticAvailable)
-        onObservation({ source: 'garage-adapter', device: 'garage-heat-pump', signal, value: null,
+        emit({ source: 'garage-adapter', device: 'garage-heat-pump', signal, value: null,
           unit: typeof row.value === 'boolean' ? 'state' : row.unit, sourceTime: at, receivedAt: at,
           quality: [reason, 'unavailable'], raw: { usableForControl: false } });
       latest[signal] = { ...row, diagnosticAvailable: false, usable: false,
@@ -252,6 +252,14 @@ export function createGarageAdapter({ settings: input = {}, clock = Date.now, ca
     if (faultRaw !== null) {
       faultRaw = null; onEquipmentDiagnostic({ value: null, status: 'unavailable', quality: [reason] }, at, snapshot());
     }
+  }
+  function withdrawState(before, reason, at, emit = onObservation) {
+    for (const signal of ['garage_room_target', 'garage_effective_target', 'garage_external_enabled',
+      'garage_frost_active', 'garage_frost_available', 'garage_native_power'])
+      emit({ source: 'garage-adapter', device: before.deviceId, signal, value: null,
+        unit: ['garage_room_target', 'garage_effective_target'].includes(signal) ? 'degC' : 'state',
+        sourceTime: at, receivedAt: at, quality: [reason, 'unavailable'],
+        recordingPolicy: 'change-only', raw: { usableForControl: false } });
   }
   function receive(topic, payload, packet = {}, receivedAt = clock(), admittedAt) {
     if (!topics.includes(topic) || stopped || !connected || !subscribed) return false;
@@ -423,16 +431,19 @@ export function createGarageAdapter({ settings: input = {}, clock = Date.now, ca
       connected = Boolean(value);
       if (connected) seenConnection = true; state = null; stream = {}; subscribed = true; usedChallenge = null;
       electrical.reset('MQTT connection changed');
-      if (!connected) {
-        if (before) for (const signal of ['garage_room_target', 'garage_effective_target', 'garage_external_enabled',
-          'garage_frost_active', 'garage_frost_available', 'garage_native_power'])
-          onObservation({ source: 'garage-adapter', device: before.deviceId, signal, value: null,
-            unit: ['garage_room_target', 'garage_effective_target'].includes(signal) ? 'degC' : 'state',
-            sourceTime: clock(), receivedAt: clock(), quality: ['mqtt-disconnected', 'unavailable'],
-            recordingPolicy: 'change-only', raw: { usableForControl: false } });
-      }
+      if (!connected && before) withdrawState(before, 'mqtt-disconnected', clock());
       if (!connected && pending(lastCommand)) updateCommand({ status: 'uncertain', reason: 'MQTT disconnected.' });
       changed();
+    },
+    /** Orderly shutdown ends recorded transport evidence as a disconnect does,
+     * through the caller's final writer, and stops reception. Unlike a
+     * disconnect it leaves command outcome and restoration state unchanged. */
+    withdraw(reason, emit) {
+      if (stopped || !connected) return;
+      const at = clock();
+      connected = false;
+      invalidateTelemetry(reason, at, emit);
+      if (state) withdrawState(state, reason, at, emit);
     },
     subscriptionFailed() { connectionRevision++; pendingTime.clear(); subscribed = false; for (const publication of publications) publication.cancellation.abort(); changed(); },
     async close() { connectionRevision++; pendingTime.clear(); stopped = true; connected = false; for (const publication of publications) publication.cancellation.abort(); changed(); },

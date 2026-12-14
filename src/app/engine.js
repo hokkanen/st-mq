@@ -1249,6 +1249,30 @@ export class Engine {
     this.checkpoint ??= immutableValue(restoreAdaptiveCheckpoint(null, this.control));
     return this.checkpoint;
   }
+  /** Requested-phase coverage follows every executed controller request,
+   * including accepted cycles continued while the model rebuilds. */
+  recordControllerPhase({ phase, expiresAt, verified, reasons, at }) {
+    const input = this.config.input, old = validatePhaseSnapshot(this.store.getState(`phase-snapshot:${input}`));
+    if (old?.phase === phase && old?.expiresAt === expiresAt) return;
+    this.store.observation({ source:'controller', device:input, signal:'controller_phase', value:['normal','preheat','reduction','recovery'].indexOf(phase),
+      unit:'state', sourceTime:at, receivedAt:at, quality:this.plant?['simulated']:['requested'], raw:{phase,expiresAt,verified:Boolean(verified)} });
+    if (old?.phase !== phase) this.store.event('heating-phase-changed', { input, phase,
+      previousPhase: old?.phase ?? null, expiresAt: expiresAt ?? null, reasons }, at);
+    this.store.setState(`phase-snapshot:${input}`,{phase,expiresAt});
+  }
+  /** An orderly stop ends this controller's request. Its recorded expiry would
+   * otherwise claim a request while no controller runs; native settings and
+   * restoration duties remain separate evidence. A restarted controller records
+   * its next request again, even when the phase and expiry are unchanged. */
+  endControllerPhase(at, reason) {
+    const input = this.config.input, old = validatePhaseSnapshot(this.store.getState(`phase-snapshot:${input}`));
+    if (!old) return;
+    this.store.transaction(() => {
+      if (old.expiresAt == null || old.expiresAt > at) this.store.observation({ source:'controller', device:input, signal:'controller_phase', value:null,
+        unit:'state', sourceTime:at, receivedAt:at, quality:this.plant?['simulated']:['requested'], raw:{phase:null,expiresAt:null,verified:false,reason} });
+      this.store.setState(`phase-snapshot:${input}`, null);
+    });
+  }
   recordDhwr(expiresAt, now) {
     this.store.observation({ source:'controller',device:this.config.input,signal:'dhwr_request',value:1,
       unit:'state',sourceTime:now,receivedAt:now,quality:this.plant?['simulated']:['requested'],
@@ -1970,15 +1994,8 @@ export class Engine {
           regime:this.settings.occupancy.mode==='occupied'?'occupied':'away',
           episodeId:this.cycles.active()?.id ?? null},at,{config:this.control,seed:this.checkpoint});
         checkpoint=this.replayLearning(this.checkpoint);this.checkpoint=checkpoint;
-        const old = validatePhaseSnapshot(this.store.getState(`phase-snapshot:${input}`));
-        const expiresAt = execution.expiresAt ?? decision.expiresAt;
-        if (old?.phase !== phase || old?.expiresAt !== expiresAt) {
-          this.store.observation({ source:'controller', device:input, signal:'controller_phase', value:['normal','preheat','reduction','recovery'].indexOf(phase),
-            unit:'state', sourceTime:at, receivedAt:at, quality:this.plant?['simulated']:['requested'], raw:{phase,expiresAt,verified:Boolean(execution.actual?.verified)} });
-          if (old?.phase !== phase) this.store.event('heating-phase-changed', { input, phase,
-            previousPhase: old?.phase ?? null, expiresAt: expiresAt ?? null, reasons: decision.reasons }, at);
-          this.store.setState(`phase-snapshot:${input}`,{phase,expiresAt});
-        }
+        this.recordControllerPhase({ phase, expiresAt: execution.expiresAt ?? decision.expiresAt,
+          verified: execution.actual?.verified, reasons: decision.reasons, at });
       }
       if (this.plant) this.store.setState('simulation:plant',this.plant.state);
       if (this.latestStatus?.now === now) {
@@ -2267,8 +2284,8 @@ export class Engine {
             treatmentKey: cycle?.plan.schedule.treatmentKey ?? 'normal',
             targetC, regime: settings.occupancy.mode,
             episodeId: cycle?.id ?? null }, at, { config: this.control, seed: this.checkpoint ?? null });
-          this.store.event('heating-phase-changed', { input: this.config.input, phase: result.phase,
-            reasons: ['continuing-during-model-rebuild'] }, at);
+          this.recordControllerPhase({ phase: result.phase, expiresAt: result.expiresAt ?? decision.expiresAt,
+            verified: result.actual?.verified, reasons: ['continuing-during-model-rebuild'], at });
         }, { priority: 'control' })).catch(() => this.runWrite(() => {
           this.store.event('control-execution-failed', { input: this.config.input, phase: decision.phase,
             reason: 'Execution is unconfirmed; accepted intent and restoration are retained.' }, this.clock());

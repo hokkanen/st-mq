@@ -127,3 +127,27 @@ test('direct circulation dispatch stays idle until a POST and shutdown saves unc
     assert.doesNotMatch(JSON.stringify({ events, failureBody, stateAtClose }), /synthetic-private-password|fixture\.invalid/);
   } finally { reopened.close(); }
 });
+
+test('an orderly application stop ends the recorded controller request before closing storage', { timeout: 15_000 }, async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'stmq-phase-stop-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const config = loadConfig({ XDG_CONFIG_HOME: directory, STMQ_DATA_DIR: directory, STMQ_PORT: '0' }, directory);
+  const app = await start({ config });
+  let requestedAt;
+  try {
+    await app.store.runWrite(() => {
+      requestedAt = app.engine.clock();
+      app.engine.recordControllerPhase({ phase: 'normal', expiresAt: requestedAt + 30 * 60_000,
+        verified: false, reasons: ['fixture-request'], at: requestedAt });
+    });
+  } finally { await app.close(); }
+  const reopened = new Store(config.dbPath);
+  try {
+    const rows = reopened.observations({ signal: 'controller_phase' }).filter(row => row.sourceTime >= requestedAt);
+    const ended = rows.at(-1);
+    assert.equal(ended.value, null);
+    assert.equal(ended.raw.reason, 'application-shutdown');
+    assert.ok(ended.sourceTime < requestedAt + 30 * 60_000, 'the stop precedes the recorded request expiry');
+    assert.equal(reopened.getState(`phase-snapshot:${config.input}`), null);
+  } finally { reopened.close(); }
+});

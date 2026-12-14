@@ -177,6 +177,11 @@ export async function start({ config = loadConfig(), readConfig = configurationR
       await engine?.dispatchPending?.catch(() => {});
       await attempt(() => engine?.closeFireplace());
       await attempt(() => engine?.executor?.close?.({ restore }));
+      // The stopped controller requests nothing; end its recorded phase while
+      // write authority remains, so the next request starts a new interval.
+      await attempt(() => engine && store.runWrite(() => {
+        if (canControl()) engine.endControllerPhase(clock(), 'application-shutdown');
+      }, { priority: 'control' }));
       await attempt(() => commandTransport?.close());
       for (const acquisition of acquisitions.splice(0)) await attempt(() => acquisition.close({ restore }));
       for (const error of await Promise.all(revoked)) if (error) errors.push(error);

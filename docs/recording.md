@@ -1549,7 +1549,10 @@ timestamp, retained data cannot establish a new reading.
 Give each sensor a distinct exact local topic; the per-room fields do not accept the wildcard
 `stmq/home/+/status/temperature`.
 Broker disconnection records explicit unavailable transitions for configured
-temperature sensors and included H66 signals. Reconnection alone does not confirm
+temperature sensors and included H66 signals. An orderly application stop records
+the same transitions, including garage heat-pump readings, while write authority
+remains; a stopped recorder never extends a report to its freshness deadline. Only an
+abrupt stop leaves that deadline as the end of coverage. Reconnection alone does not confirm
 a fresh sensor measurement. Periodic indoor coverage ends immediately on a known
 outage. Garage readings expire two minutes after their last genuine report,
 whether the single configured connection uses Shelly or MQTT. Direct Shelly
@@ -2935,7 +2938,10 @@ The [event log](event-log.md) projects readable operational history from existin
 source records. Important/All and area filters change presentation without
 discarding decisions, corrections or original report evidence. Prospective
 charging and Caravan choice records commit with their saved dashboard state;
-controller phase records describe requests, not measured heat. Public event
+controller phase records describe requests, not measured heat. Each executed
+request is recorded, including an accepted cycle continued while the model
+rebuilds; an orderly stop records the end of the current request, so a stopped
+controller does not appear to request a phase until the old expiry. Public event
 details contain allowlisted facts, never arbitrary payload or exception text.
 
 Decision events retain each controller decision. Their current use also supplies

@@ -731,6 +731,39 @@ test('model rebuilding with missing temperature and outlook retains an executabl
   assert.equal(r.engine.executor.status().phase, 'reduction');
 });
 
+test('an orderly stop ends the requested phase and a rebuilding restart records the continued request', async t => {
+  const r = setup(t); r.native(); r.plan(); r.engine.tick(); await r.settle();
+  const phases = () => r.store.observations({ signal: 'controller_phase' });
+  const changes = () => r.store.events().filter(event => event.type === 'heating-phase-changed');
+  const requested = phases().at(-1);
+  assert.equal(requested.raw.phase, 'reduction');
+  assert.ok(requested.raw.expiresAt > r.now + 60_000, 'the fixture request remains current through the stop');
+  r.advance(1000); const stoppedAt = r.now;
+  r.engine.endControllerPhase(stoppedAt, 'application-shutdown');
+  const ended = phases().at(-1);
+  assert.deepEqual([ended.value, ended.sourceTime, ended.raw], [null, stoppedAt,
+    { phase: null, expiresAt: null, verified: false, reason: 'application-shutdown' }]);
+  assert.equal(r.store.getState('phase-snapshot:mqtt'), null);
+  r.engine.endControllerPhase(stoppedAt + 1, 'application-shutdown');
+  assert.equal(phases().length, phases().filter(row => row.id <= ended.id).length, 'an ended request is not ended twice');
+  const saved = r.engine.status(), changeCount = changes().length;
+  const rebuild = () => r.engine.rebuildingStatus({ now: r.now, observations: saved.observations,
+    outlook: { prices: [], forecast: [] }, h66: r.engine.h66Status(), override: null,
+    priorExecutor: r.engine.executor.status(), ownsPausedSettings: false,
+    ownsTemporarySettings: false, holdManualSettings: false });
+  r.advance(60_000); const resumedAt = r.now;
+  assert.equal(rebuild().decision.phase, 'reduction'); await r.settle();
+  const resumed = phases().at(-1);
+  assert.equal(resumed.raw.phase, 'reduction', 'continuation during rebuilding is a recorded controller request');
+  assert.equal(resumed.sourceTime >= resumedAt, true);
+  assert.equal(resumed.raw.expiresAt, requested.raw.expiresAt, 'the unchanged request is recorded again after the stop');
+  assert.equal(changes().length, changeCount + 1);
+  assert.deepEqual(changes().at(-1).payload.reasons, ['continuing-during-model-rebuild']);
+  r.advance(60_000); rebuild(); await r.settle();
+  assert.equal(phases().at(-1).id, resumed.id, 'an unchanged continued request extends its existing record');
+  assert.equal(changes().length, changeCount + 1, 'an unchanged phase is not announced as a change');
+});
+
 test('an unconfirmed command retains accepted pending intent and retries only through reconciliation', async t => {
   const r = setup(t), plan = r.plan();
   r.transport.publish = async () => { throw Object.assign(new Error('fixture-unconfirmed'), { code: 'MQTT_UNAVAILABLE' }); };

@@ -170,7 +170,7 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
   const h66Signals = decoder ? Object.values(H66_REGISTERS).map(({ signal, unit }) => ({
     source: 'husdata-h66', device: deviceId, signal: signal === 'integral' ? 'heating_integral' : signal, unit,
   })).filter(row => !equipmentOwnedSignals.includes(row.signal)) : [];
-  const markUnavailable = (signals, quality) => {
+  const markUnavailable = (signals, quality, writeOptions) => {
     const at = engine.clock(), raw = { usableForControl: false, timeBasis: 'availability-transition' };
     const observations = signals.map(signal => ({ ...signal, value: null, sourceTime: null, receivedAt: at, quality, raw }));
     const remember = () => { for (const observation of observations) engine.rememberObservation?.(observation, at); };
@@ -180,10 +180,10 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
     const record = () => {
       for (const signal of signals) engine.recorder?.recordFailure({ ...signal, at, quality, raw });
     };
-    write(() => {
+    return write(() => {
       if (store.transaction) store.transaction(record); else record();
       if (store.afterCommit) store.afterCommit(remember); else remember();
-    });
+    }, writeOptions);
   };
   const subscriptionRejected = (topic, error, granted) => Boolean(error || Array.isArray(granted)
     && (!granted.length || !granted.some(row => row.topic === topic && [0, 1, 2].includes(row.qos))));
@@ -210,9 +210,9 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
       } catch (error) { rejected(error); }
     }
   };
-  function write(action, { isCurrent = () => !stopped && !stopping && canControl(), bytes = 0, onFailure } = {}) {
+  function write(action, { isCurrent = () => !stopped && !stopping && canControl(), signal = cancellation.signal, bytes = 0, onFailure } = {}) {
     try {
-      const result = store.runWrite && !store.transactionDepth ? store.runWrite(action, { signal: cancellation.signal, isCurrent, bytes }) : action();
+      const result = store.runWrite && !store.transactionDepth ? store.runWrite(action, { signal, isCurrent, bytes }) : action();
       return Promise.resolve(result).catch(error => {
         onFailure?.(error);
         if (!stopped && !stopping && canControl()) report('mqtt-observation-rejected', error);
@@ -1020,6 +1020,19 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
       // Freeze pending readiness evidence before cancellation clears the queue.
       const readinessClosed = primary.readinessWaiters.size
         ? readinessFailure(new Error('MQTT closed'), 'primary-subscriptions', 'closed') : null;
+      // An orderly stop is a broker disconnection for recorded evidence. Without
+      // these transitions the last H66 or garage report would stay covered until
+      // its freshness deadline although nothing can observe a change. They are
+      // queued before reception stops and keep only the authority requirement, so
+      // no later receipt can reopen coverage and cancellation cannot discard them.
+      const boundary = { isCurrent: () => canControl(), signal: undefined }, transportBoundaries = [];
+      if (primary.connected) {
+        if (h66Signals.length && !disconnectedRecorded) {
+          transportBoundaries.push(markUnavailable(h66Signals, ['mqtt-disconnected'], boundary));
+          disconnectedRecorded = true;
+        }
+        garage?.withdraw('mqtt-disconnected', observation => transportBoundaries.push(write(() => engine.ingest(observation), boundary)));
+      }
       stopping = true;
       cancellation.abort();
       for (const channel of channels.values()) {
@@ -1054,6 +1067,7 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
         for (const finish of [...channel.pendingPublications]) finish(new Error('MQTT closed'));
       }
       await h66?.close();
+      await Promise.all(transportBoundaries);
       await Promise.all([...channels.values()].map(({ client }) => new Promise(resolve => {
         const timer = setTimeout(() => { try { client.stream?.destroy(); } catch {} resolve(); }, 1000);
         try { client.end(true, {}, () => { clearTimeout(timer); resolve(); }); }
