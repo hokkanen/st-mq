@@ -368,6 +368,10 @@ Either limit also applies wherever the predicted temperature falls below or
 rises above the Normal prediction. The reported uncertainty combines the
 trajectory envelope with separate source, slab, unvalidated-action, solar and
 fireplace allowances in quadrature, because these error sources are independent.
+Horizons before the envelope's first sampled point use an engineering floor, and
+later horizons keep at least the floor reached there. Along a forecast the
+reported allowance never narrows: error accumulated in earlier steps persists
+when a later step has better known inputs, such as a proven phase after recovery.
 An automatic cycle keeps its original treatment identity through reduction and
 recovery, separately from actual valve mode after the override closes.
 

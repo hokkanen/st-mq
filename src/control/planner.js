@@ -429,6 +429,9 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
       elapsed += dt;
       const sourceUncertaintyC = indoorUncertaintyAt(equipment,elapsed,end);
       const actionHours = schedule ? Math.max(0, (end - Math.max(origin, schedule.preheatStart)) / HOUR) : elapsed;
+      // Error accumulated over earlier steps persists: a later step with better
+      // known inputs (a proven phase, known solar) does not narrow the allowance.
+      const previousUncertaintyC = uncertaintyC;
       uncertaintyC = sourceUncertaintyC === null ? null : sourceUncertaintyC + thermalUncertaintyC(model, actionHours, { phase,
         roomBoostC,phaseHours:phase==='normal'?0:Math.max(0,(end-
           (phase==='preheat'?schedule.preheatStart:phase==='reduction'?schedule.reductionStart:schedule.reductionEnd))/HOUR),
@@ -436,6 +439,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
         floorOverrideMode: phase === 'preheat' && schedule?.floorOverride ? 'on' : 'off',
         treatmentKey: schedule?.treatmentKey ?? 'normal', solarRadiationWm2: interval.solarRadiationWm2,
         fireplaceKgPerHour: fireplaceRate(equipment.fireplaceEvents ?? [], origin, end) });
+      if (uncertaintyC !== null && number(previousUncertaintyC)) uncertaintyC = Math.max(uncertaintyC, previousUncertaintyC);
       const duty = prediction.compressorDuty, auxKw = prediction.auxKw;
       const source = prediction.source;
       // Manufacturer electrical input already includes its test-boundary pumps.

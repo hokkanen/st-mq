@@ -227,6 +227,27 @@ test('continuation still follows an already charged slab after the override has 
   assert.ok(stress.hotStressHours > 2);
 });
 
+test('the forecast temperature allowance never narrows along a cycle, across sampled horizons or the end of recovery', () => {
+  const { args, schedule } = fixture({ hours: 24 });
+  // Sampled envelope below the short-horizon engineering floor, as a young model learns it.
+  args.model.uncertainty = { points: [{ hours: 2, errorC: 0.17 }, { hours: 4, errorC: 0.18 }, { hours: 8, errorC: 0.28 },
+    { hours: 12, errorC: 0.43 }], extrapolationCPerHour: 0.05 };
+  const floorAtFirstPoint = 0.25 + 0.15 * Math.sqrt(2);
+  assert.ok(thermalUncertaintyC(args.model, 2, { solarRadiationWm2: 0 }) >= floorAtFirstPoint);
+  assert.ok(thermalUncertaintyC(args.model, 6, { solarRadiationWm2: 0 }) >= thermalUncertaintyC(args.model, 1.99, { solarRadiationWm2: 0 }));
+  // Recovery is unproven in this model; once the simulated recovery settles, Normal is a proven phase.
+  const prediction = evaluateCycle({ ...args, schedule });
+  assert.notEqual(prediction.recoveredAt, null);
+  const values = prediction.trajectory.map(row => row.uncertaintyC);
+  for (let i = 1; i < values.length; i++)
+    assert.ok(values[i] >= values[i - 1], `allowance narrowed at step ${i}: ${values[i - 1]} -> ${values[i]}`);
+  // Missing solar adds allowance for the steps it affects; later known solar does not remove it.
+  const gap = evaluateCycle({ ...args, schedule, intervals: args.intervals.map((interval, i) =>
+    i >= 8 && i < 16 ? { ...interval, solarRadiationWm2: null } : interval) });
+  const gapValues = gap.trajectory.map(row => row.uncertaintyC);
+  for (let i = 1; i < gapValues.length; i++) assert.ok(gapValues[i] >= gapValues[i - 1]);
+});
+
 test('sensor estimate uncertainty widens every forecast comfort bound without changing the central temperature', () => {
   const { args, schedule } = fixture({ hours: 6 });
   const measured = evaluateCycle({ ...args, schedule });

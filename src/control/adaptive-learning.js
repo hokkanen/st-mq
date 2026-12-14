@@ -203,7 +203,10 @@ export function thermalUncertaintyC(model, hours, inputs = {}) {
     const next = points.find(point => point.hours >= duration);
     const last = points.at(-1);
     base = next ? next.errorC : last.errorC + (duration - last.hours) * Math.max(0.05, model.uncertainty.extrapolationCPerHour);
-    if (duration < points[0].hours) base = Math.max(base, 0.25 + 0.15 * Math.sqrt(duration));
+    // Horizons before the first sampled point use the engineering floor. An
+    // allowance never shrinks with horizon, so later horizons keep at least the
+    // floor reached at that first point.
+    base = Math.max(base, 0.25 + 0.15 * Math.sqrt(Math.min(duration, points[0].hours)));
   } else base = finite(model.initialModel?.trajectoryErrorC)
     ? Math.max(.25, model.initialModel.trajectoryErrorC * Math.sqrt(duration / 6))
     : 0.25 + 0.15 * Math.sqrt(duration);

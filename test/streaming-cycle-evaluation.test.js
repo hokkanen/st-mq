@@ -22,11 +22,12 @@ function fixture(kind='normal', count=80) {
 // boundary deliberately changes native projections. Missing native evidence now
 // retains the recovery permission instead of releasing AUX; all scalar and trajectory
 // fields remain exactly equal between whole and streamed evaluation. Independent
-// temperature allowances combine in quadrature, which narrows uncertaintyC.
+// temperature allowances combine in quadrature, which narrows uncertaintyC. The
+// reported allowance never narrows along a forecast, which changes only uncertaintyC.
 const originalDigests = {
- normal: '1ef818b8e66fbeec4b3a59925cbd057ac3b77908b1a5cbf88f68f21d7e86e64c',
- reduction: 'ed8b0a37acda01c83c3d75d808c5deee82014e560c76e8d68a571c3ca76072e1',
- preheat: 'be2b0ae0a93ac0dcd9deefbcc5ec4b19b50a03c2614e7901425243d48e6c571f',
+ normal: 'bec5e430a6a6db7526bbdaa53ff08a0721e1ab9215978f550a64335e97b78080',
+ reduction: 'd26ffde9eb220b3a872a6882445be7da9e8ba28704fcded78efac4efa7f85ce8',
+ preheat: '36cf3297fb009017252740f64492729c0f02d9639a339702104a995003383bbd',
  estimated: '57c3f9adb90d532f989f596187bd64c9f350d74df5f8e9e3ca286c87f09b507b',
 };
 const roundtrip = value => JSON.parse(JSON.stringify(value));
