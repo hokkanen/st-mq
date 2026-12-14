@@ -44,7 +44,7 @@ const labels = {
   'admin-cancelled-scenario': 'An admin cancelled the one-cycle limits.',
   'scenario-scope-ended': 'The one-cycle authorization window ended.',
   'sensor-measurement-changed': 'A sensor change interrupted the cycle.',
-  'native-room-setting-changed': 'A native ROOM setting change invalidated the applicable response evidence.',
+  'native-room-setting-changed': 'The native ROOM setting changed.',
   'manual-heating-override': 'An independent manual heating choice interrupted the cycle.',
   'awaiting-fireplace-response-evidence': 'The model is waiting for fireplace response evidence.',
   'daily-learning-trial-target-reached': 'Today’s automatic learning trial limit has been reached.',

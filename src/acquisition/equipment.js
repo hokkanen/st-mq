@@ -1778,7 +1778,7 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
       return signals;
     },
     status(now = engine.clock()) {
-      const nativeStatus = native?.status(now), rows =[...(nativeStatus?.devices ?? []), ...devices.map(device => ({ id: device.id, role: device.id,
+      const nativeStatus = native?.status(now), rows = [...(nativeStatus?.devices ?? []), ...devices.map(device => ({ id: device.id, role: device.id,
         label: device.label, area: device.area, kind: device.kind, source: device.source, connection: device.connection, available: healthy(device, now),
         observedAt: device.lastAt, controls: { switch: device.controlsSwitch, tariff: device.controlsHeat,
           ...(device.kind === 'dehumidifier' ? { dehumidifier: device.controlsDehumidifier } : {}),

@@ -588,8 +588,15 @@ test('recorded native ROOM edits keep the reference, its progress and learned ac
   }, { config: configuration });
   const before = replayLearningJournal(store, 'mqtt');
   assert.equal(before.comfortReference.targetC, 21);
-  appendLearningRecord(store, 'mqtt', 'context', { timestamp: start + 7 * LEARNING_WINDOW_MS,
-    resetEquipmentResponseAt: start + 7 * LEARNING_WINDOW_MS }, { config: configuration });
+  const marker = { timestamp: start + 7 * LEARNING_WINDOW_MS, resetEquipmentResponseAt: start + 7 * LEARNING_WINDOW_MS };
+  assert.throws(() => appendLearningRecord(store, 'mqtt', 'context', marker, { config: configuration }),
+    /native ROOM edits are not learning input/);
+  // A marker recorded by an earlier build stays in the journal and replays without effect.
+  const recorded = learningConfiguration(configuration);
+  store.appendLearningJournal('mqtt', { kind: 'context', at: marker.timestamp,
+    key: `${LEARNING_ALGORITHM}:context:${marker.timestamp}:${learningVersion(marker)}`,
+    algorithmVersion: LEARNING_ALGORITHM, configVersion: learningVersion(recorded),
+    payload: { value: marker, configuration: recorded } });
   const after = replayLearningJournal(store, 'mqtt', before);
   assert.deepEqual(after.comfortReference, before.comfortReference);
   assert.deepEqual(after.comfortLearning, before.comfortLearning);

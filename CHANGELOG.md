@@ -102,7 +102,7 @@ changes from published 0.9.5.
   found stopping cheaper for 15 minutes; one passing result no longer ends it.
   Pending and withdrawn stops appear in the event log. The comfort and preheat
   limits still act immediately.
-- Home learning (algorithm 23) learns cumulatively: each update adds new
+- Home learning learns cumulatively: each update adds new
   observations to the evidence already gathered instead of refitting one recent
   window, so it keeps improving as data arrives and a fire-heavy week cannot
   undo it. It scores six-hour forecasts, the horizon plans use, and can learn a

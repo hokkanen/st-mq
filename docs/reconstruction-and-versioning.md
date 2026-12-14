@@ -628,7 +628,8 @@ remain required.
   across equipment, treatment, source-model, slab-prior and indoor-weight changes
   and native ROOM edits; only configured, unlearned inputs follow the settings,
   and an indoor-weight change is a measurement boundary. Recorded ROOM-change
-  context entries remain in the journal without changing learned state. SQLite
+  context entries remain in the journal without changing learned state; new
+  ones are rejected. SQLite
   schema 37 and journaled layout 32 stay unchanged. The same preservation,
   rebuild, re-anchoring, verified-backup and fresh-snapshot terms as algorithm 23
   apply. This grants no runtime converter or mixed-version reader.

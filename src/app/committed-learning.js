@@ -489,7 +489,7 @@ function assertCurrentLearningContext(value) {
     || history.comfortReference != null && !validComfortReference(history.comfortReference)))
     throw new TypeError('Unsupported Home historical seed; start with fresh current learning state.');
   if (value && Object.hasOwn(value, 'resetBaselineAt'))
-    throw new TypeError('Unsupported Home context payload; native ROOM edits reset equipment response, not the comfort reference.');
+    throw new TypeError('Unsupported Home context payload; a retired comfort-reference reset is not current learning input.');
 }
 
 function assertCurrentLearningSeed(seed) {
@@ -503,6 +503,10 @@ function assertCurrentLearningSeed(seed) {
 export function appendLearningRecord(store, input, kind, value, { config = {}, seed = null } = {}) {
   if (kind === 'sample') assertCurrentLearningSample(value);
   if (kind === 'context') assertCurrentLearningContext(value);
+  // Recorded native ROOM-change markers replay without changing learned state;
+  // current learning never records a new one.
+  if (kind === 'context' && value && Object.hasOwn(value, 'resetEquipmentResponseAt'))
+    throw new TypeError('Unsupported Home context payload; native ROOM edits are not learning input.');
   assertCurrentLearningSeed(seed);
   // Old CSV temp_in is the historical upstairs sensor, never a fabricated average.
   if (input === 'history') config = { ...config, indoorSensorWeights: { indoor_temperature: 1 } };
