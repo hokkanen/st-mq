@@ -1550,7 +1550,7 @@ Give each sensor a distinct exact local topic; the per-room fields do not accept
 `stmq/home/+/status/temperature`.
 Broker disconnection records explicit unavailable transitions for configured
 temperature sensors and included H66 signals. An orderly application stop records
-the same transitions, including garage heat-pump readings, while write authority
+the same transitions, including garage heat-pump readings and door contacts, while write authority
 remains; a stopped recorder never extends a report to its freshness deadline. Only an
 abrupt stop leaves that deadline as the end of coverage. Reconnection alone does not confirm
 a fresh sensor measurement. Periodic indoor coverage ends immediately on a known

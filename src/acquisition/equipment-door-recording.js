@@ -3,15 +3,17 @@
  * bounded missing-recording boundary per configured stream after a failed save.
  */
 export function createDoorRecording({ store, engine, canControl, run }) {
-  const lifetime = new AbortController(), gaps = new Map();
+  const lifetime = new AbortController(), gaps = new Map(), queued = new Set();
+  let closed = false;
   const keyFor = observation => JSON.stringify([observation.source, observation.device, observation.signal]);
   function submit(observation, savedState) {
+    if (closed) return;
     const input = observation && structuredClone(observation);
     const state = savedState && structuredClone(savedState);
     const key = input && keyFor(input);
     let started = false;
     const lost = () => {
-      if (!input || lifetime.signal.aborted || !canControl()) return;
+      if (!input || closed || !canControl()) return;
       const previous = gaps.get(key);
       if (!previous || input.receivedAt < previous.receivedAt) gaps.set(key, input);
     };
@@ -35,8 +37,22 @@ export function createDoorRecording({ store, engine, canControl, run }) {
       const result = store.runWrite ? store.runWrite(action, { signal: lifetime.signal,
         isCurrent: () => !lifetime.signal.aborted && canControl(),
         bytes: Buffer.byteLength(JSON.stringify([input, state])) }) : action();
-      void Promise.resolve(result).catch(error => { if (!started && error?.committed !== true) lost(); });
+      const settled = Promise.resolve(result).catch(error => { if (!started && error?.committed !== true) lost(); });
+      queued.add(settled); void settled.finally(() => queued.delete(settled));
     } catch (error) { if (!started && error?.committed !== true) lost(); }
   }
-  return { save: submit, flush() { if (gaps.size) submit(); }, close() { lifetime.abort(); gaps.clear(); } };
+  return { save: submit, flush() { if (gaps.size) submit(); },
+    /** An orderly stop keeps already-queued saves, including the stop's own
+     * unavailable transitions, for at most five seconds; otherwise they would be
+     * cancelled whenever earlier saves were still queued. */
+    async close({ settle = false } = {}) {
+      if (closed) return;
+      closed = true; gaps.clear();
+      if (settle && queued.size) {
+        const timer = setTimeout(() => lifetime.abort(), 5000);
+        await Promise.all(queued);
+        clearTimeout(timer);
+      }
+      lifetime.abort();
+    } };
 }

@@ -15,6 +15,7 @@ import { providerFixture } from '../scripts/lib/provider-fixture.js';
 import { identityConnection, idleIdentityClient } from './helpers/identity-mqtt.js';
 import { isolatedGarageAdapter } from './helpers/garage-mqtt.js';
 import { committedWrites } from './helpers/committed-status.js';
+import { equipmentConfiguration } from '../src/acquisition/equipment-config.js';
 
 const MINUTE = 60_000, beginning = Date.parse('2026-09-08T09:00:00Z');
 
@@ -112,6 +113,35 @@ test('an application stop with other saves still queued records the H66 boundary
     // Startup and shutdown saves are still queued when MQTT closes; the
     // boundary must not inherit the acquisition cancellation that follows.
     const rows = reopened.observations({ signal: 'compressor_active' });
+    assert.deepEqual(rows.map(row => row.value), [1, null]);
+    assert.ok(rows[1].quality.includes('mqtt-disconnected'));
+  } finally { reopened.close(); }
+});
+
+test('an application stop with other saves still queued records the door contact boundary', { timeout: 15_000 }, async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'stmq-door-stop-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  let now = Date.parse('2026-09-07T12:00Z');
+  const fixture = providerFixture(now), client = new EventEmitter();
+  client.subscribe = (topic, options, done) => done();
+  client.publish = (topic, payload, options, done) => done();
+  client.end = (force, options, done) => { client.emit('close'); done(); };
+  const config = { ...loadConfig({ XDG_CONFIG_HOME: directory, STMQ_PORT: '0', STMQ_DATA_DIR: directory }, directory),
+    input: 'providers', deviceId: 'fixture-h66', connections: { ...fixture.connections, mqtt: { address: 'mqtt://fixture.invalid' },
+      equipment: equipmentConfiguration({ devices: [{ id: 'garage_door1', label: 'Invented door', area: 'garage', kind: 'door',
+        connection: 'mqtt:invented/door' }] }) } };
+  config.garage.adapter = isolatedGarageAdapter(); config.garage.sender = { stateTopic: '', commandTopic: '' };
+  const app = await start({ config, clock: () => now, providerOptions: fixture.providerOptions,
+    mqttOptions: { connect: (_address, options) => identityConnection(options) ? idleIdentityClient() : client } });
+  try {
+    client.connected = true; client.emit('connect');
+    client.emit('message', 'invented/door', Buffer.from('open'), {});
+    await committedWrites(app.store);
+    now += MINUTE;
+  } finally { await app.close(); }
+  const reopened = new Store(config.dbPath);
+  try {
+    const rows = reopened.observations({ signal: 'garage_door1_open' });
     assert.deepEqual(rows.map(row => row.value), [1, null]);
     assert.ok(rows[1].quality.includes('mqtt-disconnected'));
   } finally { reopened.close(); }

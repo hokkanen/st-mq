@@ -175,8 +175,8 @@ changes from published 0.9.5.
 ### Garage and operation
 
 - Chart activity rows end together at an orderly restart. H66 and garage
-  heat-pump readings record the stop as unavailable instead of staying covered
-  until their freshness deadline, and the requested controller phase ends at the
+  heat-pump readings and garage door contacts record the stop as unavailable
+  instead of staying covered until their freshness deadline, and the requested controller phase ends at the
   stop instead of at its 30-minute expiry. A cycle that continues while the model
   rebuilds after a restart is recorded as a requested phase instead of leaving
   that row blank.

@@ -1849,7 +1849,11 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
         return { restorationPending: pending() };
       } finally { clearTimeout(timeout); if (resume) caravanStopping = false; }
     },
-    close() { if (closed) return; api.setConnected(false); native?.close(); closed = true; doorRecording.close(); },
+    close({ settle = false } = {}) {
+      if (closed) return;
+      api.setConnected(false); native?.close(); closed = true;
+      return doorRecording.close({ settle });
+    },
   };
   return api;
 }

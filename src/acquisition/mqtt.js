@@ -1054,7 +1054,8 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
       await garage?.close();
       await garageSender?.close();
       if (garage) engine.garage?.setAdapter?.(null);
-      shelly?.close();
+      // Door contacts save through their own queue; keep their stop transitions.
+      if (shelly) transportBoundaries.push(shelly.close({ settle: restore && canControl() }));
       if (engine.equipment === equipment) engine.equipment = null;
       evse?.close();
       teslamate?.close();
