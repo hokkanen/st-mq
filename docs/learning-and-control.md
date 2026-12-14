@@ -449,12 +449,20 @@ contradicts a small Normal-demand estimate; physical duty remains bounded to
 zero through one. Plan simulation uses a treatment's own phase response only
 after at least three training episodes. Until then reduction and recovery use
 the phase estimate with the most episodes, because the same native settings
-apply whatever preceded them; preheat, and any phase without such evidence, uses
-the initial response. A single episode therefore cannot make a treatment's
-recovery look free. Recovery runs at least as hard as Normal would
-from the cycle's own state, and its extra response only repays heat the cycle
+apply whatever preceded them; recovery borrows only from recoveries with the same
+start policy, so an immediate start never inherits a response that contains the
+native integral wait. Preheat, and any phase without such evidence, uses the
+initial response. A single episode therefore cannot make a treatment's recovery
+look free. A learned response describes only the recovery span it was learned
+from (its training durations); beyond that span, and after the modelled native
+wait when no response is learned, recovery runs at least as hard as Normal would
+from the cycle's own state. Its extra response only repays heat the cycle
 withheld from Normal; once repaid it is Normal operation, so recovery cannot
-appear as storage credited against later prices.
+appear as storage credited against later prices. Forecast recovery is complete
+when indoor, reserve and slab states are within 0.15 °C of the paired Normal
+path. A room-estimate allowance applies equally to both paths, so it does not
+hold the forecast in recovery; an unavailable or expired estimate still cannot
+confirm completion. Measured completion of an executed cycle is unchanged.
 
 ### Immediate recovery start
 

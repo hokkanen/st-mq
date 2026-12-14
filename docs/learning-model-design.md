@@ -75,7 +75,9 @@ are engineering assumptions; covered treatment episodes replace them using equal
 episode weights rather than quarter-hour row counts. Independent response checks
 remain separate from these prompt updates. Planning applies a treatment's ratio
 for a phase only from three training episodes; reduction and recovery otherwise
-use the best-evidenced ratio for that phase, and preheat the initial ratio.
+use the best-evidenced ratio for that phase (recovery within the same start
+policy), and preheat the initial ratio. A recovery ratio applies only within its
+training span; later recovery is at least Normal operation.
 Electrical ratings, recovery multiplier, auxiliary-risk allowance and native
 integral/hysteresis settings are also separate from thermal coefficients. Current
 integral and supply shortfall inform only the observed mode and near-term forecast.

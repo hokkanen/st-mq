@@ -110,6 +110,11 @@ try {
   const fixture = { version: 1, snapshotId: 'synthetic-browser-snapshot', snapshotAt: now, expiresAt: now + 5 * 60_000,
     indoorInput: { valueC: 21, estimated: true, available: true, observedAt: now, uncertaintyC: .2 },
     current: { ...summary(4, .7, 180), approvalId: null }, scenario: summary(6, 1.1, 125),
+    normal: { origin: 'normal', phase: 'normal', action: 'normal', reasons: ['continuous-normal-heating'], schedule: null,
+      phases: [{ phase: 'normal', start: now, end: now + 10 * hour }], evaluationStartAt: now, evaluationEndAt: now + 10 * hour,
+      outcomes: { costCents: 300, electricityKwh: 14.1, auxiliaryKwh: 0, terminalKwh: 0, terminalCostCents: 0, maxIndoorDropC: 0, maxIndoorRiseC: .4,
+        coldestIndoor: { label: 'Weighted indoor average', at: now, valueC: 21 }, warmestIndoor: { label: 'Weighted indoor average', at: now + 2 * hour, valueC: 21.4 } },
+      estimatedBenefitCents: 0, trajectory: Array.from({ length: 21 }, (_, i) => ({ at: now + i * hour / 2, indoorC: 21 + .4 * Math.sin(i / 2), uncertaintyC: .25 })) },
     activeTrial: { id: 'synthetic-earlier-approval', status: 'interrupted', approvedAt: now - 18 * hour,
       endedAt: now - 17 * hour, expiresAt: now - 6 * hour, limits: { maxReductionHours: .25 }, reason: 'recovery-evidence-unavailable' },
     controls: [{ key: 'maxReductionHours', label: 'Maximum reduction', value: 4, min: .25, max: 12, step: .25, unit: 'h' },
@@ -327,17 +332,17 @@ try {
     /Normal temperature reference · 20.93 °C.*Learned reference/);
   assert.match(await evaluate(`document.getElementById('heating-explorer-opportunities').textContent`), /€0.55.*6 h/);
   assert.match(await evaluate(`document.getElementById('heating-explorer-context').textContent`), /estimate for one unavailable room.*±0.2 °C.*no learning evidence/);
-  assert.match(await evaluate(`document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent`), /stored heat.*does not mean continuous extra heating.*estimate/);
+  assert.match(await evaluate(`document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent`), /withheld heat is repaid.*not continuous extra heating.*forecast/);
   await screenshot('planner-selected-plan-with-earlier-approval');
   await evaluate(`globalThis.earlierApproval=explorerFixture.value.activeTrial;explorerFixture.value.activeTrial=null;await explorerFixture.poll()`);
   assert.equal(await evaluate(`document.getElementById('heating-explorer-trial').hidden`), true, 'No approval leaves the selected-plan and exploration flow intact without an empty record');
   await evaluate(`explorerFixture.value.activeTrial=earlierApproval;await explorerFixture.poll()`);
   assert.equal(await evaluate(`document.getElementById('heating-explorer-trial-record').open`), false);
   await evaluate(`document.getElementById('heating-explorer-current-context').open=false`);
-  await evaluate(`explorerFixture.value.current.phases.at(-1).end=null;Object.assign(explorerFixture.value.current.outcomes,{recoveredAt:null,completeRecoveryPredicted:null,recoveryCostCents:null,recoveryEnergyKwh:null,recoveryAuxKwh:null});document.getElementById('heating-explorer-refresh').click()`);
-  await until(`!document.getElementById('heating-explorer-refresh').disabled&&document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent.includes('completion unconfirmed')`);
-  assert.match(await evaluate(`document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent`), /completion unconfirmed.*reliable completion estimate is unavailable/);
-  assert.doesNotMatch(await evaluate(`document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent`), /Completion time is an estimate/);
+  await evaluate(`explorerFixture.value.current.phases.at(-1).end=null;explorerFixture.value.current.phases.at(-1).completion='measured';explorerFixture.value.current.inProgress=true;explorerFixture.value.current.treatmentStartAt=explorerFixture.value.current.schedule.reductionStart-3600000;Object.assign(explorerFixture.value.current.outcomes,{recoveredAt:null,completeRecoveryPredicted:null,recoveryCostCents:null,recoveryEnergyKwh:null,recoveryAuxKwh:null});document.getElementById('heating-explorer-refresh').click()`);
+  await until(`!document.getElementById('heating-explorer-refresh').disabled&&document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent.includes('confirmed by measurement')`);
+  assert.match(await evaluate(`document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent`), /confirmed by measurement.*completion is confirmed from measurements/);
+  assert.doesNotMatch(await evaluate(`document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent`), /The end is a forecast/);
   await keyPress('Escape');
   await until(`!document.getElementById('heating-explorer-dialog').open`);
   assert.equal(await evaluate(`document.activeElement.id`), 'home-planned-change');
@@ -553,6 +558,19 @@ try {
   await evaluate(`await explorerFixture.poll()`);
   assert.equal(await evaluate(`document.getElementById('heating-limit-maxReductionHours').value`), '8', 'Polling preserves hypothetical controls');
   assert.equal(await evaluate(`explorerFixture.requests.length`), reads, 'Editing and polling do not calculate or actuate');
+  // Greyed out means unavailable, as for every dashboard button: no hover change, no busy cursor and no action.
+  await evaluate(`document.getElementById('heating-explorer-apply').scrollIntoView({block:'center'})`);
+  const approve = await evaluate(`(()=>{const b=document.getElementById('heating-explorer-apply'),r=b.getBoundingClientRect();
+    return {disabled:b.disabled,cursor:getComputedStyle(b).cursor,background:getComputedStyle(b).backgroundColor,x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+  assert.equal(approve.disabled, true, 'Unreviewed edits keep approval unavailable');
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: approve.x, y: approve.y });
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: approve.x, y: approve.y, button: 'left', clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: approve.x, y: approve.y, button: 'left', clickCount: 1 });
+  assert.deepEqual(await evaluate(`(()=>{const b=document.getElementById('heating-explorer-apply');
+    return {cursor:getComputedStyle(b).cursor,background:getComputedStyle(b).backgroundColor,openDialogs:document.querySelectorAll('dialog[open]').length,requests:explorerFixture.requests.length};})()`),
+    { cursor: 'default', background: approve.background, openDialogs: 1, requests: reads }, 'A greyed-out Approve has no hover feedback and cannot be clicked');
+  assert.equal(approve.cursor, 'default');
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
   await evaluate(`document.getElementById('heating-explorer-form').requestSubmit()`);
   await until(`!document.getElementById('heating-explorer-comparison-section').hidden && !document.getElementById('heating-explorer-apply').disabled`);
   assert.match(await evaluate(`document.getElementById('heating-explorer-metrics').textContent`), /€0.55/);
@@ -563,7 +581,7 @@ try {
   assert.match(await evaluate(`document.getElementById('heating-explorer-illustrative').textContent`), /Illustrative 8 h reduction.*separate from the scenario above and cannot be approved/s);
   assert.equal(await evaluate(`document.getElementById('heating-explorer-illustrative').open`), false, 'A non-executable illustration has its own disclosure outside the approval summary');
   assert.match(await evaluate(`document.getElementById('heating-explorer-application-summary').textContent`), /scenario above: 6 h of reduction/);
-  assert.equal(await evaluate(`document.querySelectorAll('#heating-explorer-chart path').length`), 2);
+  assert.equal(await evaluate(`document.querySelectorAll('#heating-explorer-chart path').length`), 3, 'Normal heating, current plan and scenario');
   const quietUpdate = await evaluate(`
     const regions=['heating-explorer-message','heating-explorer-receipt','heating-explorer-context','heating-explorer-comparison-summary'].map(id=>document.getElementById(id));
     let mutations=0;
@@ -585,13 +603,17 @@ try {
   await until(`!document.getElementById('heating-explorer-calculate').disabled`);
   for(const width of [320,1280]) {
     await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
-    await evaluate(`document.querySelector('.heating-explorer-breakdown > summary').click()`);
-    assert(await evaluate(`document.querySelector('.heating-explorer-breakdown').open&&document.querySelectorAll('#heating-explorer-breakdown tbody tr').length>=3`),'Energy and recovery breakdown opens');
-    for (const label of ['Predicted recovery completion','Recovery cost','Recovery electricity','Recovery auxiliary electricity'])
-      assert.match(await evaluate(`(() => {const row=[...document.querySelectorAll('#heating-explorer-breakdown tr')].find(row=>row.querySelector('th')?.textContent===${JSON.stringify(label)});return row?.querySelector('td')?.textContent;})()`),/unavailable/i,`${label}: an unavailable prefix cannot become a fresh recovery estimate or a beyond-horizon claim`);
+    const breakdown = `document.getElementById('heating-explorer-breakdown').closest('details')`;
+    await evaluate(`${breakdown}.querySelector('summary').click()`);
+    assert(await evaluate(`${breakdown}.open&&document.querySelectorAll('#heating-explorer-breakdown tbody tr').length>=3`),'Energy and recovery breakdown opens');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#heating-explorer-breakdown thead th')].map(th=>th.textContent)`),
+      ['Model estimate','Normal heating','Current plan','Your scenario']);
+    // Column 2 is the running current plan: its recovery is confirmed by measurement, never re-forecast from today.
+    for (const [label, expected] of [['Recovery to Normal',/^Measured$/],['Recovery cost',/unavailable/i],['Recovery electricity',/unavailable/i],['Recovery electric heater electricity',/unavailable/i]])
+      assert.match(await evaluate(`(() => {const row=[...document.querySelectorAll('#heating-explorer-breakdown tr')].find(row=>row.querySelector('th')?.textContent===${JSON.stringify(label)});return row?.querySelectorAll('td')[1]?.textContent;})()`),expected,`${label}: an unavailable prefix cannot become a fresh recovery estimate or a beyond-horizon claim`);
     assert(await evaluate(`(()=>{const d=document.getElementById('heating-explorer-dialog');return d.scrollWidth<=d.clientWidth+1;})()`),'Expanded breakdown fits the window');
-    await evaluate(`document.querySelector('.heating-explorer-breakdown > summary').click()`);
-    assert.equal(await evaluate(`document.querySelector('.heating-explorer-breakdown').open`),false);
+    await evaluate(`${breakdown}.querySelector('summary').click()`);
+    assert.equal(await evaluate(`${breakdown}.open`),false);
   }
   await evaluate(`globalThis.originalHeatingTrajectory = structuredClone(explorerFixture.value.scenario.trajectory);
     explorerFixture.value.scenario.trajectory = originalHeatingTrajectory.map(point => ({...point, uncertaintyC:null}));
@@ -608,12 +630,12 @@ try {
     'The allowance preserves an unsupported interval between independently supported segments');
   await evaluate(`explorerFixture.value.scenario.trajectory[10].indoorC=null;document.getElementById('heating-explorer-form').requestSubmit()`);
   await until(`!document.getElementById('heating-explorer-calculate').disabled`);
-  assert.equal(await evaluate(`document.querySelectorAll('#heating-explorer-chart path')[1].getAttribute('d').split('M').length-1`), 2,
+  assert.equal(await evaluate(`document.querySelectorAll('#heating-explorer-chart path')[2].getAttribute('d').split('M').length-1`), 2,
     'The indoor forecast line does not bridge an unavailable interval');
   assert.match(await evaluate(`document.querySelector('#heating-explorer-scenario-constraints [data-status="limiting"]').textContent`), /Limits this search/);
   await evaluate(`explorerFixture.value.scenario.trajectory = originalHeatingTrajectory;
     document.getElementById('heating-explorer-form').requestSubmit()`);
-  await until(`document.getElementById('heating-explorer-chart-uncertainty').textContent === 'Shaded: model uncertainty allowance'`);
+  await until(`document.getElementById('heating-explorer-chart-uncertainty').textContent === 'Shaded band: model uncertainty allowance'`);
   for (const [width,height,theme] of [[320,740,'dark'],[390,844,'light'],[1280,1000,'dark']]) {
     await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
     await evaluate(`await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)`);

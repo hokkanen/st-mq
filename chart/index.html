@@ -1671,7 +1671,7 @@ G_warming = G / 2</code>
   </dialog>
   <dialog id="heating-explorer-dialog" class="control-dialog heating-explorer-dialog" aria-labelledby="heating-explorer-title" aria-describedby="heating-explorer-intro">
     <header class="heating-explorer-header">
-      <div><p class="heating-explorer-eyebrow">Home · Heating</p><h2 id="heating-explorer-title">Plan &amp; possibilities</h2><p id="heating-explorer-intro" class="muted">Review the selected plan. Compare alternatives before approving a cycle.</p></div>
+      <div><p class="heating-explorer-eyebrow">Home · Heating</p><h2 id="heating-explorer-title">Plan &amp; possibilities</h2><p id="heating-explorer-intro" class="muted">See what the current plan does and what it is forecast to cost. Compare alternatives before approving a cycle.</p></div>
       <button id="heating-explorer-close" type="button" class="secondary-button heating-explorer-close" aria-label="Close heating plan">×</button>
     </header>
     <div id="heating-explorer-snapshot-bar" class="heating-explorer-snapshot" hidden><span id="heating-explorer-snapshot"></span><button id="heating-explorer-refresh" class="secondary-button" type="button">Refresh conditions</button></div>
@@ -1680,11 +1680,17 @@ G_warming = G / 2</code>
     <div id="heating-explorer-content" aria-busy="false" hidden>
       <div id="heating-explorer-context" class="heating-explorer-note" hidden></div>
       <section id="heating-explorer-current-section" class="heating-explorer-section" aria-labelledby="heating-current-title">
-        <div class="heating-explorer-section-heading"><h3 id="heating-current-title">Selected heating plan</h3><span id="heating-explorer-phase" class="heating-explorer-tag"></span></div>
+        <div class="heating-explorer-section-heading"><h3 id="heating-current-title">Current plan</h3><span id="heating-explorer-phase" class="heating-explorer-tag"></span></div>
+        <p id="heating-explorer-current-headline" class="heating-explorer-headline"></p>
         <p id="heating-explorer-current-source" class="muted"></p>
         <button id="heating-explorer-view-approval" class="secondary-button" type="button" hidden>View approved cycle</button>
-        <p id="heating-explorer-reason" class="muted"></p>
         <ol id="heating-explorer-timeline" class="heating-explorer-timeline" aria-label="Current planned heating phases"></ol>
+        <h4 class="heating-explorer-subheading">Forecast for this plan</h4>
+        <div id="heating-explorer-current-metrics" class="heating-explorer-metrics heating-explorer-forecast"></div>
+        <figure id="heating-explorer-current-chart" class="heating-explorer-chart" hidden><div id="heating-explorer-current-chart-plot"></div><figcaption><span class="heating-chart-key heating-chart-scenario">Current plan</span><span class="heating-chart-key heating-chart-normal">Normal heating</span><span class="heating-chart-key heating-chart-reference">Normal reference</span><span class="heating-chart-key heating-chart-window">Preheat / reduction window</span><span id="heating-explorer-current-chart-uncertainty"></span><span>Predicted indoor average · Finnish local time</span></figcaption></figure>
+        <p id="heating-explorer-fresh-note" class="heating-explorer-note" hidden></p>
+        <p id="heating-explorer-reason" class="muted"></p>
+        <details class="heating-explorer-breakdown heating-explorer-advanced heating-explorer-plan-context"><summary>Forecast details: energy, recovery &amp; indoor average</summary><div id="heating-explorer-current-breakdown" class="heating-explorer-table-wrap"></div></details>
         <details id="heating-explorer-current-context" class="heating-explorer-advanced heating-explorer-plan-context">
           <summary id="heating-constraints-title">What shapes this plan</summary>
           <p class="muted">Effective limits and available evidence for the selected plan at capture. Scenario edits below leave this plan unchanged.</p>
@@ -1717,14 +1723,14 @@ G_warming = G / 2</code>
           <p id="heating-explorer-comparison-summary" role="status" aria-live="polite"></p>
           <div id="heating-explorer-metrics" class="heating-explorer-metrics"></div>
           <ol id="heating-explorer-scenario-timeline" class="heating-explorer-timeline" aria-label="Hypothetical heating phases"></ol>
-          <figure id="heating-explorer-chart" class="heating-explorer-chart" hidden><div id="heating-explorer-chart-plot"></div><figcaption><span class="heating-chart-key heating-chart-current">Current plan</span><span class="heating-chart-key heating-chart-scenario">Your scenario</span><span id="heating-explorer-chart-uncertainty">Shaded: model uncertainty allowance</span><span>Predicted indoor average · Finnish local time</span></figcaption></figure>
+          <figure id="heating-explorer-chart" class="heating-explorer-chart" hidden><div id="heating-explorer-chart-plot"></div><figcaption><span class="heating-chart-key heating-chart-scenario">Your scenario</span><span class="heating-chart-key heating-chart-current">Current plan</span><span class="heating-chart-key heating-chart-normal">Normal heating</span><span class="heating-chart-key heating-chart-reference">Normal reference</span><span class="heating-chart-key heating-chart-window">Scenario preheat / reduction</span><span id="heating-explorer-chart-uncertainty">Shaded band: model uncertainty allowance</span><span>Predicted indoor average · Finnish local time</span></figcaption></figure>
           <p id="heating-explorer-scenario-evidence" class="heating-explorer-note"></p>
           <details id="heating-explorer-scenario-context" class="heating-explorer-advanced heating-explorer-plan-context">
             <summary>Limits &amp; evidence for this scenario</summary>
             <p class="muted">These diagnostics describe the scenario search. A reached limit alone does not establish that changing it would improve the plan.</p>
             <ul id="heating-explorer-scenario-constraints" class="heating-explorer-constraints"></ul>
           </details>
-          <details class="heating-explorer-breakdown"><summary>Energy, recovery &amp; indoor average</summary><div id="heating-explorer-breakdown" class="heating-explorer-table-wrap"></div></details>
+          <details class="heating-explorer-breakdown heating-explorer-advanced heating-explorer-plan-context"><summary>Forecast details: Normal heating, current plan &amp; your scenario</summary><div id="heating-explorer-breakdown" class="heating-explorer-table-wrap"></div></details>
           <details id="heating-explorer-illustrative" class="heating-explorer-advanced heating-explorer-plan-context" hidden>
             <summary>Illustration only: using the full duration limit</summary>
             <p id="heating-explorer-illustrative-description"></p>

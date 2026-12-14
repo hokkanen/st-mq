@@ -35,3 +35,12 @@ export function unlockControl(control, owner, { preserveDisabled = false } = {})
   apply(control, state);
   if (!state.owners.size) states.delete(control);
 }
+
+/** The owning renderer's availability. While a restriction holds the control it
+ * becomes the baseline restored on release, so a lock never revives a stale state. */
+export function setControlDisabled(control, disabled) {
+  const state = states.get(control);
+  if (!state) { if (control.disabled !== disabled) control.disabled = disabled; return; }
+  state.disabled = disabled;
+  apply(control, state);
+}

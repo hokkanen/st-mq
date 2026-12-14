@@ -178,11 +178,15 @@ function summary(decision, args, baseline, { origin = 'recalculated', plan = dec
     prediction.recoveryAuxKwh = null;
     for (const row of prediction.trajectory) if (row.requestedPhase === 'recovery') row.phase = 'recovery';
   }
+  // Why a recovery end is or is not shown: a forward estimate, the end of the
+  // evaluated forecast, or measured confirmation for a cycle already running.
+  const completion = recoveryUnconfirmed ? 'measured'
+    : Number.isFinite(prediction?.recoveredAt) ? 'estimated' : 'beyond-forecast';
   const phases = schedule ? [
     ...(schedule.preheatEnd > schedule.preheatStart ? [{ phase: 'preheat', start: schedule.preheatStart, end: schedule.preheatEnd, estimated: false }] : []),
     ...(schedule.reductionEnd > schedule.reductionStart
       ? [{ phase: 'reduction', start: schedule.reductionStart, end: schedule.reductionEnd, estimated: false }] : []),
-    { phase: 'recovery', start: schedule.reductionEnd, end: prediction?.recoveredAt ?? null, estimated: true },
+    { phase: 'recovery', start: schedule.reductionEnd, end: prediction?.recoveredAt ?? null, estimated: true, completion },
   ] : [{ phase: 'normal', start: args?.intervals[0]?.start ?? null, end: args?.intervals.at(-1)?.end ?? null, estimated: false }];
   const economics = origin === 'selected' && schedule && args && baseline
     ? economicAdmission({ prediction, referencePrediction: baseline, args, schedule,
@@ -190,6 +194,10 @@ function summary(decision, args, baseline, { origin = 'recalculated', plan = dec
   return { origin, action: decision?.action ?? 'normal', phase: decision?.phase ?? 'normal',
     reasons: decision?.reasons ?? (plan ? ['currently-selected-cycle'] : ['normal-operation']),
     schedule: schedule ? structuredClone(schedule) : null, phases, trial: plan?.trial === true,
+    // A running cycle's elapsed hours precede the evaluation start; forward
+    // figures exclude them and its recorded assessment owns them.
+    treatmentStartAt: schedule ? treatmentStart : null,
+    inProgress: Boolean(schedule && args && args.intervals[0].start > treatmentStart),
     trialExposureCents: plan?.trial === true ? plan.trialAllowanceCents ?? null : null,
     outcomes: outcomes(prediction, args),
     estimatedBenefitCents: prediction && baseline ? baseline.costCents - prediction.costCents : null,

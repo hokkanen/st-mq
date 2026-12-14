@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialAdaptiveModel } from '../src/control/adaptive-learning.js';
-import { evaluateCyclePair, planningResponseRatio } from '../src/control/planner.js';
+import { evaluateCyclePair, planningResponse, planningResponseRatio } from '../src/control/planner.js';
 
 const HOUR = 3_600_000, now = Date.parse('2026-02-01T08:00:00Z');
 const estimate = (treatmentKey, ratio, trainingEpisodes) => ({ ratio, treatmentKey, trainingEpisodes,
@@ -94,4 +94,44 @@ test('recovery repays withheld heat instead of storing extra heat for later pric
   assert.ok(recoveryEnd > 0 && Math.abs(withheld) < 1e-6, `recovery left ${withheld} kWh unrepaid`);
   assert.ok(plan.some((step, i) => step.phase === 'recovery' && step.compressorDuty > normal[i].compressorDuty + 0.01));
   assert.ok(lowest > -1e-6, `recovery stored ${-lowest} kWh beyond the withheld heat`);
+});
+
+test('immediate-start recoveries never borrow a response that contains the integral wait', () => {
+  const span = { minDurationHours: .5, maxDurationHours: 1 };
+  const model = modelWith({ recovery: {
+    'reduction-only-v1': { ...estimate('reduction-only-v1', 0.1, 6), ...span },
+    'reduction-only-v1+recovery-start-v1': estimate('reduction-only-v1+recovery-start-v1', 1.4, 2) } });
+  // Too few start-policy episodes: the initial prior, not the waiting response.
+  assert.deepEqual(planningResponse(model, 'recovery', 'reduction-only-v1+recovery-start-v1'), { ratio: 1, evidenceHours: null });
+  // A waiting recovery after another treatment may borrow the waiting response and its span.
+  assert.deepEqual(planningResponse(model, 'recovery', 'room-boost-floor-v1'), { ratio: 0.1, evidenceHours: 1 });
+  assert.deepEqual(planningResponse(model, 'recovery', 'reduction-only-v1'), { ratio: null, evidenceHours: 1 });
+});
+
+test('a low response learned from the start of recovery does not hold the whole forecast below Normal', () => {
+  const intervals = Array.from({ length: 4 * 36 }, (_, i) => ({ start: now + i * HOUR / 4,
+    end: now + (i + 1) * HOUR / 4, outdoorC: 0, solarRadiationWm2: 0, price: 10 }));
+  const common = { intervals, initialState: { indoorC: 21, reserveC: 23, slabC: 21.3 },
+    targetC: 21, maxDropC: 1, maxRiseC: 2, occupancy: { mode: 'occupied' },
+    config: { learningTrials: false, maxReductionHours: 8, recoveryHoldMinutes: 60 },
+    equipment: { supplyC: 35, brineC: 0, nativeAuxAllowed: true, h66Available: true,
+      recoveryStartAvailable: true, compressorOn: 0, dhwRouting: 0,
+      indoorEstimated: true, indoorUncertaintyC: .08, indoorUncertaintyGrowthCPerHour: .005 } };
+  // Recovery episodes lasted at most an hour, mostly waiting for the native start.
+  const span = { minDurationHours: .5, maxDurationHours: 1 };
+  const model = modelWith({ reduction: { 'reduction-only-v1': { ...estimate('reduction-only-v1', 0.01, 7), ...span } },
+    recovery: { 'reduction-only-v1': { ...estimate('reduction-only-v1', 0.1, 6), ...span },
+      'reduction-only-v1+recovery-start-v1': estimate('reduction-only-v1+recovery-start-v1', 1.4, 2) } });
+  const schedule = { preheatStart: now, preheatEnd: now, reductionStart: now, reductionEnd: now + 4 * HOUR,
+    roomBoostC: 0, treatmentKey: 'reduction-only-v1' };
+  for (const recoveryStartAvailable of [true, false]) {
+    const { prediction, referencePrediction } = evaluateCyclePair({ ...common, model, schedule,
+      equipment: { ...common.equipment, recoveryStartAvailable } });
+    assert.ok(prediction.recoveredAt !== null && prediction.recoveredAt < now + 16 * HOUR,
+      `recovery with start=${recoveryStartAvailable} never completed`);
+    assert.ok(Math.abs(prediction.endState.indoorC - referencePrediction.endState.indoorC) < 0.05);
+    assert.ok(prediction.auxiliaryKwh < 10, `unsettled recovery accrued ${prediction.auxiliaryKwh} kWh of auxiliary heat`);
+    assert.ok(prediction.electricityKwh < referencePrediction.electricityKwh + 10,
+      'a recovered cycle cannot need far more electricity than Normal');
+  }
 });

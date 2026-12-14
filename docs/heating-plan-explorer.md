@@ -14,9 +14,16 @@ a failed refresh leaves that comparison stale and unavailable for approval.
 
 The window follows one reading order:
 
-- **Selected heating plan** shows the captured controller selection and its
-  timeline. **What shapes this plan** belongs to this section and shows that
-  plan's effective limits and evidence, including any approved overrides.
+- **Current plan** shows the captured controller selection: a one-line status,
+  its phase timeline, and **Forecast for this plan**: estimated saving (or extra
+  cost) against Normal heating with its forecast period and adverse case, the
+  lowest indoor average against the Normal reference, space-heating electricity
+  beside Normal heating, and recovery to Normal. A chart draws the plan beside
+  Normal heating and the Normal reference. When a fresh calculation with unchanged
+  limits would choose a different cycle, a note names that cycle and its saving.
+  **Forecast details** lists energy, recovery and indoor figures for Normal
+  heating and the plan. **What shapes this plan** shows that plan's effective
+  limits and evidence, including any approved overrides.
 - **Explore different limits** contains suggestions, editable limits, the scenario
   comparison and its approval action. **Limits & evidence for this scenario**
   describes that search; its rejections never replace the selected plan's context.
@@ -49,10 +56,13 @@ use Finnish local time. Recovery completion is an estimate, not a fixed command
 deadline. The predicted recovery period includes checking indoor and stored heat
 against Normal heating and a settling interval; it can include ordinary heating
 and does not mean continuous extra heating, even without a visible indoor drop.
-Once treatment has begun, the explorer shows **completion unconfirmed** rather
-than restarting the settling forecast from the current time. A fresh simulation
-without the executed prefix cannot establish recovery of the original cycle.
-Its recovery cost and electricity estimates also remain unavailable.
+Once treatment has begun, the explorer shows recovery as **confirmed by
+measurement** rather than restarting the settling forecast from the current
+time. A fresh simulation without the executed prefix cannot establish recovery
+of the original cycle. Its recovery cost and electricity estimates also remain
+unavailable. A scheduled cycle whose recovery is not complete before the
+forecast ends shows **beyond the forecast**; its remaining heat is priced at the
+last known price.
 Reduced heating changes native heat demand; it does not promise that
 the compressor will stop. The normal recovery hold and restoration duties still
 apply; see [planning and recovery](learning-and-control.md#planning-and-recovery).
@@ -182,8 +192,16 @@ unchanged settings. When they differ, the comparison explicitly labels its
 additional saving as a fresh calculation with unchanged limits; that difference
 does not arise from edited limits.
 
-Compare the additional estimated saving against the current plan first. The
-comparison with normal heating is also available. Cost and energy cover modeled
+**Review your scenario** first names both cycles: the current plan (and whether
+it is already running) and the cycle the calculation selects. If the current
+cycle is running and the scenario selects a different one, following the
+scenario means ending the running reduction at the capture time. The cards show
+**Difference from current plan** (positive means the scenario is estimated to
+cost less), then each cycle's own saving against Normal heating, so the
+difference is always the gap between two stated figures. The largest drop below
+the Normal reference and the reduction duration follow. The chart draws the
+scenario, the current plan, Normal heating and the Normal reference; **Forecast
+details** lists all three side by side. Cost and energy cover modeled
 space heating over the evaluated horizon, including recovery. Cost also includes
 an estimated cost for remaining thermal deficit; electricity totals exclude
 that unobserved tail and show its estimate separately. Hot-water demand and

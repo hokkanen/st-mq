@@ -316,8 +316,10 @@ weight multiplied by `0.3°C + 0.02°C × elapsed hours + surviving-room disagre
 Disagreement is the absolute difference between the two surviving rooms' changes
 since the baseline. It grows with the forecast horizon too. The 72-hour baseline
 expiry remains fixed across repeated use and restart. These are engineering
-allowances, not statistically calibrated confidence bounds. Planning, live limits
-and recovery account for the allowance; new learning trials require a measured
+allowances, not statistically calibrated confidence bounds. Planning and live
+limits account for the allowance. Forecast recovery compares two paths that share
+it, so it cancels there; it still requires the allowance to be available. Measured
+recovery and new learning trials require a measured
 average. If the available
 comfort margin cannot absorb it, ordinary native heating remains available.
 There is no guarantee of indefinite optimization with a failed sensor. A separate

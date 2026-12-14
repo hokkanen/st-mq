@@ -308,7 +308,7 @@ test('estimated indoor evidence never admits a new learning trial', () => {
     indoorEstimated: true, indoorUncertaintyC: .1 }).trialReady, false);
 });
 
-test('matching central temperatures cannot finish forecast recovery while source uncertainty exceeds its margin', () => {
+test('a shared room-estimate allowance cancels in forecast recovery; an unavailable estimate cannot confirm it', () => {
   const { args, schedule } = fixture({ hours: 4 });
   const common = { ...args, initialState: { indoorC: 21, reserveC: 21 },
     intervals: args.intervals.map(row => ({ ...row, outdoorC: 21 })),
@@ -316,11 +316,17 @@ test('matching central temperatures cannot finish forecast recovery while source
   const measured = evaluateCycle(common);
   assert.ok(measured.recoveredAt !== null);
   assert.ok(measured.trajectory.some(row => row.phase === 'normal'));
-  const uncertain = evaluateCycle({ ...common, equipment: { ...args.equipment,
-    indoorEstimated: true, indoorUncertaintyC: .2 } });
-  assert.equal(uncertain.recoveredAt, null);
-  assert.equal(uncertain.completeRecoveryPredicted, false);
-  assert.ok(uncertain.trajectory.every(row => row.phase === 'recovery'));
+  // Both paths start from the same estimate. Its growing allowance is not an
+  // extra target for the plan path alone, which would leave recovery (and its
+  // auxiliary-heat risk) running to the end of every forecast.
+  const estimated = evaluateCycle({ ...common, equipment: { ...args.equipment,
+    indoorEstimated: true, indoorUncertaintyC: .2, indoorUncertaintyGrowthCPerHour: .02 } });
+  assert.equal(estimated.recoveredAt, measured.recoveredAt);
+  assert.equal(estimated.completeRecoveryPredicted, true);
+  const unavailable = evaluateCycle({ ...common, equipment: { ...args.equipment, indoorEstimated: true } });
+  assert.equal(unavailable.recoveredAt, null);
+  assert.equal(unavailable.completeRecoveryPredicted, false);
+  assert.ok(unavailable.trajectory.every(row => row.phase === 'recovery'));
 });
 
 test('comfort limits are tested in the direction the action moves the room, not against Normal excursions', () => {

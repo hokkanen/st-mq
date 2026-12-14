@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createReadOnlyControls, assertDashboardWrite } from '../chart/dashboard-access.js';
+import { setControlDisabled } from '../chart/control-locks.js';
 
 function fixture() {
   const listeners = new Map(), scopes = [];
@@ -126,5 +127,21 @@ test('writer confirmation and loss restrict mutations while saving and read-only
   assert.equal(view.unsupported.disabled, true);
   access.update({ ...writerStatus('ready'), role: 'slave' });
   assert.equal(view.apply.disabled, true, 'writer readiness cannot grant replica authority');
+  access.close();
+});
+
+test('availability set by its renderer during a lock is what the release restores', () => {
+  const view = fixture(), access = createReadOnlyControls(view);
+  access.update({ role: 'slave' });
+  assert.equal(view.apply.disabled, true);
+  // Captured enabled at lock time; the owning panel then makes the action unavailable.
+  setControlDisabled(view.apply, true);
+  setControlDisabled(view.unsupported, false);
+  assert.equal(view.unsupported.disabled, true, 'a renderer cannot lift an active restriction');
+  access.update({ role: 'master', topology: 'pair', pair: { role: 'master', canControl: true } });
+  assert.equal(view.apply.disabled, true, 'release keeps the renderer’s current unavailability, not the stale baseline');
+  assert.equal(view.unsupported.disabled, false);
+  setControlDisabled(view.apply, false);
+  assert.equal(view.apply.disabled, false, 'without a restriction the renderer owns native availability');
   access.close();
 });

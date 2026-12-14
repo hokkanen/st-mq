@@ -44,6 +44,11 @@ link style.
 
 Use the shared button styles and `secondary-button` for ordinary actions.
 Keep size/layout differences tied to their actual role and available space.
+A greyed-out button is natively `disabled` and does nothing: it has no hover
+change and no pointer or busy cursor. Explain an unavailable action in nearby
+text. A renderer that owns a lock-managed control sets its availability with
+`setControlDisabled` from `chart/control-locks.js`, so releasing an access or
+read-only lock restores the current state rather than one captured earlier.
 Use `chart/status-details.js` for compact explanations and `chart/confirmation.js`
 for ordinary confirmations. Reuse existing controls instead of adding another
 interaction pattern for an equivalent action.

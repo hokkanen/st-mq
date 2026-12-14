@@ -4,11 +4,13 @@ import { isReadOnlyReplica } from './replica-status.js';
 import { confirmAction } from './confirmation.js';
 import { actionReceiptRecent } from './action-receipts.js';
 import { setStatusDetail, closeStatusDetails } from './status-details.js';
+import { setControlDisabled } from './control-locks.js';
 
 const endpoint = '/api/heating/explorer';
 const hour = 3_600_000;
 const timeFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Helsinki', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const clockFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Helsinki', hour: '2-digit', minute: '2-digit' });
+const tickFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Helsinki', weekday: 'short', hour: '2-digit', minute: '2-digit' });
 const decimal = value => {
   if (!Number.isFinite(value)) return 'Unavailable';
   const text = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 }).format(value);
@@ -204,18 +206,125 @@ export function heatingApprovalText(result) {
   ].filter(Boolean).join(' ');
 }
 
+const sameDay = (a, b) => Number.isFinite(a) && Number.isFinite(b) && atTime(a).split(',')[0] === atTime(b).split(',')[0];
+const period = (start, end) => `${atTime(start)} – ${sameDay(start, end) ? clockFormat.format(end) : atTime(end)}`;
+const signedMoney = value => Number.isFinite(value) && value > 0 && Number((value / 100).toFixed(2)) > 0 ? `+${money(value)}` : money(value);
+const reductionHours = schedule => Number.isFinite(schedule?.reductionStart) && Number.isFinite(schedule?.reductionEnd)
+  ? (schedule.reductionEnd - schedule.reductionStart) / hour : null;
+const capitalized = text => text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}` : text;
+const benefitLabel = value => Number.isFinite(value) && value < 0 && Number((Math.abs(value) / 100).toFixed(2)) > 0
+  ? 'Estimated extra cost vs Normal heating' : 'Estimated saving vs Normal heating';
+const benefitPhrase = value => !Number.isFinite(value) ? 'with an unavailable estimate'
+  : value < 0 && Number((Math.abs(value) / 100).toFixed(2)) > 0 ? `costing ${money(Math.abs(value))} more than Normal heating`
+    : `saving ${money(value)} against Normal heating`;
+
+/** Plain description of a planned cycle, e.g. "reduction 14 Dec, 14:00 – 22:00". */
+export function heatingCycleDescription(summary) {
+  const schedule = summary?.schedule;
+  if (!schedule) return null;
+  const parts = [];
+  if (schedule.preheatEnd > schedule.preheatStart) parts.push(`preheat ${period(schedule.preheatStart, schedule.preheatEnd)}`);
+  if (schedule.reductionEnd > schedule.reductionStart) parts.push(`reduction ${period(schedule.reductionStart, schedule.reductionEnd)}`);
+  return parts.join(', then ') || null;
+}
+
+/** What the evaluated forecast covers, and what a running cycle leaves out. */
+function forecastScope(summary, capturedAt = null) {
+  const from = Number.isFinite(summary?.evaluationStartAt) ? summary.evaluationStartAt : capturedAt;
+  const covered = Number.isFinite(from) && Number.isFinite(summary?.evaluationEndAt)
+    ? `Forecast ${period(from, summary.evaluationEndAt)}.` : Number.isFinite(from) ? `Forecast from ${atTime(from)}.` : '';
+  return summary?.inProgress
+    ? `${covered} Hours of this cycle before ${Number.isFinite(from) ? clockFormat.format(from) : 'the capture'} are excluded; its recorded assessment covers them.`.trim()
+    : covered;
+}
+
+function recoveryText(summary, { short = false } = {}) {
+  const recovery = summary?.phases?.find(phase => phase.phase === 'recovery');
+  if (!recovery) return null;
+  if (recovery.completion === 'measured') return short ? 'Measured'
+    : 'A running cycle’s recovery is confirmed from measured room temperatures after the reduction ends, not re-forecast from today.';
+  if (Number.isFinite(recovery.end)) return short ? atTime(recovery.end) : 'Forecast time when indoor and stored heat match Normal heating again.';
+  // Only an evaluated forecast can establish that recovery runs past its end.
+  if (recovery.completion !== 'beyond-forecast') return short ? 'Unavailable' : 'A recovery completion estimate is unavailable.';
+  return short ? 'After forecast'
+    : `Not complete before the forecast ends${Number.isFinite(summary.evaluationEndAt) ? ` at ${atTime(summary.evaluationEndAt)}` : ''}; the remaining heat is priced at the last known price.`;
+}
+
+/** One status line for the selected plan; the phase timeline carries the times. */
+export function heatingPlanOverview(result) {
+  const current = result?.current ?? {};
+  if (!heatingCycleDescription(current)) return { headline: 'No preheat or reduction is planned. Heating follows Normal demand.' };
+  const first = current.schedule.preheatEnd > current.schedule.preheatStart ? 'Preheat' : 'Reduction';
+  return { headline: current.phase === 'recovery' ? 'The reduction has ended. Recovery to Normal heating is under way.'
+    : current.inProgress ? `Cycle running since ${atTime(current.treatmentStartAt)}.`
+      : `${first} starts ${atTime(current.treatmentStartAt ?? current.schedule.preheatStart)}. Normal heating until then.` };
+}
+
+/** Forecast figures for the selected plan against Normal heating. */
+export function heatingForecastMetrics(result) {
+  const current = result?.current ?? {}, normal = result?.normal ?? {}, outcome = current.outcomes ?? {};
+  const coldest = outcome.coldestIndoor;
+  const metrics = [];
+  if (current.schedule) {
+    metrics.push({ label: benefitLabel(current.estimatedBenefitCents),
+      value: money(Number.isFinite(current.estimatedBenefitCents) ? Math.abs(current.estimatedBenefitCents) : null),
+      detail: [forecastScope(current, result?.snapshotAt), Number.isFinite(current.lowerBenefitCents) ? `Adverse case ${money(current.lowerBenefitCents)}.` : '']
+        .filter(Boolean).join(' ') });
+  } else {
+    metrics.push({ label: 'Forecast space-heating cost', value: money(outcome.costCents ?? normal.outcomes?.costCents),
+      detail: forecastScope(current.evaluationStartAt ? current : normal, result?.snapshotAt) });
+  }
+  metrics.push({ label: 'Lowest indoor average', value: Number.isFinite(coldest?.valueC) ? `${decimal(coldest.valueC)} °C` : 'Unavailable',
+    detail: !Number.isFinite(coldest?.valueC) ? 'No supported average estimate.'
+      : `${outcome.maxIndoorDropC > 0.005 ? `${decimal(outcome.maxIndoorDropC)} °C below` : 'At or above'} the ${Number.isFinite(coldest.referenceC) ? `${decimal(coldest.referenceC)} °C ` : ''}Normal reference${Number.isFinite(coldest.at) ? ` · ${atTime(coldest.at)}` : ''}.` });
+  const kwh = outcome.electricityKwh, normalKwh = normal.outcomes?.electricityKwh;
+  metrics.push({ label: 'Space-heating electricity', value: Number.isFinite(kwh) ? `${decimal(kwh)} kWh` : 'Unavailable',
+    detail: [current.schedule && Number.isFinite(normalKwh) ? `Normal heating ${decimal(normalKwh)} kWh over the same period.` : 'Within the forecast period.',
+      outcome.auxiliaryKwh > 0.05 ? `Includes ${decimal(outcome.auxiliaryKwh)} kWh electric heater.` : '',
+      outcome.terminalKwh > 0.05 ? `About ${decimal(outcome.terminalKwh)} kWh more after the forecast repays remaining heat.` : '',
+      'Hot water excluded.'].filter(Boolean).join(' ') });
+  if (current.schedule) metrics.push({ label: 'Recovery to Normal', value: recoveryText(current, { short: true }),
+    detail: recoveryText(current) });
+  return metrics;
+}
+
+/** Why a retained plan can differ from what the planner would choose now. */
+export function heatingFreshCalculationNote(result) {
+  if (!result?.currentDiffersFromRecalculation) return '';
+  const fresh = result.refreshedCurrent ?? {}, cycle = heatingCycleDescription(fresh);
+  return [`A fresh calculation with the same limits would choose ${cycle ?? 'no cycle (Normal heating)'}${cycle ? `, ${benefitPhrase(fresh.estimatedBenefitCents)}` : ''}.`,
+    result.current?.schedule ? 'The controller keeps an accepted cycle unless a complete comparison shows that ending it costs less, so the plan above stays selected.' : '',
+    'Compare scenario with unchanged limits shows both side by side.'].filter(Boolean).join(' ');
+}
+
+export function heatingComparisonSummary(result) {
+  const current = result?.current ?? {}, scenario = result?.scenario ?? {};
+  if (!result?.comparison?.changed) return 'These limits select the same plan as the current one. Other constraints, evidence or the economic trade-off may still determine the choice.';
+  const currentCycle = heatingCycleDescription(current), scenarioCycle = heatingCycleDescription(scenario);
+  return [`Current plan: ${currentCycle ?? 'Normal heating, no cycle'}${current.inProgress ? ', already running' : ''}.`,
+    `This calculation selects ${scenarioCycle ?? 'no cycle (Normal heating)'} instead.`,
+    Number.isFinite(scenario.evaluationStartAt) ? `Both are compared with Normal heating over ${period(scenario.evaluationStartAt, scenario.evaluationEndAt)}.` : '',
+    current.inProgress ? 'Following the scenario would mean ending the running reduction at the capture time.' : ''].filter(Boolean).join(' ');
+}
+
 export function heatingComparisonMetrics(result) {
   const current = result.current ?? {}, scenario = result.scenario ?? {}, comparison = result.comparison ?? {};
   const sameLimitsReplanned = result.changedKeys?.length === 0 && result.currentDiffersFromRecalculation;
+  const currentHours = reductionHours(current.schedule), scenarioHours = reductionHours(scenario.schedule);
   return [
-    { label: 'Additional estimated saving', value: money(comparison.additionalBenefitCents),
-      detail: sameLimitsReplanned ? 'Fresh calculation with unchanged limits, compared with the selected plan.'
-        : 'Compared with the current plan, from the captured time onward.' },
-    { label: 'Maximum drop below Normal', value: Number.isFinite(scenario.outcomes?.maxIndoorDropC) ? `${decimal(scenario.outcomes.maxIndoorDropC)} °C` : 'Unavailable',
+    { label: 'Difference from current plan', value: signedMoney(comparison.additionalBenefitCents), primary: true,
+      detail: `${sameLimitsReplanned ? 'Fresh calculation with unchanged limits.' : 'With your scenario limits.'} Positive means your scenario is estimated to cost less than the current plan.` },
+    { label: `Your scenario: ${benefitLabel(scenario.estimatedBenefitCents).replace('Estimated ', '')}`,
+      value: money(Number.isFinite(scenario.estimatedBenefitCents) ? Math.abs(scenario.estimatedBenefitCents) : null),
+      detail: [capitalized(heatingCycleDescription(scenario) ?? 'No cycle'), Number.isFinite(scenario.lowerBenefitCents) ? `adverse case ${money(scenario.lowerBenefitCents)}` : ''].filter(Boolean).join(' · ') + '.' },
+    { label: `Current plan: ${benefitLabel(current.estimatedBenefitCents).replace('Estimated ', '')}`,
+      value: money(Number.isFinite(current.estimatedBenefitCents) ? Math.abs(current.estimatedBenefitCents) : null),
+      detail: current.inProgress ? `Already running; ${forecastScope(current, result.snapshotAt).replace(/^Forecast [^.]*\. /, '').replace(/^H/, 'h')}`
+        : `${capitalized(heatingCycleDescription(current) ?? 'No cycle')}.` },
+    { label: 'Largest drop below Normal reference', secondary: true, value: Number.isFinite(scenario.outcomes?.maxIndoorDropC) ? `${decimal(scenario.outcomes.maxIndoorDropC)} °C` : 'Unavailable',
       detail: Number.isFinite(current.outcomes?.maxIndoorDropC) ? `Current plan ${decimal(current.outcomes.maxIndoorDropC)} °C · change ${signed(comparison.additionalIndoorDropC, ' °C')}` : 'No supported average estimate for the current plan.' },
-    { label: 'Chosen reduction duration', value: Number.isFinite(scenario.schedule?.reductionStart) && Number.isFinite(scenario.schedule?.reductionEnd)
-      ? `${decimal((scenario.schedule.reductionEnd - scenario.schedule.reductionStart) / hour)} h` : scenario.schedule ? 'Unavailable' : 'No reduction',
-      detail: scenario.trial ? 'Learning trial within the scenario budget and temperature limits.' : 'A maximum is permission, not a requested duration.' },
+    { label: 'Reduction duration', secondary: true, value: scenarioHours !== null ? `${decimal(scenarioHours)} h` : scenario.schedule ? 'Unavailable' : 'No reduction',
+      detail: `${currentHours !== null ? `Current plan ${decimal(currentHours)} h. ` : ''}${scenario.trial ? 'Learning trial within the scenario budget and temperature limits.' : 'A maximum is permission, not a requested duration.'}` },
   ];
 }
 
@@ -352,9 +461,14 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
       const title = element('strong', phaseName(phase.phase));
       const sameDate = Number.isFinite(phase.start) && Number.isFinite(phase.end)
         && atTime(phase.start).split(',')[0] === atTime(phase.end).split(',')[0];
-      const timing = element('time', Number.isFinite(phase.start) ? `${atTime(phase.start)}${Number.isFinite(phase.end) ? ` – ${sameDate ? clockFormat.format(phase.end) : atTime(phase.end)}` : phase.phase === 'recovery' ? ' – completion unconfirmed' : ' onward'}` : 'No scheduled change');
+      const openEnd = phase.phase !== 'recovery' ? ' onward' : phase.completion === 'measured' ? ' – confirmed by measurement'
+        : phase.completion === 'beyond-forecast' ? ' – beyond the forecast' : ' – completion unavailable';
+      const timing = element('time', Number.isFinite(phase.start) ? `${atTime(phase.start)}${Number.isFinite(phase.end) ? ` – ${sameDate ? clockFormat.format(phase.end) : atTime(phase.end)}` : openEnd}` : 'No scheduled change');
       if (Number.isFinite(phase.start)) timing.dateTime = new Date(phase.start).toISOString();
-      const description = phase.phase === 'recovery' ? `Includes checking indoor and stored heat against Normal heating. It does not mean continuous extra heating. ${Number.isFinite(phase.end) ? 'Completion time is an estimate.' : 'A reliable completion estimate is unavailable.'}`
+      const description = phase.phase === 'recovery' ? `Normal settings return and withheld heat is repaid; not continuous extra heating. ${Number.isFinite(phase.end) ? 'The end is a forecast.'
+        : phase.completion === 'measured' ? 'For a running cycle, completion is confirmed from measurements.'
+          : phase.completion === 'beyond-forecast' ? `Not complete before the forecast ends${Number.isFinite(summary?.evaluationEndAt) ? ` at ${atTime(summary.evaluationEndAt)}` : ''}.`
+            : 'A completion estimate is unavailable.'}`
         : phase.phase === 'reduction' ? 'Reduced space-heating demand; protection and required services remain.'
           : phase.phase === 'preheat' ? 'Builds warmth ahead of the reduction, within average limits.'
             : 'Normal heating demand.';
@@ -475,87 +589,134 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
     }
     $('heating-explorer-opportunities-section').hidden = !opportunities.children.length;
   }
-  function renderChart(result) {
-    const series = [result.current?.trajectory ?? [], result.scenario?.trajectory ?? []].map(points => points.filter(point => Number.isFinite(point.at) && Number.isFinite(point.indoorC)));
-    const bands = heatingUncertaintyBands(result.scenario?.trajectory);
+  /** One indoor-average chart. `series` lists [summary, style] in drawing
+   * order; the last is the primary path whose allowance and treatment
+   * windows are shaded. Normal heating stays the shared reference path. */
+  function renderChart({ figure: figureId, plot: plotId, uncertainty: uncertaintyId }, series, referenceC) {
+    const usable = point => Number.isFinite(point?.at) && Number.isFinite(point?.indoorC);
+    // Unavailable points stay in the path data so the line breaks there.
+    // A reference path without a usable forecast is left out; the chart needs only its primary path.
+    const paths = series.map(([summary, style], index) => ({ style, primary: index === series.length - 1, raw: summary?.trajectory ?? [],
+      points: (summary?.trajectory ?? []).filter(usable) })).filter(path => path.primary || path.points.length >= 2);
+    const primary = series.at(-1)?.[0];
+    const bands = heatingUncertaintyBands(primary?.trajectory);
     const allowanceAvailable = point => Number.isFinite(point.uncertaintyC) && point.uncertaintyC >= 0;
-    const uncertaintyMissing = series[1].some(point => !allowanceAvailable(point));
+    const uncertaintyMissing = paths.at(-1)?.points.some(point => !allowanceAvailable(point));
     const allowanceLabel = !bands.length ? 'Model uncertainty allowance unavailable'
-      : uncertaintyMissing ? 'Shaded: available model uncertainty allowance; gaps are unknown'
-        : 'Shaded: model uncertainty allowance';
-    $('heating-explorer-chart-uncertainty').textContent = allowanceLabel;
-    const figure = $('heating-explorer-chart'); figure.hidden = series.some(points => points.length < 2);
-    $('heating-explorer-chart-plot').replaceChildren();
+      : uncertaintyMissing ? 'Shaded band: available model uncertainty allowance; gaps are unknown'
+        : 'Shaded band: model uncertainty allowance';
+    $(uncertaintyId).textContent = allowanceLabel;
+    const figure = $(figureId); figure.hidden = !paths.at(-1) || paths.at(-1).points.length < 2;
+    const keys = style => figure.querySelectorAll(`.heating-chart-${style}`);
+    for (const key of keys('reference')) key.hidden = !Number.isFinite(referenceC);
+    for (const style of ['normal', 'current']) for (const key of keys(style)) key.hidden = !paths.some(path => path.style === style);
+    for (const key of keys('window')) key.hidden = !primary?.schedule;
+    $(plotId).replaceChildren();
     if (figure.hidden) return;
-    const all = series.flat(), start = Math.min(...all.map(point => point.at)), end = Math.max(...all.map(point => point.at));
-    const width = Math.max(250, $('heating-explorer-chart-plot').clientWidth || 748), plotEnd = width - 18;
-    const low = Math.floor((Math.min(...all.map(point => allowanceAvailable(point) ? point.indoorC - point.uncertaintyC : point.indoorC)) - .2) * 2) / 2;
-    const high = Math.ceil((Math.max(...all.map(point => allowanceAvailable(point) ? point.indoorC + point.uncertaintyC : point.indoorC)) + .2) * 2) / 2;
-    const x = at => 40 + (at - start) / Math.max(1, end - start) * (plotEnd - 40);
+    const all = paths.flatMap(path => path.points), start = Math.min(...all.map(point => point.at)), end = Math.max(...all.map(point => point.at));
+    const values = all.flatMap(point => allowanceAvailable(point) && paths.at(-1).points.includes(point)
+      ? [point.indoorC - point.uncertaintyC, point.indoorC + point.uncertaintyC] : [point.indoorC]);
+    if (Number.isFinite(referenceC)) values.push(referenceC);
+    const low = Math.floor((Math.min(...values) - .2) * 2) / 2, high = Math.ceil((Math.max(...values) + .2) * 2) / 2;
+    const width = Math.max(250, $(plotId).clientWidth || 748), plotEnd = width - 18;
+    const x = at => 40 + (Math.min(end, Math.max(start, at)) - start) / Math.max(1, end - start) * (plotEnd - 40);
     const y = c => 164 - (c - low) / Math.max(.5, high - low) * 144;
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', `0 0 ${width} 196`); svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', `Predicted indoor average for the current plan and your scenario, from ${decimal(low)} to ${decimal(high)} degrees. ${allowanceLabel}. The predicted indoor-average extremes are listed below.`);
+    svg.setAttribute('aria-label', `Predicted indoor average for ${paths.map(({ style }) => ({ normal: 'Normal heating', current: 'the current plan', scenario: 'your scenario' })[style]).join(', ')}, from ${decimal(low)} to ${decimal(high)} degrees, ${period(start, end)}. ${allowanceLabel}. The figures above list the extremes.`);
     const part = (tag, attributes, text) => {
       const node = document.createElementNS(svg.namespaceURI, tag);
       for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
       if (text != null) node.textContent = text; svg.append(node); return node;
     };
+    // Treatment windows of the primary path, as in the phase timeline.
+    const schedule = primary?.schedule;
+    for (const [from, to, color] of schedule ? [[schedule.preheatStart, schedule.preheatEnd, 'var(--chart-firewood)'],
+      [schedule.reductionStart, schedule.reductionEnd, 'var(--chart-outdoor)']] : []) {
+      if (!(to > from) || to <= start || from >= end) continue;
+      part('rect', { x: x(from), y: 20, width: Math.max(1, x(to) - x(from)), height: 144, fill: color, opacity: '.08' });
+    }
     for (let tick = 0; tick <= 3; tick++) {
       const value = low + (high - low) * tick / 3;
       part('line', { x1: 40, x2: plotEnd, y1: y(value), y2: y(value), stroke: 'var(--grid)', 'stroke-width': 1 });
       part('text', { x: 32, y: y(value) + 4, fill: 'var(--muted)', 'text-anchor': 'end', 'font-size': 10 }, `${value.toFixed(1)}°`);
     }
+    if (Number.isFinite(referenceC)) part('line', { x1: 40, x2: plotEnd, y1: y(referenceC), y2: y(referenceC),
+      stroke: 'var(--muted)', 'stroke-width': 1, 'stroke-dasharray': '10 5', opacity: '.55', 'vector-effect': 'non-scaling-stroke' });
     for (const points of bands) {
       const band = [...points.map(point => `${x(point.at)},${y(point.indoorC + point.uncertaintyC)}`),
         ...[...points].reverse().map(point => `${x(point.at)},${y(point.indoorC - point.uncertaintyC)}`)];
       part('polygon', { points: band.join(' '), fill: 'var(--chart-indoor)', opacity: '.12' });
     }
-    [result.current?.trajectory ?? [], result.scenario?.trajectory ?? []].forEach((points, index) => {
+    const styles = { normal: { stroke: 'var(--muted)', 'stroke-width': 2, 'stroke-dasharray': '1.5 3.5', 'stroke-linecap': 'round' },
+      current: { stroke: 'var(--muted)', 'stroke-width': 2, 'stroke-dasharray': '6 4' },
+      scenario: { stroke: 'var(--chart-indoor)', 'stroke-width': 2.5 } };
+    for (const { raw, style } of paths) {
       let connected = false;
-      const path = points.map(point => {
-        if (!Number.isFinite(point.at) || !Number.isFinite(point.indoorC)) { connected = false; return ''; }
+      const path = raw.map(point => {
+        if (!usable(point)) { connected = false; return ''; }
         const command = connected ? 'L' : 'M'; connected = true;
         return `${command}${x(point.at).toFixed(1)},${y(point.indoorC).toFixed(1)}`;
       }).filter(Boolean).join(' ');
-      part('path', { d: path, fill: 'none', stroke: index ? 'var(--chart-indoor)' : 'var(--muted)', 'stroke-width': index ? 2.5 : 2, 'stroke-dasharray': index ? 'none' : '5 4', 'vector-effect': 'non-scaling-stroke' });
-    });
+      part('path', { d: path, fill: 'none', 'vector-effect': 'non-scaling-stroke', ...styles[style] });
+    }
     for (let tick = 0; tick <= 4; tick++) {
       const at = start + (end - start) * tick / 4;
-      part('text', { x: x(at), y: 187, fill: 'var(--muted)', 'text-anchor': tick === 4 ? 'end' : 'middle', 'font-size': 10 }, clockFormat.format(at));
+      part('text', { x: x(at), y: 187, fill: 'var(--muted)', 'text-anchor': tick === 4 ? 'end' : tick ? 'middle' : 'start', 'font-size': 10 }, tickFormat.format(at));
     }
-    $('heating-explorer-chart-plot').append(svg);
+    $(plotId).append(svg);
   }
-  function renderBreakdown(result) {
+  /** Columns are [title, summary]; Normal heating is the reference column. */
+  function renderBreakdown(id, columns) {
     const table = element('table', null, 'heating-explorer-table');
     const head = element('thead'), titles = element('tr');
-    for (const title of ['Model estimate', 'Current plan', 'Your scenario']) { const th = element('th', title); th.scope = 'col'; titles.append(th); }
+    for (const title of ['Model estimate', ...columns.map(([title]) => title)]) { const th = element('th', title); th.scope = 'col'; titles.append(th); }
     head.append(titles); table.append(head); const body = element('tbody');
     const unit = (value, suffix) => Number.isFinite(value) ? `${decimal(value)} ${suffix}` : 'Unavailable';
-    const room = value => value ? `${value.label ?? humanize(value.id)} · ${unit(value.valueC, '°C')}${Number.isFinite(value.at) ? ` · ${atTime(value.at)}` : ''}` : 'Unavailable';
+    const room = value => value ? `${unit(value.valueC, '°C')}${Number.isFinite(value.at) ? ` · ${atTime(value.at)}` : ''}` : 'Unavailable';
+    const reference = summary => summary.origin === 'normal';
     const fields = [
-      ['Saving vs normal heating', summary => money(summary.estimatedBenefitCents)],
-      ['Adverse-case saving vs normal', summary => money(summary.lowerBenefitCents)],
+      ['Cycle', summary => reference(summary) ? 'None (reference)' : capitalized(heatingCycleDescription(summary) ?? 'None')],
+      ['Saving vs Normal heating', summary => reference(summary) ? '—' : money(summary.estimatedBenefitCents)],
+      ['Adverse-case saving vs Normal', summary => reference(summary) ? '—' : money(summary.lowerBenefitCents)],
       ['Space-heating cost, including remaining heat debt', summary => money(summary.outcomes?.costCents)],
       ['Space-heating electricity within forecast', summary => unit(summary.outcomes?.electricityKwh, 'kWh')],
-      ['Auxiliary heating electricity', summary => unit(summary.outcomes?.auxiliaryKwh, 'kWh')],
-      ['Recovery cost', summary => money(summary.outcomes?.recoveryCostCents)],
-      ['Recovery electricity', summary => unit(summary.outcomes?.recoveryEnergyKwh, 'kWh')],
-      ['Recovery auxiliary electricity', summary => unit(summary.outcomes?.recoveryAuxKwh, 'kWh')],
-      ['Estimated electricity for remaining heat debt', summary => unit(summary.outcomes?.terminalKwh, 'kWh')],
-      ['Remaining deficit cost estimate', summary => money(summary.outcomes?.terminalCostCents)],
-      ['Predicted recovery completion', summary => !summary.schedule ? 'Not needed'
-        : summary.outcomes?.completeRecoveryPredicted === false ? 'Beyond evaluated horizon' : atTime(summary.outcomes?.recoveredAt)],
+      ['Electric heater (auxiliary) electricity', summary => unit(summary.outcomes?.auxiliaryKwh, 'kWh')],
+      ['Recovery cost', summary => reference(summary) || !summary.schedule ? '—' : money(summary.outcomes?.recoveryCostCents)],
+      ['Recovery electricity', summary => reference(summary) || !summary.schedule ? '—' : unit(summary.outcomes?.recoveryEnergyKwh, 'kWh')],
+      ['Recovery electric heater electricity', summary => reference(summary) || !summary.schedule ? '—' : unit(summary.outcomes?.recoveryAuxKwh, 'kWh')],
+      ['Electricity to repay heat after the forecast', summary => unit(summary.outcomes?.terminalKwh, 'kWh')],
+      ['Cost of heat repaid after the forecast', summary => money(summary.outcomes?.terminalCostCents)],
+      ['Recovery to Normal', summary => !summary.schedule ? 'Not needed' : recoveryText(summary, { short: true })],
       ['Lowest indoor average', summary => room(summary.outcomes?.coldestIndoor)],
       ['Highest indoor average', summary => room(summary.outcomes?.warmestIndoor)],
-      ['Maximum rise above Normal', summary => unit(summary.outcomes?.maxIndoorRiseC, '°C')],
+      ['Largest drop below Normal reference', summary => unit(summary.outcomes?.maxIndoorDropC, '°C')],
+      ['Largest rise above Normal reference', summary => unit(summary.outcomes?.maxIndoorRiseC, '°C')],
       ['Temperature uncertainty allowance', summary => unit(summary.outcomes?.uncertaintyC, '°C')],
     ];
     for (const [label, value] of fields) {
       const row = element('tr'), title = element('th', label); title.scope = 'row';
-      row.append(title, element('td', value(result.current ?? {})), element('td', value(result.scenario ?? {}))); body.append(row);
+      row.append(title, ...columns.map(([, summary]) => element('td', value(summary ?? {})))); body.append(row);
     }
-    table.append(body); $('heating-explorer-breakdown').replaceChildren(table);
+    table.append(body); $(id).replaceChildren(table);
+  }
+  function metricCards(id, metrics) {
+    $(id).replaceChildren(...metrics.map(metric => {
+      const card = element('div', null, 'heating-explorer-metric');
+      if (metric.primary) card.dataset.primary = 'true';
+      if (metric.secondary) card.dataset.secondary = 'true';
+      card.append(element('span', metric.label), element('strong', metric.value), element('small', metric.detail));
+      return card;
+    }));
+  }
+  /** Charts need laid-out widths, so they redraw on resize as well. */
+  function drawCharts(result) {
+    if (!result) return;
+    const referenceC = (result.current ?? result.normal)?.outcomes?.coldestIndoor?.referenceC;
+    renderChart({ figure: 'heating-explorer-current-chart', plot: 'heating-explorer-current-chart-plot', uncertainty: 'heating-explorer-current-chart-uncertainty' },
+      result.current?.schedule ? [[result.normal, 'normal'], [result.current, 'scenario']] : [[result.normal ?? result.current, 'scenario']], referenceC);
+    if (result.previewId) renderChart({ figure: 'heating-explorer-chart', plot: 'heating-explorer-chart-plot', uncertainty: 'heating-explorer-chart-uncertainty' },
+      [[result.normal, 'normal'], [result.current, 'current'], [result.scenario, 'scenario']], referenceC);
   }
   function renderResult(result) {
     renderTrial(result);
@@ -568,25 +729,26 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
     $('heating-explorer-current-source').hidden = !result.current?.approvalId;
     $('heating-explorer-view-approval').hidden = !matchingApproval;
     $('heating-explorer-phase').textContent = phaseName(result.current?.phase ?? result.current?.action);
+    setText('heating-explorer-current-headline', heatingPlanOverview(result).headline);
     $('heating-explorer-reason').textContent = reasonsText(result.current?.reasons) || 'The controller rechecks this plan as conditions change.';
     timeline('heating-explorer-timeline', result.current);
+    metricCards('heating-explorer-current-metrics', heatingForecastMetrics(result));
+    drawCharts(result);
+    const fresh = heatingFreshCalculationNote(result);
+    setText('heating-explorer-fresh-note', fresh); $('heating-explorer-fresh-note').hidden = !fresh;
+    renderBreakdown('heating-explorer-current-breakdown', result.current?.schedule
+      ? [['Normal heating', result.normal], ['Current plan', result.current]] : [['Normal heating', result.normal ?? result.current]]);
     renderConstraints('heating-explorer-constraints', result.current?.constraints, { selected: true });
     const limitations = $('heating-explorer-limitations'); limitations.replaceChildren();
     for (const limitation of result.limitations ?? []) limitations.append(element('li', limitation));
     $('heating-explorer-comparison-section').hidden = !result.previewId;
     if (!result.previewId) return;
     renderConstraints('heating-explorer-scenario-constraints', result.constraints);
-    setText('heating-explorer-comparison-summary', result.comparison?.changed
-      ? 'This calculation selects a different cycle from the current plan. Compare the benefit, indoor average and recovery together.'
-      : 'These limits do not change the selected plan in this comparison. Other constraints, evidence or the economic trade-off may still determine the choice.');
-    $('heating-explorer-metrics').replaceChildren();
-    for (const metric of heatingComparisonMetrics(result)) {
-      const card = element('div', null, 'heating-explorer-metric');
-      card.append(element('span', metric.label), element('strong', metric.value), element('small', metric.detail)); $('heating-explorer-metrics').append(card);
-    }
+    setText('heating-explorer-comparison-summary', heatingComparisonSummary(result));
+    metricCards('heating-explorer-metrics', heatingComparisonMetrics(result));
     timeline('heating-explorer-scenario-timeline', result.scenario);
     $('heating-explorer-scenario-evidence').textContent = heatingEvidenceText(result.evidence);
-    renderChart(result); renderBreakdown(result);
+    renderBreakdown('heating-explorer-breakdown', [['Normal heating', result.normal], ['Current plan', result.current], ['Your scenario', result.scenario]]);
     const illustrative = result.illustrative;
     $('heating-explorer-illustrative').hidden = !illustrative;
     $('heating-explorer-illustrative-description').textContent = illustrative ? `Illustrative ${illustrative.schedule ? `${decimal((illustrative.schedule.reductionEnd - illustrative.schedule.reductionStart) / hour)} h reduction` : 'prediction'} only · ${illustrative.extrapolated ? 'Outside demonstrated coverage. ' : ''}${Number.isFinite(illustrative.outcomes?.maxIndoorDropC) ? `Largest predicted average drop ${decimal(illustrative.outcomes.maxIndoorDropC)} °C. ` : ''}${Number.isFinite(illustrative.estimatedBenefitCents) ? `Estimated saving vs normal heating ${money(illustrative.estimatedBenefitCents)}. ` : ''}${reasonsText(illustrative.reasons)}` : '';
@@ -644,12 +806,11 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
     const context = [status?.input === 'simulated' ? 'Simulated installation: all conditions and outcomes are synthetic.' : '',
       status?.automation?.home?.enabled === false ? 'Automatic control is paused. Heating can continue. Exploring does not enable automatic control.' : '',
       result.indoorInput?.estimated ? `The captured indoor average includes an estimate for one unavailable room, retaining its configured weight.${Number.isFinite(result.indoorInput.uncertaintyC) ? ` Its starting uncertainty allowance is ±${decimal(result.indoorInput.uncertaintyC)} °C.` : ' Its uncertainty allowance is unavailable.'} This estimate adds no learning evidence.` : '',
-      result.currentDiffersFromRecalculation ? 'The currently selected plan has been retained. A fresh calculation with the same limits can differ; comparisons use the selected plan.' : '',
       state.stale ? 'Conditions may have changed. Refresh before comparing or applying; this preview keeps its original inputs.' : ''].filter(Boolean).join(' ');
     setText('heating-explorer-context', context); $('heating-explorer-context').hidden = !context;
     const admin = status?.webAccess?.role === 'admin';
     const canApply = admin && !busy && !state.dirty && !state.stale && !!result.previewId && result.application?.allowed === true;
-    $('heating-explorer-apply').disabled = !canApply;
+    setControlDisabled($('heating-explorer-apply'), !canApply);
     $('heating-explorer-apply').textContent = result.application?.replacesApprovalId ? 'Replace approved cycle' : 'Approve one cycle';
     $('heating-explorer-apply').hidden = !admin;
     $('heating-explorer-application-help').textContent = [!admin ? 'Family can explore. Admin sign-in is required to apply a scenario.' : '',
@@ -657,7 +818,7 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
         : state.dirty ? 'Compare your edited limits before approval.' : result.application?.reason ?? ''].filter(Boolean).join(' ');
     const trial = result.activeTrial;
     $('heating-explorer-cancel').hidden = !admin || !validTrial(trial);
-    $('heating-explorer-cancel').disabled = busy;
+    setControlDisabled($('heating-explorer-cancel'), busy);
     if (state.stale && !wasStale) $('heating-explorer-context').setAttribute('role', 'status');
     wasStale = state.stale;
   }
@@ -726,7 +887,7 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
       $('heating-explorer-comparison-section').style.scrollMarginTop = margin;
       $('heating-explorer-form').style.scrollMarginTop = margin;
       $('heating-simulator-title').style.scrollMarginTop = margin;
-      if (dialog.open && renderedResult?.previewId) renderChart(renderedResult);
+      if (dialog.open && renderedResult) drawCharts(renderedResult);
     });
     observer.observe(dialog);
     observer.observe(dialog.querySelector('.heating-explorer-header'));
