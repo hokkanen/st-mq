@@ -22,7 +22,7 @@ The window follows one reading order:
   Normal heating and the Normal reference. When a fresh calculation with unchanged
   limits would choose a different cycle, a note names that cycle and its saving.
   **Forecast details** lists energy, recovery and indoor figures for Normal
-  heating and the plan. **What shapes this plan** shows that plan's effective
+  heating and the plan. **Limits & evidence for the current plan** shows that plan's effective
   limits and evidence, including any approved overrides.
 - **Explore different limits** contains suggestions, editable limits, the scenario
   comparison and its approval action. **Limits & evidence for this scenario**

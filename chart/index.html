@@ -1682,17 +1682,17 @@ G_warming = G / 2</code>
       <section id="heating-explorer-current-section" class="heating-explorer-section" aria-labelledby="heating-current-title">
         <div class="heating-explorer-section-heading"><h3 id="heating-current-title">Current plan</h3><span id="heating-explorer-phase" class="heating-explorer-tag"></span></div>
         <p id="heating-explorer-current-headline" class="heating-explorer-headline"></p>
+        <p id="heating-explorer-reason" class="muted" hidden></p>
         <p id="heating-explorer-current-source" class="muted"></p>
         <button id="heating-explorer-view-approval" class="secondary-button" type="button" hidden>View approved cycle</button>
         <ol id="heating-explorer-timeline" class="heating-explorer-timeline" aria-label="Current planned heating phases"></ol>
-        <h4 class="heating-explorer-subheading">Forecast for this plan</h4>
+        <h4 class="heating-explorer-subheading">Forecast against Normal heating</h4>
         <div id="heating-explorer-current-metrics" class="heating-explorer-metrics heating-explorer-forecast"></div>
-        <figure id="heating-explorer-current-chart" class="heating-explorer-chart" hidden><div id="heating-explorer-current-chart-plot"></div><figcaption><span class="heating-chart-key heating-chart-scenario">Current plan</span><span class="heating-chart-key heating-chart-normal">Normal heating</span><span class="heating-chart-key heating-chart-reference">Normal reference</span><span class="heating-chart-key heating-chart-window">Preheat / reduction window</span><span id="heating-explorer-current-chart-uncertainty"></span><span>Predicted indoor average · Finnish local time</span></figcaption></figure>
+        <figure id="heating-explorer-current-chart" class="heating-explorer-chart" hidden><div id="heating-explorer-current-chart-plot"></div><figcaption><span class="heating-chart-key heating-chart-scenario">Current plan</span><span class="heating-chart-key heating-chart-normal">Normal heating</span><span class="heating-chart-key heating-chart-reference">Normal reference</span><span class="heating-chart-key heating-chart-window">Preheat / reduction</span><span id="heating-explorer-current-chart-uncertainty"></span><span>Predicted indoor average · Finnish local time</span></figcaption></figure>
         <p id="heating-explorer-fresh-note" class="heating-explorer-note" hidden></p>
-        <p id="heating-explorer-reason" class="muted"></p>
-        <details class="heating-explorer-breakdown heating-explorer-advanced heating-explorer-plan-context"><summary>Forecast details: energy, recovery &amp; indoor average</summary><div id="heating-explorer-current-breakdown" class="heating-explorer-table-wrap"></div></details>
+        <details class="heating-explorer-breakdown heating-explorer-advanced heating-explorer-plan-context"><summary>Forecast details: Normal heating &amp; current plan</summary><div id="heating-explorer-current-breakdown" class="heating-explorer-table-wrap"></div></details>
         <details id="heating-explorer-current-context" class="heating-explorer-advanced heating-explorer-plan-context">
-          <summary id="heating-constraints-title">What shapes this plan</summary>
+          <summary id="heating-constraints-title">Limits &amp; evidence for the current plan</summary>
           <p class="muted">Effective limits and available evidence for the selected plan at capture. Scenario edits below leave this plan unchanged.</p>
           <ul id="heating-explorer-constraints" class="heating-explorer-constraints"></ul>
         </details>
@@ -1715,34 +1715,35 @@ G_warming = G / 2</code>
               <div id="heating-explorer-learning-controls" class="heating-explorer-controls"></div>
             </fieldset>
           </details>
-          <div class="heating-explorer-actions"><button id="heating-explorer-calculate" type="submit">Compare scenario</button><button id="heating-explorer-reset" type="button" class="secondary-button">Reset to configured limits</button></div>
+          <div class="heating-explorer-actions"><button id="heating-explorer-calculate" type="submit">Compare scenario</button><button id="heating-explorer-reset" type="button" class="secondary-button">Reset to captured baseline</button></div>
         </form>
         <p id="heating-explorer-dirty" class="muted" role="status" hidden>Limits changed. Compare again to update the estimates.</p>
         <div id="heating-explorer-comparison-section" class="heating-explorer-comparison" aria-labelledby="heating-comparison-title" hidden>
           <div class="heating-explorer-section-heading"><h4 id="heating-comparison-title">Review your scenario</h4><span class="heating-explorer-tag">Model estimates</span></div>
-          <p id="heating-explorer-comparison-summary" role="status" aria-live="polite"></p>
-          <div id="heating-explorer-metrics" class="heating-explorer-metrics"></div>
+          <p id="heating-explorer-comparison-summary" class="heating-explorer-headline" role="status" aria-live="polite"></p>
           <ol id="heating-explorer-scenario-timeline" class="heating-explorer-timeline" aria-label="Hypothetical heating phases"></ol>
-          <figure id="heating-explorer-chart" class="heating-explorer-chart" hidden><div id="heating-explorer-chart-plot"></div><figcaption><span class="heating-chart-key heating-chart-scenario">Your scenario</span><span class="heating-chart-key heating-chart-current">Current plan</span><span class="heating-chart-key heating-chart-normal">Normal heating</span><span class="heating-chart-key heating-chart-reference">Normal reference</span><span class="heating-chart-key heating-chart-window">Scenario preheat / reduction</span><span id="heating-explorer-chart-uncertainty">Shaded band: model uncertainty allowance</span><span>Predicted indoor average · Finnish local time</span></figcaption></figure>
+          <h5 class="heating-explorer-subheading">Compared with the current plan</h5>
+          <div id="heating-explorer-metrics" class="heating-explorer-metrics"></div>
+          <figure id="heating-explorer-chart" class="heating-explorer-chart" hidden><div id="heating-explorer-chart-plot"></div><figcaption><span class="heating-chart-key heating-chart-scenario">Your scenario</span><span class="heating-chart-key heating-chart-current">Current plan</span><span class="heating-chart-key heating-chart-normal">Normal heating</span><span class="heating-chart-key heating-chart-reference">Normal reference</span><span class="heating-chart-key heating-chart-window">Scenario preheat / reduction</span><span id="heating-explorer-chart-uncertainty"></span><span>Predicted indoor average · Finnish local time</span></figcaption></figure>
           <p id="heating-explorer-scenario-evidence" class="heating-explorer-note"></p>
+          <details class="heating-explorer-breakdown heating-explorer-advanced heating-explorer-plan-context"><summary>Forecast details: Normal heating, current plan &amp; your scenario</summary><div id="heating-explorer-breakdown" class="heating-explorer-table-wrap"></div></details>
           <details id="heating-explorer-scenario-context" class="heating-explorer-advanced heating-explorer-plan-context">
             <summary>Limits &amp; evidence for this scenario</summary>
             <p class="muted">These diagnostics describe the scenario search. A reached limit alone does not establish that changing it would improve the plan.</p>
             <ul id="heating-explorer-scenario-constraints" class="heating-explorer-constraints"></ul>
           </details>
-          <details class="heating-explorer-breakdown heating-explorer-advanced heating-explorer-plan-context"><summary>Forecast details: Normal heating, current plan &amp; your scenario</summary><div id="heating-explorer-breakdown" class="heating-explorer-table-wrap"></div></details>
           <details id="heating-explorer-illustrative" class="heating-explorer-advanced heating-explorer-plan-context" hidden>
             <summary>Illustration only: using the full duration limit</summary>
             <p id="heating-explorer-illustrative-description"></p>
             <p class="muted">This illustration is separate from the scenario above and cannot be approved.</p>
           </details>
           <div id="heating-explorer-application" class="heating-explorer-application">
-            <h4>Approve this cycle</h4>
+            <h4>Approve this scenario for one cycle</h4>
             <p id="heating-explorer-application-summary"></p>
-            <p id="heating-explorer-application-help" class="muted"></p>
             <dl id="heating-explorer-application-dates" class="heating-explorer-facts heating-explorer-trial-dates"></dl>
             <p class="muted">Approval authorizes one cycle, including while Home automatic control is paused or disabled. Saved choices and configured defaults stay unchanged. Current equipment readiness, native protection and independent manual actions still apply.</p>
-            <button id="heating-explorer-apply" data-admin-only data-write-control type="button" disabled>Approve one heating cycle</button>
+            <p id="heating-explorer-application-help" class="heating-explorer-blocked" role="status" hidden></p>
+            <button id="heating-explorer-apply" data-admin-only data-write-control type="button" aria-describedby="heating-explorer-application-help" disabled>Approve one cycle</button>
           </div>
         </div>
       </section>

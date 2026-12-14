@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHeatingExplorerState, heatingComparisonMetrics, heatingComparisonSummary, heatingPlanOverview, heatingForecastMetrics, heatingFreshCalculationNote, heatingUncertaintyBands, heatingEvidenceText, heatingApprovalText, heatingTrialDetails } from '../chart/heating-explorer.js';
+import { createHeatingExplorerState, heatingComparisonMetrics, heatingComparisonSummary, heatingPlanOverview, heatingForecastMetrics, heatingFreshCalculationNote, heatingDuration, heatingTimeTicks, heatingUncertaintyBands, heatingEvidenceText, heatingApprovalText, heatingTrialDetails } from '../chart/heating-explorer.js';
 
 const now = Date.parse('2026-09-30T09:00:00Z');
 test('one-cycle details separate authorization, execution and missing recovery evidence', () => {
@@ -100,7 +100,7 @@ test('comparison labels distinguish unchanged-limit replanning and suppress roun
       comparison: { additionalBenefitCents: -.01, additionalIndoorDropC: change } });
     assert.equal(metrics[0].value, '€0.00');
     assert.match(metrics[0].detail, /Fresh calculation with unchanged limits/);
-    assert.match(metrics[3].detail, /change 0 °C$/);
+    assert.match(metrics[3].detail, /change 0 °C\.$/);
     assert.doesNotMatch(metrics[4].detail, /reviewed/);
   }
   assert.equal(heatingComparisonMetrics({ comparison: { additionalBenefitCents: -8 } })[0].value, '−€0.08');
@@ -460,7 +460,7 @@ test('cycle approval explains paid trials, modeled exposure and its separate con
   const text=heatingApprovalText({controls:[{key:'maxTrialCostCents',value:150}],learningContext:{allowanceBasis:'reviewed-one-cycle'},scenario:{trial:true,
     estimatedBenefitCents:-25,trialExposureCents:40,outcomes:{maxIndoorDropC:1.25}}});
   assert.match(text,/extra cost.*€0.25/);assert.match(text,/exposure €0.40.*€1.50/);
-  assert.match(text,/drop below Normal: 1.25 °C/);assert.match(text,/even if Home automation is paused or disabled/);
+  assert.match(text,/drop below the Normal reference: 1.25 °C/);assert.match(text,/even if Home automation is paused or disabled/);
   assert.match(text,/saved choices and configured defaults stay unchanged/);
 });
 
@@ -495,29 +495,95 @@ test('a running cycle compared with a later fresh choice names both cycles and w
   const result = { snapshotAt: capture, changedKeys: [], currentDiffersFromRecalculation: true, current, scenario, refreshedCurrent: scenario,
     normal: { origin: 'normal', outcomes: outcomes(0, 21.3) }, comparison: { changed: true, additionalBenefitCents: -32, additionalIndoorDropC: -.06 } };
   const overview = heatingPlanOverview(result);
-  assert.equal(overview.headline, 'Cycle running since 14 Dec, 14:00.');
+  assert.equal(overview.headline, 'Reduction is under way until 14 Dec, 22:00.');
   const forecast = heatingForecastMetrics(result);
-  assert.deepEqual(forecast.map(metric => metric.label), ['Estimated saving vs Normal heating', 'Lowest indoor average', 'Space-heating electricity', 'Recovery to Normal']);
+  assert.deepEqual(forecast.map(metric => metric.label), ['Saving vs Normal heating', 'Lowest indoor average', 'Space-heating electricity', 'Recovery to Normal']);
   assert.equal(forecast[0].value, '€0.39');
-  assert.match(forecast[0].detail, /^Forecast 14 Dec, 14:30 – 16 Dec, 00:00\. Hours of this cycle before 14:30 are excluded; its recorded assessment covers them\./);
+  assert.equal(forecast[0].detail, 'Forecast 14 Dec, 14:30 – 16 Dec, 00:00. Earlier hours of this cycle (before 14:30) are excluded; its recorded assessment covers them. Adverse case: €0.30 saving.');
   assert.match(forecast[1].detail, /0\.25 °C below the 21\.42 °C Normal reference/);
   assert.match(forecast[2].detail, /Normal heating 21\.3 kWh over the same period/);
-  assert.equal(forecast[3].value, 'Measured');
-  assert.match(forecast[3].detail, /confirmed from measured room temperatures/);
+  assert.equal(forecast[3].value, 'After the reduction');
+  assert.match(forecast[3].detail, /confirmed from measured indoor temperature and stored heat, not re-forecast/);
   assert.match(heatingFreshCalculationNote(result), /would choose reduction 15 Dec, 16:00 – 22:00, saving €0\.07 against Normal heating/);
   const summary = heatingComparisonSummary(result);
-  assert.match(summary, /Current plan: reduction 14 Dec, 14:00 – 22:00, already running\./);
-  assert.match(summary, /selects reduction 15 Dec, 16:00 – 22:00 instead/);
-  assert.match(summary, /ending the running reduction at the capture time/);
+  assert.match(summary, /^Current plan: reduction 14 Dec, 14:00 – 22:00, under way\. Your scenario: reduction 15 Dec, 16:00 – 22:00\./);
+  assert.match(summary, /Choosing the scenario would end the running reduction at the capture time\.$/);
   const metrics = heatingComparisonMetrics(result);
   assert.equal(metrics[0].value, '−€0.32');
   assert.equal(metrics[0].primary, true);
-  assert.deepEqual(metrics.slice(1, 3).map(metric => metric.value), ['€0.07', '€0.39']);
+  assert.deepEqual(metrics.slice(1, 3).map(metric => [metric.label, metric.value]),
+    [['Your scenario: saving vs Normal heating', '€0.07'], ['Current plan: saving vs Normal heating', '€0.39']]);
+  assert.equal(metrics[1].detail, 'Adverse case: €0.03 saving.');
+  assert.match(metrics[2].detail, /^Under way\. Earlier hours of this cycle \(before 14:30\) are excluded/);
   assert.match(metrics[4].detail, /^Current plan 8 h\./);
   // A loss is named as extra cost instead of a negative saving.
   const losing = heatingForecastMetrics({ ...result, current: { ...current, estimatedBenefitCents: -148 } });
-  assert.equal(losing[0].label, 'Estimated extra cost vs Normal heating');
+  assert.equal(losing[0].label, 'Extra cost vs Normal heating');
   assert.equal(losing[0].value, '€1.48');
+});
+
+test('a cycle in recovery is described as recovering, and a fresh choice is the next opportunity rather than a replacement', () => {
+  const H = 3_600_000, start = Date.parse('2026-12-14T12:00:00Z'), capture = start + 1.75 * H, end = Date.parse('2026-12-15T22:00:00Z');
+  const reductionEnd = start + .75 * H;
+  const current = { origin: 'selected', phase: 'recovery', inProgress: true, treatmentStartAt: start,
+    schedule: { preheatStart: start, preheatEnd: start, reductionStart: start, reductionEnd },
+    evaluationStartAt: capture, evaluationEndAt: end, estimatedBenefitCents: -11, lowerBenefitCents: -15,
+    outcomes: { maxIndoorDropC: 0, electricityKwh: 20.2, auxiliaryKwh: .27, costCents: 405 },
+    phases: [{ phase: 'reduction', start, end: reductionEnd }, { phase: 'recovery', start: reductionEnd, end: null, completion: 'measured' }] };
+  const scenario = { origin: 'recalculated', evaluationStartAt: capture, evaluationEndAt: end, estimatedBenefitCents: 29, lowerBenefitCents: 7,
+    schedule: { preheatStart: start + 4 * H, preheatEnd: start + 4 * H, reductionStart: start + 4 * H, reductionEnd: start + 12 * H },
+    outcomes: { maxIndoorDropC: .07 }, phases: [{ phase: 'recovery', start: start + 12 * H, end: start + 15 * H, completion: 'estimated' }] };
+  const result = { snapshotAt: capture, changedKeys: [], currentDiffersFromRecalculation: true, current, scenario, refreshedCurrent: scenario,
+    comparison: { changed: true, additionalBenefitCents: 40, additionalIndoorDropC: .07 } };
+  assert.equal(heatingPlanOverview(result).headline, 'The reduction ended at 14 Dec, 14:45. Recovery to Normal heating is under way.');
+  const forecast = heatingForecastMetrics(result);
+  assert.deepEqual([forecast[0].label, forecast[0].value], ['Extra cost vs Normal heating', '€0.11']);
+  assert.match(forecast[0].detail, /Adverse case: €0\.15 extra cost\.$/);
+  assert.equal(forecast.at(-1).value, 'Under way');
+  const note = heatingFreshCalculationNote(result);
+  assert.match(note, /^Next opportunity: a fresh calculation with the same limits would choose reduction 14 Dec, 18:00 – 15 Dec, 02:00, saving €0\.29/);
+  assert.match(note, /A new cycle can follow once this recovery has finished\./);
+  assert.doesNotMatch(note, /stays selected/);
+  const summary = heatingComparisonSummary(result);
+  assert.match(summary, /^Current plan: recovering after reduction 14 Dec, 14:00 – 14:45\. Your scenario: reduction 14 Dec, 18:00 – 15 Dec, 02:00\./);
+  assert.match(summary, /The scenario’s cycle would follow the current recovery\.$/);
+  assert.doesNotMatch(summary, /end the running|already running/);
+  const metrics = heatingComparisonMetrics(result);
+  assert.equal(metrics[2].label, 'Current plan: extra cost vs Normal heating');
+  assert.match(metrics[2].detail, /^Recovery under way\./);
+  assert.equal(metrics[4].detail, 'Current plan 45 min. A maximum is permission, not a requested duration.');
+});
+
+test('durations use whole minutes and chart ticks fall on whole Finnish local hours', () => {
+  assert.deepEqual([.75, 8, 1.5, 0, NaN].map(heatingDuration), ['45 min', '8 h', '1 h 30 min', '0 min', 'Unavailable']);
+  const H = 3_600_000, start = Date.parse('2026-12-14T13:44:00Z'), end = Date.parse('2026-12-15T22:00:00Z');
+  const ticks = heatingTimeTicks(start, end, 6);
+  assert.ok(ticks.length >= 2 && ticks.length <= 6);
+  const local = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Helsinki', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const hours = ticks.map(at => local.format(at));
+  assert.ok(hours.every(text => text.endsWith(':00')), hours.join());
+  assert.equal(new Set(ticks.slice(1).map((at, index) => at - ticks[index])).size, 1, 'equal spacing');
+  assert.ok(ticks[0] >= start && ticks.at(-1) <= end);
+  assert.deepEqual(heatingTimeTicks(end, start), []);
+  assert.equal(heatingTimeTicks(start, start + 3 * H, 6).length, 3);
+});
+
+test('a capture that went stale during calculation is recalculated once before it is reported', async () => {
+  let reads = 0;
+  const state = createHeatingExplorerState({ clock: () => now, request: async () => {
+    reads++; return makeResult({ application: { allowed: false, reason: 'Compare a scenario before applying it.', needsRefresh: reads === 1 } });
+  } });
+  assert.equal(await state.load(), true);
+  assert.equal(reads, 2);
+  assert.equal(state.snapshot().stale, false);
+  let always = 0;
+  const persistent = createHeatingExplorerState({ clock: () => now, request: async () => {
+    always++; return makeResult({ application: { allowed: false, needsRefresh: true } });
+  } });
+  await persistent.load();
+  assert.equal(always, 2, 'one bounded retry');
+  assert.equal(persistent.snapshot().stale, true);
+  assert.match(persistent.snapshot().message, /Conditions changed during calculation/);
 });
 
 test('normal operation without a cycle shows its forecast cost and no recovery card', () => {
