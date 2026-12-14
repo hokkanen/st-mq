@@ -193,3 +193,29 @@ test('fresh-process checkpoint loading, one learning window and incremental pair
     assert.ok(Math.abs(results[1].rchar - results[0].rchar) < 4 * 1024 ** 2, 'read work follows the fitting set and changed rows');
     assert.ok(Math.abs(results[1].wchar - results[0].wchar) < 1024 ** 2, 'write work follows the fitting set and changed rows');
   });
+
+test('a cold cache worker saves prepared bodies beyond one transaction bound', async t => {
+  const { LearningCheckpointCache } = await import('../../src/app/learning-checkpoint-cache.js');
+  const { learningCheckpointDigest, validLearningCheckpoint } = await import('../../src/app/committed-learning.js');
+  const { sample, start, W } = await import('../helpers/recovery-fixture.js');
+  const directory = mkdtempSync(join(tmpdir(), 'stmq-cold-checkpoint-cache-'));
+  const store = new Store(join(directory, 'history.sqlite'));
+  const cache = new LearningCheckpointCache({ store, input: 'mqtt' });
+  t.after(async () => { await cache.close(); store.close(); rmSync(directory, { recursive: true, force: true }); });
+  sample(store, start + W);
+  const replayed = replayLearningJournal(store, 'mqtt', null, { rebuild: true, persistCheckpoint: false });
+  // An emptied cache with a full rolling window needs every body at once. The
+  // invented bodies together exceed the 64 MiB journal transaction bound.
+  const base = replayed.samples[0] ?? { timestamp: new Date(start + W).toISOString() };
+  const { checkpointDigest, ...value } = structuredClone(replayed);
+  value.samples = Array.from({ length: 72 }, (_, index) => ({ ...base, syntheticLineage: `${index}:${'x'.repeat(1_000_000)}` }));
+  value.checkpointDigest = learningCheckpointDigest(value);
+  assert.ok(bytes(value.samples) > 64 * 1024 * 1024);
+  assert.equal(cache.save(value), true);
+  await cache.flush();
+  assert.equal(cache.status().error, null, JSON.stringify(cache.status()));
+  assert.equal(cache.status().saved, 1);
+  const saved = store.getState('adaptive:mqtt');
+  assert.equal(saved.checkpointDigest, value.checkpointDigest);
+  assert.equal(validLearningCheckpoint(saved), true);
+});

@@ -227,6 +227,10 @@ changes from published 0.9.5.
   to 0.8 s; longer periods previously slowed down with every page).
 - Saving a learning cache or publishing a recovery no longer hashes the stored
   model a second time while the database writer is held.
+- An empty learning restart cache with a full fitting window, as after an
+  installation conversion, now saves its samples in bounded steps. It previously
+  exceeded the database transaction limit and failed on every attempt, leaving
+  restart to replay the whole learning history.
 
 ### Installation and compatibility
 

@@ -4,6 +4,11 @@ import { LEARNING_ALGORITHM, learningVersion, validLearningCheckpoint } from './
 import { sensorRevision } from './sensor-inputs.js';
 import { storageStep } from '../storage/worker-admission.js';
 import { takeImmutableValue } from '../domain/immutable.js';
+import { insertLearningCheckpointSamples, missingLearningCheckpointSampleGroups } from '../storage/learning-checkpoint-storage.js';
+
+// Each prepared-body group commits well within the journal's transaction bound,
+// including JSON escaping of the captured rows.
+const SAMPLE_GROUP_BYTES = 8 * 1024 * 1024;
 
 const cancelled = new Int32Array(workerData.cancellation);
 const writable = () => Atomics.load(cancelled, 0) === 0;
@@ -38,6 +43,13 @@ try {
       // Hash the complete candidate before taking SQLite's sole writer lock.
       // Immutable-boundary identity and current source fences are checked inside.
       if (!validLearningCheckpoint(checkpoint)) throw new Error('invalid checkpoint');
+      // A cold cache (for example after an installation conversion) can need
+      // more new bodies than one transaction admits. Store them ahead in bounded
+      // groups; the checkpoint transaction below adds only any remainder.
+      for (const rows of missingLearningCheckpointSampleGroups(store.db, checkpoint, SAMPLE_GROUP_BYTES)) {
+        if (!writable()) throw new Error('cancelled');
+        storageStep(() => store.transaction(() => insertLearningCheckpointSamples(store.db, rows)));
+      }
       status = storageStep(()=>store.transaction(() => {
         if (!writable()) return 'cancelled';
         if (store.checkpoint().databaseId !== fences.databaseId || store.learningEpoch(workerData.input) !== fences.epoch

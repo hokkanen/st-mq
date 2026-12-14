@@ -20,6 +20,16 @@ const fail = (integrity = false) => {
 /** Report a missing or damaged prepared sample with the integrity message. */
 export const failLearningCheckpointIntegrity = () => fail(true);
 const hash = payload => createHash('sha256').update(payload).digest('hex');
+// One prepared body encoding for both the manifest and bodies written ahead.
+const preparedSample = sample => {
+  if (!object(sample)) fail();
+  const payload = JSON.stringify(sample);
+  // Objects with a toJSON method must still normalize to a sample object.
+  // Serialized JSON parses to an object exactly when it starts with '{'.
+  if (typeof payload !== 'string') JSON.parse(payload);
+  if (payload.charCodeAt(0) !== 123) fail();
+  return payload;
+};
 const normalize = value => {
   let payload;
   try { payload = JSON.stringify(value); return JSON.parse(payload); }
@@ -115,12 +125,7 @@ export function encodeLearningCheckpoint(db, checkpoint, { onInsert } = {}) {
         || owner.samples.length > MAX_LEARNING_CHECKPOINT_REFERENCES - references) fail();
       references += owner.samples.length;
       result.sampleRefs = owner.samples.map(sample => {
-        if (!object(sample)) fail();
-        const payload = JSON.stringify(sample);
-        // Objects with a toJSON method must still normalize to a sample object.
-        // Serialized JSON parses to an object exactly when it starts with '{'.
-        if (typeof payload !== 'string') JSON.parse(payload);
-        if (payload.charCodeAt(0) !== 123) fail();
+        const payload = preparedSample(sample);
         const digest = hash(payload);
         bodies.set(digest, payload);
         return digest;
@@ -155,6 +160,56 @@ export function encodeLearningCheckpoint(db, checkpoint, { onInsert } = {}) {
     }
   }
   return result;
+}
+
+/** Prepared bodies a checkpoint needs that are not stored yet, in groups of at
+ * most maxBytes (a larger single body forms its own group). A storage worker
+ * commits these groups in separate bounded transactions before the checkpoint
+ * itself: a cold cache can need more bodies than one transaction admits. Bodies
+ * are immutable and shared, so one written ahead of a failed or superseded
+ * checkpoint is reused unchanged by a later one. */
+export function missingLearningCheckpointSampleGroups(db, checkpoint, maxBytes) {
+  if (!object(checkpoint) || !Number.isSafeInteger(maxBytes) || maxBytes <= 0) fail();
+  const bodies = new Map();
+  const collect = owner => {
+    if (!own(owner, 'samples')) return;
+    if (!Array.isArray(owner.samples)) fail();
+    for (const sample of owner.samples) {
+      const payload = preparedSample(sample);
+      bodies.set(hash(payload), payload);
+    }
+  };
+  collect(checkpoint);
+  if (own(checkpoint, 'episodeArchive')) {
+    if (!Array.isArray(checkpoint.episodeArchive)) fail();
+    for (const episode of checkpoint.episodeArchive) { if (!object(episode)) fail(); collect(episode); }
+  }
+  const missing = new Set(bodies.keys());
+  batches([...missing], (batch, placeholders) => {
+    for (const row of db.prepare(`SELECT digest FROM learning_checkpoint_samples WHERE digest IN (${placeholders})`).all(...batch))
+      missing.delete(row.digest);
+  });
+  const groups = [];
+  let group = [], bytes = 0;
+  for (const digest of missing) {
+    const payload = bodies.get(digest);
+    if (group.length && bytes + payload.length > maxBytes) { groups.push(group); group = []; bytes = 0; }
+    group.push({ digest, payload }); bytes += payload.length;
+  }
+  if (group.length) groups.push(group);
+  return groups;
+}
+
+/** Store one group from missingLearningCheckpointSampleGroups inside the
+ * caller's transaction; bodies another writer stored meanwhile are skipped. */
+export function insertLearningCheckpointSamples(db, rows) {
+  if (!db.isTransaction || !Array.isArray(rows)) fail();
+  const present = db.prepare('SELECT 1 FROM learning_checkpoint_samples WHERE digest=?');
+  const insert = db.prepare('INSERT INTO learning_checkpoint_samples(digest,payload) VALUES(?,?)');
+  for (const row of rows) {
+    if (!object(row) || typeof row.payload !== 'string' || hash(row.payload) !== row.digest) fail();
+    if (!present.get(row.digest)) insert.run(row.digest, row.payload);
+  }
 }
 
 /** Structural startup checks do not scan historical bodies. Full verification

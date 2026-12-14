@@ -345,8 +345,11 @@ their exact sample membership, including warmup windows and invalid endpoints.
 The shared bodies preserve the original normalized sensor/fireplace interpretation;
 loading never substitutes current configuration or current source selection.
 Indexed batches hydrate only the saved working set and verify each body's digest.
-Sample bodies and their cache manifest publish in the same transaction and
-replicate as ordinary changed rows. Required bodies must exist at the receiver's
+A cache manifest publishes in one transaction with any bodies it still lacks. A
+background cache save first stores new bodies in bounded transactions, so a cold
+cache with a full fitting window never exceeds the journal transaction bound; a
+body stored ahead of a failed or superseded manifest is reused unchanged. Bodies
+and manifests replicate as ordinary changed rows. Required bodies must exist at the receiver's
 checked base or arrive in its changed-row transfer before the target is accepted.
 Ordinary peer transfers can only insert these immutable bodies; protected rejoin
 owns their separate rewind/removal path and preserves divergent values in branch

@@ -613,7 +613,7 @@ export function* databaseOverviewQueries({ store, now = Date.now() }) {
     'Transaction patches have bounded retention. Durable checkpoint advancement releases older entries while required application history remains intact. Archived divergent evidence remains available for explicit recovery. These records are not additional measured observations.',
     journalTables.map(([table,label,description,retention,time])=>item(table,label,description,journalCounts[table], {
       retention, dateBasis: time==='NULL' ? 'no independent timestamps stored' : 'transaction time',
-      writeBehavior: table==='learning_checkpoint_samples' ? 'Once per distinct prepared sample value, atomically with checkpoint publication.'
+      writeBehavior: table==='learning_checkpoint_samples' ? 'Once per distinct prepared sample value, with or in bounded batches before the checkpoint that references it.'
         : table==='learning_checkpoints' ? 'Sparse replay caches saved at committed learning boundaries.'
         : retention==='derived' ? 'Maintained with the owning source record.' : 'Saved atomically with the transaction or explicit rejoin.',
       retentionDescription: ['learning_checkpoints','learning_checkpoint_samples'].includes(table)

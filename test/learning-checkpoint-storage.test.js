@@ -7,8 +7,8 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { Store, SCHEMA_VERSION, validateCurrentDatabase } from '../src/storage/store.js';
 import { encodeLearningCheckpoint, decodeLearningCheckpoint, learningCheckpointSampleReferences,
-  validateLearningCheckpointStorage, validateLearningCheckpointSample,
-  MAX_LEARNING_CHECKPOINT_REFERENCES } from '../src/storage/learning-checkpoint-storage.js';
+  validateLearningCheckpointStorage, validateLearningCheckpointSample, missingLearningCheckpointSampleGroups,
+  insertLearningCheckpointSamples, MAX_LEARNING_CHECKPOINT_REFERENCES } from '../src/storage/learning-checkpoint-storage.js';
 
 function fixture(t, file = false) {
   const directory = file ? mkdtempSync(join(tmpdir(), 'stmq-compact-checkpoint-')) : null;
@@ -263,4 +263,27 @@ test('direct codec callers must own an atomic writable boundary and onInsert rep
   store.transaction(() => encodeLearningCheckpoint(store.db, value, { onInsert: row => inserted.push(row) }));
   assert.equal(inserted.length, 1);
   assert.deepEqual(decodeLearningCheckpoint(store.db, compact), value);
+});
+
+test('bodies written ahead in bounded groups leave the checkpoint transaction only the remainder', t => {
+  const { store } = fixture(t);
+  const at = Date.parse('2026-01-01T00:00:00Z');
+  const active = Array.from({ length: 6 }, (_, index) => sample(at + index * 900_000));
+  const value = { ...checkpoint(active), episodeArchive: [{ id: 'invented-episode', samples: [active[0], sample(at - 900_000)] }] };
+  const one = Buffer.byteLength(JSON.stringify(active[1]));
+  const groups = missingLearningCheckpointSampleGroups(store.db, value, 2 * one);
+  assert.deepEqual(groups.map(group => group.length), [2, 2, 2, 1], 'distinct bodies are grouped within the byte bound');
+  assert.ok(groups.flat().every(row => Buffer.byteLength(row.payload) <= 2 * one));
+  // Another writer may store a body between grouping and insertion.
+  store.transaction(() => insertLearningCheckpointSamples(store.db, groups[0].slice(0, 1)));
+  for (const group of groups) store.transaction(() => insertLearningCheckpointSamples(store.db, group));
+  assert.equal(count(store), 7);
+  assert.deepEqual(missingLearningCheckpointSampleGroups(store.db, value, 2 * one), []);
+  store.setState('adaptive:test', value);
+  assert.equal(count(store), 7, 'the checkpoint reuses every body written ahead');
+  assert.deepEqual(store.getState('adaptive:test'), jsonValue(value));
+  assert.throws(() => insertLearningCheckpointSamples(store.db, groups[0]), { code: 'database_state_incompatible' },
+    'bodies are stored only inside a transaction');
+  assert.throws(() => store.transaction(() => insertLearningCheckpointSamples(store.db,
+    [{ digest: groups[0][0].digest, payload: groups[0][1].payload }])), { code: 'database_state_incompatible' });
 });
