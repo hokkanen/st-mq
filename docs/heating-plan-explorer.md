@@ -14,19 +14,24 @@ a failed refresh leaves that comparison stale and unavailable for approval.
 
 The window follows one reading order:
 
-- **Current plan** shows the captured controller selection: a one-line status,
-  its phase timeline, and **Forecast for this plan**: estimated saving (or extra
-  cost) against Normal heating with its forecast period and adverse case, the
-  lowest indoor average against the Normal reference, space-heating electricity
-  beside Normal heating, and recovery to Normal. A chart draws the plan beside
-  Normal heating and the Normal reference. When a fresh calculation with unchanged
-  limits would choose a different cycle, a note names that cycle and its saving.
-  **Forecast details** lists energy, recovery and indoor figures for Normal
-  heating and the plan. **Limits & evidence for the current plan** shows that plan's effective
-  limits and evidence, including any approved overrides.
+- **Current plan** shows the captured controller selection. Its header tag names
+  the phase now in force. A one-line status says what runs next; a specific
+  selection reason follows only when it adds to that status. Then come the phase
+  timeline and **Forecast against Normal heating**: saving or extra cost with its
+  forecast period and adverse case, the lowest indoor average against the Normal
+  reference, space-heating electricity beside Normal heating, and recovery to
+  Normal. A chart draws the plan beside Normal heating and the Normal reference.
+  When a fresh calculation with unchanged limits would choose a different cycle,
+  a note names that cycle and its saving; during recovery it is the next
+  opportunity, which can follow once recovery has finished. **Forecast details**
+  lists energy, recovery and indoor figures for Normal heating and the plan.
+  **Limits & evidence for the current plan** shows that plan's effective limits
+  and evidence, including any approved overrides.
 - **Explore different limits** contains suggestions, editable limits, the scenario
-  comparison and its approval action. **Limits & evidence for this scenario**
-  describes that search; its rejections never replace the selected plan's context.
+  comparison and its approval action. **Review your scenario** uses the same
+  reading order as the current plan: status, timeline, cards, chart, **Forecast
+  details**, then **Limits & evidence for this scenario**, which describes that
+  search; its rejections never replace the selected plan's context.
 - **Approved heating cycle** identifies an active approval. **Last approved
   heating cycle** identifies an earlier record, with its approval time and status.
   It follows exploration and is collapsed initially when no longer active.
@@ -38,7 +43,9 @@ the capture. Approval automatically loads the newly selected plan while keeping
 edited limits and the approval receipt. If that read fails, the approval remains
 saved and the old capture stays visibly stale; retry the read rather than
 approving again. Cancellation also automatically updates the selection. Reopening
-a stale capture updates it while preserving edited limits. **Update & compare**
+a stale capture updates it while preserving edited limits. A capture whose source
+evidence changed during its own calculation is recalculated once before it is
+shown as needing a refresh. **Update & compare**
 refreshes stale conditions and calculates the draft in one action. Expanding a
 record or switching to it preserves drafts. If source evidence changes while a
 comparison runs, calculation obtains a new capture and retries once with the
@@ -56,9 +63,9 @@ use Finnish local time. Recovery completion is an estimate, not a fixed command
 deadline. The predicted recovery period includes checking indoor and stored heat
 against Normal heating and a settling interval; it can include ordinary heating
 and does not mean continuous extra heating, even without a visible indoor drop.
-Once treatment has begun, the explorer shows recovery as **confirmed by
-measurement** rather than restarting the settling forecast from the current
-time. A fresh simulation without the executed prefix cannot establish recovery
+Once treatment has begun, recovery runs **onward** until measurements confirm
+Normal indoor temperature and stored heat; the explorer does not restart the
+settling forecast from the current time. A fresh simulation without the executed prefix cannot establish recovery
 of the original cycle. Its recovery cost and electricity estimates also remain
 unavailable. A scheduled cycle whose recovery is not complete before the
 forecast ends shows **beyond the forecast**; its remaining heat is priced at the
@@ -192,16 +199,21 @@ unchanged settings. When they differ, the comparison explicitly labels its
 additional saving as a fresh calculation with unchanged limits; that difference
 does not arise from edited limits.
 
-**Review your scenario** first names both cycles: the current plan (and whether
-it is already running) and the cycle the calculation selects. If the current
-cycle is running and the scenario selects a different one, following the
-scenario means ending the running reduction at the capture time. The cards show
-**Difference from current plan** (positive means the scenario is estimated to
-cost less), then each cycle's own saving against Normal heating, so the
-difference is always the gap between two stated figures. The largest drop below
-the Normal reference and the reduction duration follow. The chart draws the
-scenario, the current plan, Normal heating and the Normal reference; **Forecast
-details** lists all three side by side. Cost and energy cover modeled
+**Review your scenario** first names both cycles: the current plan (under way,
+recovering, or scheduled) and the cycle the calculation selects. If a preheat or
+reduction is running and the scenario selects a different cycle, choosing the
+scenario means ending it at the capture time; during recovery the scenario's
+cycle would follow that recovery. Under **Compared with the current plan** the
+cards show **Difference from current plan** (positive means the scenario is
+estimated to cost less), then each cycle's own saving or extra cost against
+Normal heating, so the difference is always the gap between two stated figures.
+The largest drop below the Normal reference and the reduction duration follow.
+The chart draws the scenario, the current plan, Normal heating and the Normal
+reference. Its temperature axis fits the predicted paths, so a wider model
+uncertainty band is cut off at the chart edge and the caption says so.
+**Forecast details** lists all three side by side. Approval dates appear only
+while approval is possible; otherwise the reason appears beside the unavailable
+**Approve one cycle** button. Cost and energy cover modeled
 space heating over the evaluated horizon, including recovery. Cost also includes
 an estimated cost for remaining thermal deficit; electricity totals exclude
 that unobserved tail and show its estimate separately. Hot-water demand and
