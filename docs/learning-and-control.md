@@ -659,9 +659,13 @@ initial cost. Missing inputs grant no new economic cancellation verdict.
 New-cycle selection and admission share paired stress scenarios for action and
 reference: heat response and loss ±15%, initial reserve/slab ±0.5 °C, compressor
 duty ±0.08, source electrical input within its operating-point allowance, and AUX
-exposure ±50%. A minimum savings uncertainty deduction is configurable and defaults
-to zero. It is a floor on the stress-case deduction, rather than an amount
-added on top of it. These cases are not
+exposure ±50%. That electrical allowance describes the planned space-heating
+operation: the normal supply target (30 °C where it is lower, as in the forecast
+itself) and a brine temperature not known in advance. The supply and brine readings
+at the moment of planning do not change it, because they drift to room temperature
+in a stopped pump and rise during hot-water charging. A minimum savings uncertainty
+deduction is configurable and defaults to zero. It is a floor on the stress-case
+deduction, rather than an amount added on top of it. These cases are not
 statistical confidence bounds. Forward temperature bounds begin with conditional
 trajectory error and add engineering allowances for the source estimate, unknown
 action, missing solar, fireplace response and optional slab. The separately

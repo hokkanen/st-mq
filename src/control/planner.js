@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { CYCLE_EVALUATION_CONTINUATION_VERSION, validateCycleEvaluationState } from '../domain/cycle-evaluation-state.js';
 export { CYCLE_EVALUATION_CONTINUATION_VERSION } from '../domain/cycle-evaluation-state.js';
 import { MIN_PHASE_EPISODES, initialAdaptiveModel, THERMAL_PARAMETER_BOUNDS, thermalStepper, predictEquipmentDuty, thermalEvidenceReady, actionEvidenceReady, thermalUncertaintyC, fireplaceEvidenceReady, fireplaceGainUncertainty, equipmentResponseEstimate, forecastEvidence } from './adaptive-learning.js';
-import { estimateHeatPumpPerformance, hydronicGain, planningSupplyC } from '../domain/heat-pump-performance.js';
+import { estimateHeatPumpPerformance, hydronicGain, planningElectricalUncertainty, planningSupplyC } from '../domain/heat-pump-performance.js';
 import { heatingStrategy, heatingEconomics } from '../domain/heating-strategy.js';
 import { CONTROL_DEFAULTS, COMFORT_DEFAULTS } from '../app/config.js';
 import { nativeRecoveryDelayHours, recoveryTreatmentKey, RECOVERY_START_TREATMENT_SUFFIX } from '../domain/recovery-start.js';
@@ -570,15 +570,15 @@ export function economicAdmission({ prediction, referencePrediction, args, sched
   const benefitCents = referencePrediction.costCents - prediction.costCents;
   let lowerBenefitCents = benefitCents;
   let unsafe = prediction.severe;
+  const electricalUncertainty = planningElectricalUncertainty(args.model.performance, args.equipment);
   for (const direction of [-1, 1]) {
-    const source = estimateHeatPumpPerformance({ ...args.model.performance, supplyC: args.equipment?.supplyC, brineC: args.equipment?.brineC });
     const scenario = { ...args, captureTrajectory: false,
       model: { ...args.model, parameters: { ...args.model.parameters,
         hydronicCPerKwh: clamp(hydronicGain(args.model) * (1 - direction * .15), ...THERMAL_PARAMETER_BOUNDS.hydronicCPerKwh),
         lossPerHour: clamp(args.model.parameters.lossPerHour * (1 + direction * .15), ...THERMAL_PARAMETER_BOUNDS.lossPerHour) } },
       initialState: { ...args.initialState, reserveC: args.initialState.reserveC + direction * .5,
         slabC: (args.initialState.slabC ?? args.initialState.reserveC) + direction * .5 },
-      config: { ...args.config, scenarioElectricalScale: 1 + direction * source.relativeUncertainty,
+      config: { ...args.config, scenarioElectricalScale: 1 + direction * electricalUncertainty,
         scenarioAuxScale: 1 + direction * .5, scenarioDutyShift: direction * .08 } };
     const { prediction: action, referencePrediction: normal } = evaluateCyclePair({ ...scenario, schedule }, reference);
     lowerBenefitCents = Math.min(lowerBenefitCents, normal.costCents - action.costCents);
@@ -748,15 +748,14 @@ export function trialEnvelope({ schedule, initialState, targetC, intervals, mode
  * Unknown reduction response spans unchanged demand through complete suppression.
  * These are engineering scenarios, never calibrated confidence bounds. */
 export function trialCostScenarios(args) {
-  const source = estimateHeatPumpPerformance({ ...args.model.performance,
-    supplyC: args.equipment?.supplyC, brineC: args.equipment?.brineC });
+  const electricalUncertainty = planningElectricalUncertainty(args.model.performance, args.equipment);
   return [-1, 0, 1].map(direction => ({ ...args, direction,
     model: { ...args.model, parameters: { ...args.model.parameters,
       hydronicCPerKwh: clamp(hydronicGain(args.model) * (1 - direction * .15), ...THERMAL_PARAMETER_BOUNDS.hydronicCPerKwh),
       lossPerHour: clamp(args.model.parameters.lossPerHour * (1 + direction * .15), ...THERMAL_PARAMETER_BOUNDS.lossPerHour) } },
     initialState: { ...args.initialState, reserveC: (args.initialState.reserveC ?? args.initialState.indoorC) + direction * .5,
       slabC: number(args.initialState.slabC) ? args.initialState.slabC + direction * .5 : null },
-    config: { ...args.config, scenarioElectricalScale: 1 + direction * source.relativeUncertainty,
+    config: { ...args.config, scenarioElectricalScale: 1 + direction * electricalUncertainty,
       scenarioAuxScale: 1 + direction * .5 } }));
 }
 

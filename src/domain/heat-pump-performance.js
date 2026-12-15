@@ -67,3 +67,14 @@ export function planningSupplyC(equipment = {}, roomBoostC = 0) {
   const requested=base+3*Math.max(0,roomBoostC);
   return Number.isFinite(equipment.maximumSupplyC)?Math.min(requested,equipment.maximumSupplyC):requested;
 }
+
+/** Electricity allowance for a forecast, from its operating point rather than the
+ * moment of planning. A stopped pump's water and brine drift to room temperature
+ * and hot-water charging runs far hotter; neither describes later space heating.
+ * The fixed-speed compressor runs above a low setpoint, so the forecast's own
+ * 30 C lower bound applies. Brine during a later run is not known in advance. */
+export function planningElectricalUncertainty(performance = {}, equipment = {}) {
+  const supplyC = planningSupplyC(equipment);
+  return estimateHeatPumpPerformance({ ...performance, brineC: null,
+    supplyC: supplyC === null ? null : Math.max(30, supplyC) }).relativeUncertainty;
+}
