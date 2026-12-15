@@ -516,6 +516,7 @@ test('a running cycle and a scenario show the same whole-cycle figures, each bes
   assert.match(forecast[2].explain, /^Forecast for 14 Dec, 22:00\.\n\nThe Normal reference is 21\.4 °C/);
   assert.deepEqual([forecast[3].value, forecast[3].detail], ['About Tue 04:00', '1.8 kWh of heat still to repay.']);
   assert.deepEqual([compared[0].value, compared[0].detail], ['€0.07', 'Current plan €0.39 saving.']);
+  assert.match(compared[1].detail, /Current plan 0\.2 kWh more than Normal\.$/, 'Cycles of different length compare by their difference');
   assert.deepEqual([compared[3].value, compared[3].detail], ['After Wed 00:00', 'Current plan about Tue 04:00.']);
   assert.equal(heatingComparisonDifference(result).value, '€0.32 more expensive than the current plan');
   assert.match(heatingFreshCalculationNote(result), /would choose reduction 15 Dec, 16:00 – 22:00\. The controller keeps an accepted cycle/);
@@ -535,6 +536,7 @@ test('a cycle whose heat has been repaid shows its final figures while the contr
   assert.equal(heatingPlanOverview(result).headline, 'The reduction ended at 14 Dec, 20:00. Recovery to Normal heating is under way.');
   const metrics = heatingForecastMetrics(result);
   assert.deepEqual([metrics[0].value, metrics[0].detail], ['€0.46', 'Final: the withheld heat has been repaid.']);
+  assert.match(metrics[1].explain, /Recorded: 5\.1 kWh.*The other 7\.1 kWh is the estimated electricity for the last small temperature difference/s);
   const back = card(metrics, 'Back to Normal');
   assert.equal(back.value, 'Mon 22:00');
   assert.match(back.explain, /controller confirms the end of recovery separately/);

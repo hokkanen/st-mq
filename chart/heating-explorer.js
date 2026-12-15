@@ -263,6 +263,8 @@ const rangeText = ({ lowCents, highCents }) => extraCost(lowCents) === extraCost
 /** One decimal keeps estimated energies and temperatures comparable. */
 const about = value => { const text = value.toFixed(1); return text === '-0.0' ? '0.0' : text; };
 const rows = (...values) => values.filter(Boolean).join('\n\n');
+const besideNormal = ({ kwh, normalKwh }) => { const difference = kwh - normalKwh;
+  return about(difference) === '0.0' ? 'about the same' : `${about(Math.abs(difference))} kWh ${difference > 0 ? 'more' : 'less'}`; };
 
 /** The whole cycle in four figures, from its start to the end of recovery.
  * Current plan and scenario use the same cards; `beside` names the other
@@ -272,7 +274,6 @@ function cycleMetrics(summary, { beside = null } = {}) {
   if (!total?.available) return [{ label: 'Cycle total vs Normal heating', value: 'Unavailable', detail: totalUnavailableText(total) }];
   const running = Number.isFinite(total.soFarCents), settled = total.recovery.status === 'reached';
   const loss = extraCost(total.savingCents), coming = Math.abs(total.comingCents ?? 0) >= .5;
-  const difference = total.kwh - total.normalKwh;
   const versus = text => other ? `Current plan ${text()}.` : '';
   const heater = Number.isFinite(total.savingWithHeaterCents) && Math.abs(total.savingWithHeaterCents - total.savingCents) >= 1
     ? `If recovery needs the electric heater (about ${about(total.heaterKwh)} kWh): ${outcomeText(total.savingWithHeaterCents)}.` : '';
@@ -288,10 +289,11 @@ function cycleMetrics(summary, { beside = null } = {}) {
         `Normal heating would cost ${money(total.normalCostCents)} from ${period(total.startAt, total.endAt)}; this cycle ${money(total.costCents)}.`,
         'Heat still missing or left over is included at its estimated cost. The range covers model and reading uncertainty; it is not a statistical guarantee.') },
     { label: 'Electricity for heating', value: `${about(total.kwh)} kWh`,
-      detail: [`Normal ${about(total.normalKwh)} kWh, ${about(difference) === '0.0' ? 'about the same' : `${about(Math.abs(difference))} kWh ${difference > 0 ? 'more' : 'less'}`}.`,
-        versus(() => `${about(other.kwh)} kWh`)].filter(Boolean).join(' '),
+      detail: [`Normal ${about(total.normalKwh)} kWh, ${besideNormal(total)}.`,
+        versus(() => `${besideNormal(other)}${about(other.kwh - other.normalKwh) === '0.0' ? ' as' : ' than'} Normal`)].filter(Boolean).join(' '),
       explain: rows(`Whole cycle, ${period(total.startAt, total.endAt)}.`,
-        running ? `Recorded so far: ${about(total.recordedKwh)} kWh, beside ${about(total.recordedNormalKwh)} kWh with Normal heating.` : '',
+        !running ? '' : `${settled ? 'Recorded' : 'Recorded so far'}: ${about(total.recordedKwh)} kWh, beside ${about(total.recordedNormalKwh)} kWh with Normal heating.`,
+        settled && total.kwh - total.recordedKwh > .05 ? `The other ${about(total.kwh - total.recordedKwh)} kWh is the estimated electricity for the last small temperature difference, within 0.15 °C of Normal.` : '',
         total.auxiliaryKwh > 0.05 ? `Includes ${about(total.auxiliaryKwh)} kWh from the electric heater.` : '',
         'Estimated from equipment activity and rated power. Hot water is excluded. A cycle mainly moves heating to cheaper hours, so it can save money without using less electricity.') },
     { label: 'Lowest indoor average', value: `${about(total.minimum.valueC)} °C`,
