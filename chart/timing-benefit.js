@@ -407,8 +407,8 @@ export function createTimingBenefit(root) {
     }
     alignOverviews();
     notesContent.replaceChildren();
-    explanation(notesContent, 'Timing cost comparison', timingExplanations.comparison);
-    explanation(notesContent, 'Charging from a midnight start', timingExplanations.midnight);
+    explanation(notesContent, 'Heating timing cost', timingExplanations.heating);
+    explanation(notesContent, 'Charging comparisons', timingExplanations.charging);
     explanation(notesContent, 'Timing coverage and energy sources', [...timingExplanations.coverage, ...timingExplanations.evidence]);
     explanation(notesContent, 'Heating model estimate', heatingExplanations);
     explanation(notesContent, 'Fireplace model estimate', firewoodExplanations);

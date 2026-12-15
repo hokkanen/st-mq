@@ -1266,19 +1266,20 @@ Tooltips identify clipped interpolated/held scalar boundaries as display points.
 
 `/api/chart` optionally accepts both `viewFrom` and `viewTo` as integer UTC
 milliseconds within the selected `start`/`end` dates. A detail response has the
-queried `range`, the full calendar `selection`, and `meta.detail: true`.
-All ordinary chart responses, including overviews, contain drawing data without
+queried `range`, the full calendar `selection`, and `meta.detail: true`. All
+ordinary chart responses, including overviews, contain drawing data without
 assessment totals. `/api/chart?view=power&summary=1` requests the independent
 full-selection assessment response (`meta.summaryOnly: true`), containing
-`timingBenefit`, `chargingMidnightBenefit`, `heatingBenefit`, `heatingSavings` and
-`firewoodBenefit`.
-Its cache and content revision include numerical results and their evidence.
-Daily firewood outcome points still use
-their whole-day calculation. Necessary source context can be read around a
-viewport. Temperature series retain at most eight neighbouring vertices on each
-side, marked `displayContext`, so fetched detail uses real source knots for cubic
-tangents. The visible viewport remains fixed; these neighbours do not become
-extra observations or extend the selected dates. Other series remain clipped.
+`timingBenefit`, `heatingBenefit`, `heatingSavings` and `firewoodBenefit`. In
+`timingBenefit`, each charging result covers the noon-to-noon `period` it names
+and has both the average-price difference and a `midnightStart` difference. Its
+cache and content revision include numerical results and their evidence. Daily
+firewood outcome points still use their whole-day calculation. Necessary source
+context can be read around a viewport. Temperature series retain at most eight
+neighbouring vertices on each side, marked `displayContext`, so fetched detail
+uses real source knots for cubic tangents. The visible viewport remains fixed;
+these neighbours do not become extra observations or extend the selected dates.
+Other series remain clipped.
 
 Ordinary historical drawings do not open or prepare firewood assessments, read
 cycle assessment totals, or depend on the live model checkpoint digest. New
@@ -2063,27 +2064,35 @@ is a dedicated meter reading. Garage provides recorded electrical timing only;
 there is no Garage model-savings assessment. These period totals differ from the Learning view's rolling €/cycle
 mean and from charger session costs.
 
-Timing coverage means included time divided by selected elapsed time; future
-hours do not enter that denominator. Heating Total combines Home and Garage
-system-time, and Charging Total combines charger-time. Charging includes only recorded periods
-above 100 W with the prices its comparison needs; idle periods at or below 100 W contribute
-neither energy nor time to its comparison. Missing readings remain unknown, rather
-than idle. Heating continues to include valid zero-consumption time. Source and
-rate-assumption percentages describe shares of included timing time.
-Average-price timing requires complete prices for the full Finnish day,
-even when only part of the day's energy is included.
+Timing coverage means included time divided by selected elapsed time; future hours
+do not enter that denominator. Heating Total combines Home and Garage system-time,
+and Charging Total combines charger-time. Charging includes only recorded periods
+above 100 W in nights with complete prices; idle periods at or below 100 W
+contribute neither energy nor time to its comparison. Missing readings remain
+unknown, rather than idle. Heating continues to include valid zero-consumption
+time. Source and rate-assumption percentages describe shares of included timing
+time. Heating timing requires complete prices for the full Finnish day, even when
+only part of the day's energy is included.
 
-Charging's **Midnight start** uses Finnish noon-to-noon nights, named by the date
-they end on. Each interval is therefore compared with its nearest midnight. The
-request reads charger energy and prices from noon before the first selected date;
-other comparisons keep their calendar dates. For each charger, recorded intervals
-above 100 W are repriced from 00:00 in their original order, at their original
-power and without pauses, so both costs cover the same electricity. This needs no
-assumed charger power, but charging that was limited stays equally slow in the
-baseline. A night always fits before the next midnight, including on 23- and
-25-hour days. A night missing any price for the recorded or midnight-start times
-is excluded whole for that charger and reduces coverage. A night in progress can
-use already published later prices. The baseline does not establish that a car was
+Charging uses Finnish noon-to-noon nights, named by the date they end on, so each
+interval is compared with its nearest midnight. The request reads charger energy and
+prices from noon before the first selected date; other comparisons keep their calendar
+dates. Both baselines use the same nights, included energy and recorded cost, so their
+results differ only by the cost of the two baselines:
+
+- **Average price** multiplies a night's energy by the duration-weighted average
+  all-in price of that night.
+- **Midnight start** delivers each charger's night energy without pauses from 00:00 at
+  its energy-weighted mean charging power, `Σ(power × energy) / Σ(energy)`. Weighting
+  by energy keeps long low-power periods from stretching the baseline into later hours.
+  This power is never below the mean over the charging time, so the baseline never
+  takes longer than the recorded charging and always ends before the next midnight,
+  including on 23- and 25-hour days. Charging that was limited stays equally slow in
+  the baseline.
+
+A night needs complete prices from its first noon to the end of its date. Otherwise it
+is excluded whole from both baselines and reduces coverage. A night in progress can use
+already published later prices. The midnight baseline does not establish that a car was
 connected at midnight or that both chargers could run together.
 
 These rules affect the

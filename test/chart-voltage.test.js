@@ -16,8 +16,8 @@ const base = { input: 'providers', now: start + 4 * HOUR, startDate: '2026-09-08
 const pricing = {
   contract: { periods: [{ from: start - 24 * HOUR, marginCtPerKwh: 0, taxCtPerKwh: 0, vatRate: 0, tariff: 'day-night',
     transferRates: { vatIncluded: false, dayCtPerKwh: 0, nightCtPerKwh: 0, winterDayCtPerKwh: 0, otherCtPerKwh: 0 } }] },
-  market: { fetchedAt: start, intervals: [{ start: start - 11 * HOUR, end: start + 13 * HOUR,
-    spotCtPerKwh: 10, unit: 'c/kWh', vatIncluded: false, source: 'fixture' }] },
+  market: { fetchedAt: start, intervals: [[-23, -11], [-11, 13]].map(([from, to]) => ({ start: start + from * HOUR, end: start + to * HOUR,
+    spotCtPerKwh: 10, unit: 'c/kWh', vatIncluded: false, source: 'fixture' })) },
 };
 const query = (store, left, extra = {}) => getChartData({ store, ...base, left, ...extra });
 const at = (rows, time) => rows.find(point => point.x === time)?.y;

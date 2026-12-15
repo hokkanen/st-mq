@@ -211,19 +211,18 @@ move or calibration, open **Home → Home heat model → Model inputs → Averag
 the learning effect. See the [temperature policy](docs/temperature-sensors.md).
 
 The chart's [Energy cost comparisons](docs/recording.md#energy-cost-comparisons)
-fold contains **Heating**, **Charging**
-and **Fireplace**. Heating starts on **Home** and **Model estimate**, unless a
-previous **Timing cost** choice was saved. It offers **Home**, **Garage** and
-**Total** scopes. Charging offers **Charger 1**, **Charger 2** and **Total**, each
-compared with the **Average price** or a fixed **Midnight start**. The cards appear side by side with matching comparison
-indicators; narrow screens stack the results. Heating can switch between
-**Model estimate** and **Timing cost**. Fireplace uses a separate model reference
-and is not added to either comparison. Shared guidance is in the **How these
-comparisons work** fold. Timing and completed-cycle details show the cost operands
-behind the difference, with included kWh where applicable.
-Underlined labels
-open explanations on hover, keyboard focus or tap. Escape or an outside tap
-closes the explanation.
+fold contains **Heating**, **Charging** and **Fireplace**. Heating starts on
+**Home** and **Model estimate**, unless a previous **Timing cost** choice was
+saved. It offers **Home**, **Garage** and **Total** scopes and can switch between
+**Model estimate** and **Timing cost**. Charging offers **Charger 1**, **Charger
+2** and **Total**, each compared with the **Average price** or a fixed **Midnight
+start**. The cards appear side by side with matching comparison indicators; narrow
+screens stack the results. Fireplace uses a separate model reference and is not
+added to either comparison. Shared guidance is in the **How these comparisons
+work** fold. Timing and completed-cycle details show the cost operands behind the
+difference, with included kWh where applicable. Underlined labels open
+explanations on hover, keyboard focus or tap. Escape or an outside tap closes the
+explanation.
 
 Heating's **Model estimate** sums supported, saved assessments of completed cycles,
 using each cycle's frozen model and including recovery. Domestic hot water is
@@ -236,61 +235,69 @@ qualified dedicated measurements without claiming automatic-control savings.
 These totals differ from the Learning view's rolling €/cycle mean and charger
 session cost estimates.
 
-Heating's **Timing cost** and Charging's **Average price** hold the included daily energy fixed and
-compare its cost at the recorded times with each full Finnish day's
-duration-weighted average all-in price. Each timing comparison identifies its
-energy basis. Home heat-pump electricity, including domestic hot water, is estimated
-from recorded compressor activity and auxiliary output using dated nominal
-compressor, circulation and auxiliary power assumptions. It therefore differs
-from the Home cycle electricity estimate even before scope and dates differ.
-Garage timing requires qualified dedicated electrical intervals. Charger electricity
-uses recorded phase or total energy intervals, with historical per-phase voltage
-estimates for older current-only history. The pre-estimate CSV fallback is an
-explicit retrospective assumption. Simulation is identified separately. The
-included-time mix is duration-weighted, not a percentage of samples, energy or
-accuracy. Auxiliary consumption remains a nominal estimate even when its output
-is observed. Historical calculations use saved equipment readings and assumptions;
-missing inputs or dated power assumptions leave gaps, and current sensors or
-model predictions never fill them. Source details report the contributing input
-times; these are not a claim of continuous observations between those times.
+Heating's **Timing cost** holds the included daily energy fixed and compares its
+cost at the recorded times with each full Finnish day's duration-weighted average
+all-in price. Charging uses nights instead of calendar days, as described below.
+Each timing comparison identifies its energy basis. Home heat-pump electricity,
+including domestic hot water, is estimated from recorded compressor activity and
+auxiliary output using dated nominal compressor, circulation and auxiliary power
+assumptions. It therefore differs from the Home cycle electricity estimate even
+before scope and dates differ. Garage timing requires qualified dedicated
+electrical intervals. Charger electricity uses recorded phase or total energy
+intervals, with historical per-phase voltage estimates for older current-only
+history. The pre-estimate CSV fallback is an explicit retrospective assumption.
+Simulation is identified separately. The included-time mix is duration-weighted,
+not a percentage of samples, energy or accuracy. Auxiliary consumption remains a
+nominal estimate even when its output is observed. Historical calculations use
+saved equipment readings and assumptions; missing inputs or dated power
+assumptions leave gaps, and current sensors or model predictions never fill them.
+Source details report the contributing input times; these are not a claim of
+continuous observations between those times.
 
-Charging's **Midnight start** compares the recorded cost with the same charging
-started at 00:00. A night runs from noon to noon, Finnish time, and belongs to the
-date it ends on: 15 December covers 14 December 12:00 to 15 December 12:00. Later
-charging belongs to the next date, so included electricity can differ from the
-**Average price** view. Each charger's recorded charging is repriced from 00:00
-without pauses, with its own energy and power. Positive means cheaper than the
-midnight start. Charging around midday is split between two nights. The car may
-not have been connected at midnight, and the two chargers' fixed starts are not
-checked against the property's capacity. A night missing any needed price is
-left out.
+Both Charging comparisons use the same nights, electricity and recorded cost; only
+the baseline changes. A night runs from noon to noon, Finnish time, and belongs to
+the date it ends on: 15 December covers 14 December 12:00 to 15 December 12:00.
+Charging after noon on the last selected date belongs to the next date.
+
+- **Average price** uses the duration-weighted average all-in price of that night.
+- **Midnight start** prices the night's electricity as if charging had started at
+  00:00 and continued without pauses at that night's typical charging power.
+
+Positive means cheaper than the baseline; negative means dearer. Midnight hours are
+often cheaper than the average, so savings against a midnight start are usually
+smaller. They are larger when the midnight hours cost more than the night's average.
+Charging around noon is split between two nights. The car may not have been connected
+at midnight, and the two chargers' midnight starts are not checked against the
+property's capacity. A night needs complete prices from its first noon to the end of
+its date; otherwise both comparisons leave it out.
 
 In timing views, **Time included** is the fraction of selected elapsed time used
 in the comparison. Heating Total uses combined Home and Garage system-time;
 Charging Total uses charger-time, so simultaneous use counts for each charger.
 Heating includes valid zero-power intervals; charging includes only recorded
-periods above 100 W with the prices its comparison needs, keeping idle periods separate
-from missing readings. For today the elapsed selection ends at
-the calculation time, not the following midnight. The details distinguish time
-without power inputs from power inputs excluded because a full day's prices are
-missing. The result is never extrapolated to excluded time. Recorded energy
-retains its explicit interval bounds, and reconstructed heat-pump intervals are
-bounded by source freshness and availability. Older charger snapshots are held
-for at most 30 minutes; these holds are not new measurements. Calculations use
-the underlying intervals independently of chart point reduction and the selected
-left axis. An unfinished day is identified separately from incomplete historical
-coverage.
+periods above 100 W with the prices its comparison needs, keeping idle periods
+separate from missing readings. For today the elapsed selection ends at the
+calculation time, not the following midnight; Charging's last night ends at noon.
+The details distinguish time without power inputs from power inputs excluded
+because the prices needed for that day or night are incomplete. The result is
+never extrapolated to excluded time. Recorded energy retains its explicit interval
+bounds, and reconstructed heat-pump intervals are bounded by source freshness and
+availability. Older charger snapshots are held for at most 30 minutes; these holds
+are not new measurements. Calculations use the underlying intervals independently
+of chart point reduction and the selected left axis. An unfinished day or night is
+identified separately from incomplete historical coverage.
 
 Missing historical contract periods use the nearest known rates with historical
 spot prices and the historical Finnish tariff hour. With only today's rates
 recorded, earlier entries use those rates. **Assumed rates** explains which
-included periods depend on that assumption, including the full-day average.
+included periods depend on that assumption, including the average
+or midnight-start price it is compared with.
 This price-assumption share is separate from the energy evidence mix and does
 not imply a statistical confidence level.
 
 Historical scalar spot readings supply their containing 15-minute price slot,
-allowing for small logging delays. Missing slots stay missing, and a complete
-day's spot prices are still required for its daily average. Missing energy
+allowing for small logging delays. Missing slots stay missing, and every compared
+day or night still requires its complete spot prices. Missing energy
 periods are excluded. Imported CSV phase currents can provide older charger
 energy estimates, but those files lack the H66 equipment readings needed to
 reconstruct heat-pump consumption. These timing comparisons are distinct from

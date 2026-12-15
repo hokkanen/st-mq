@@ -172,8 +172,8 @@ changes from published 0.9.5.
   allowance lines. Property energy checks disclose likely thousandfold Equalizer
   unit conversions and show the original meter increase alongside the comparison.
 - **Energy cost comparisons** can compare charging with a fixed midnight start as
-  well as the daily average price. It covers noon-to-noon nights and works for
-  existing history.
+  well as the average price. Both cover the same noon-to-noon nights and
+  electricity, and work for existing history.
 
 ### Garage and operation
 

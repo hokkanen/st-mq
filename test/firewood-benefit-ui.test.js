@@ -376,7 +376,7 @@ test('heating choice changes its amount and details while preserving focus, fold
   assert.match(heating.textContent, /Estimated cost difference.*€3.50/);
   assert.doesNotMatch(heating.textContent, /€1.00|Energy used in the comparison/);
   assert.match(heating.textContent, /2 assessed cycles.*Cycles included/);
-  assert.match(charger.textContent, /Timing cost difference.*€2.00/);
+  assert.match(charger.textContent, /Difference from average price.*€2.00/);
   assert.match(fireplace.textContent, /Estimated cost difference.*€1.25/);
   panel.render({ ...data, heatingBenefit: { status: 'unavailable', reason: 'no-completed-cycles' } });
   assert.equal(comparison.children[0], modelButton);
@@ -396,16 +396,15 @@ test('charging choice compares with the average price or a midnight start and is
   const storage = new Map(), { root, document } = dom(storage), panel = createTimingBenefit(root);
   // Only the combined result uses charger-time; each charger uses elapsed time.
   const single = result => ({ ...result, coverageDetails: { ...result.coverageDetails, coverageBasis: 'elapsed-time' } });
-  const midnight = value => ({ ...timing(value, 'charger'), baseline: 'midnight-start', midnightCostEuro: 5 });
+  const both = (average, midnight) => ({ ...timing(average, 'charger'), midnightStart: { value: midnight, costEuro: 5 } });
   const data = { ...payload, firewoodBenefit: estimate,
-    timingBenefit: { heatPump: timing(1), charger: timing(2, 'charger'), charger1: single(timing(3, 'charger')) },
-    chargingMidnightBenefit: { charger: midnight(-0.5), charger1: single(midnight(0.75)) } };
+    timingBenefit: { heatPump: timing(1), charger: both(2, -0.5), charger1: single(both(3, 0.75)) } };
   panel.render(data);
   const [heating, charger] = root.children[0].children;
   const comparison = findByLabel(charger, 'Charging cost comparison'), scopes = findByLabel(charger, 'Charging cost comparison scope');
   const [average, start] = comparison.children, fold = charger.children[1]; fold.open = true;
   const heatingText = heating.textContent;
-  assert.equal(average.attributes['aria-pressed'], 'true'); assert.match(charger.textContent, /Timing cost difference.*€2.00/);
+  assert.equal(average.attributes['aria-pressed'], 'true'); assert.match(charger.textContent, /Difference from average price.*€2.00/);
   start.focus(); start.click();
   assert.equal(start.attributes['aria-pressed'], 'true'); assert.equal(average.attributes['aria-pressed'], 'false');
   assert.equal(document.activeElement, start); assert.equal(fold.open, true);
@@ -415,7 +414,7 @@ test('charging choice compares with the average price or a midnight start and is
   const reload = dom(storage), reloaded = createTimingBenefit(reload.root); reloaded.render(data);
   assert.match(reload.root.children[0].children[1].textContent, /Difference from midnight start.*-€0.50/);
   start.pressKey('ArrowLeft'); assert.equal(document.activeElement, average);
-  assert.match(charger.textContent, /Timing cost difference.*€3.00/);
+  assert.match(charger.textContent, /Difference from average price.*€3.00/);
   panel.close(); reloaded.close();
   assert.equal(start.pressKey('ArrowLeft'), false);
 });

@@ -21,7 +21,7 @@ const reasons = {
 
 export const firewoodExplanations = [
   'Fireplace compares estimated heating electricity with and without the logged wood under the same house conditions. This is a retrospective model comparison, not a meter reading or a replay of historical controller choices.',
-  'Heating’s timing view and Charging reprice the same electricity against each day’s average price. Heating’s model view uses saved completed-cycle assessments. These comparisons and the Fireplace estimate have different baselines and are not added together.',
+  'Heating’s timing view reprices the same electricity against each day’s average price. Charging reprices its electricity against each night’s average price or a midnight start. Heating’s model view uses saved completed-cycle assessments. These comparisons and the Fireplace estimate have different baselines and are not added together.',
   'Wood cost is set to €0. The estimate excludes the cost of buying wood, labour and other fireplace costs. Negative electricity prices can make avoided electricity cost negative.',
 ];
 

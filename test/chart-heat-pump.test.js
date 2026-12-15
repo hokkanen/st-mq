@@ -223,7 +223,7 @@ test('read-only worker and compact range reconstruct the same priced energy with
   assert.ok(direct.series.heat_pump_power.some(row => row.y === 6.08));
   for (const period of [{ points: 2000 }, { endDate: '2026-02-15', points: 100 }]) {
     const result = getChartData({ ...selection, ...period, store,view:'power',summaryOnly:true });
-    assert.deepEqual(result.timingBenefit, assessment.timingBenefit);
+    assert.deepEqual(result.timingBenefit.heatPump, assessment.timingBenefit.heatPump);
   }
   recordHeatPumpConfiguration(store, 'mqtt', { ...config, heatPumpCompressorKw: 4 }, start + 15 * MINUTE);
   const changed = await service.query(args);

@@ -318,14 +318,20 @@ test('an interval crossing both selected boundaries is clipped for display and e
   } finally { store.close(); }
 });
 
-test('recorded intervals crossing Finnish midnight contribute to each selected day', () => {
+test('recorded intervals stay whole across midnight and split between charging nights at noon', () => {
   const store = voltageStore();
   try {
     interval(store, day.to - 2 * MINUTE, day.to + 3 * MINUTE, [0.1, 0.2, 0.2]);
-    const market = { fetchedAt: day.from, intervals: [{ start: day.from, end: day.to, spotCtPerKwh: 20, unit: 'c/kWh', vatIncluded: false }] };
+    interval(store, day.from + 12 * HOUR - 2 * MINUTE, day.from + 12 * HOUR + 3 * MINUTE, [0.1, 0.2, 0.2]);
+    const market = { fetchedAt: day.from, intervals: [{ start: day.from - 12 * HOUR, end: day.from + 12 * HOUR, spotCtPerKwh: 20, unit: 'c/kWh', vatIncluded: false },
+      { start: day.from + 12 * HOUR, end: day.to + 12 * HOUR, spotCtPerKwh: 20, unit: 'c/kWh', vatIncluded: false },
+      { start: day.to + 12 * HOUR, end: day.to + 24 * HOUR, spotCtPerKwh: 20, unit: 'c/kWh', vatIncluded: false }] };
     const result = getChartData({ store, now: day.to + HOUR, input: 'providers', startDate: '2026-09-08', endDate: '2026-09-08', left: 'power', contract: rates, market });
-    const summary=getChartData({store,now:day.to+HOUR,input:'providers',startDate:'2026-09-08',endDate:'2026-09-08',view:'power',summaryOnly:true,contract:rates,market});
-    near(summary.timingBenefit.charger1.energyKwh, 0.2);
+    const energy = (startDate, endDate) => getChartData({ store, now: day.to + HOUR, input: 'providers', startDate, endDate,
+      view: 'power', summaryOnly: true, contract: rates, market }).timingBenefit.charger1.energyKwh;
+    near(energy('2026-09-08', '2026-09-08'), 0.2);
+    near(energy('2026-09-09', '2026-09-09'), 0.8);
+    near(energy('2026-09-08', '2026-09-09'), 1);
     near(result.series.charger_power.find(row => row.y !== null)?.y, 6);
   } finally { store.close(); }
 });
@@ -365,7 +371,8 @@ test('retired native scalar power is unavailable and audit counters cannot chang
     for (const [at, power] of [[start - 5 * MINUTE, 6], [start + MINUTE, 99]]) store.observation({ source: 'controller-estimate', device: 'providers',
       signal: 'charger_power', value: power, unit: 'kW', sourceTime: at, receivedAt: at, quality: ['estimated'] });
     interval(store, start, start + 5 * MINUTE, [0.1, 0.2, 0.2]);
-    const market = { fetchedAt: day.from, intervals: [{ start: day.from, end: day.to, spotCtPerKwh: 20, unit: 'c/kWh', vatIncluded: false }] };
+    const market = { fetchedAt: day.from, intervals: [{ start: day.from - 12 * HOUR, end: day.from, spotCtPerKwh: 20, unit: 'c/kWh', vatIncluded: false },
+      { start: day.from, end: day.to, spotCtPerKwh: 20, unit: 'c/kWh', vatIncluded: false }] };
     const options = { store, now: day.to, input: 'providers', startDate: '2026-09-08', endDate: '2026-09-08', left: 'power', contract: rates, market };
     const before = getChartData(options);
     const {left,...period}=options;

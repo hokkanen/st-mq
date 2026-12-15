@@ -32,8 +32,10 @@ function csvRequest(store, value, at, extra = {}) {
   if(!row)row={id:Number(store.db.prepare("INSERT INTO imports(kind,sha256,path,status,started_at,completed_at) VALUES('stmq','synthetic-request-fixture','synthetic.csv','complete',?,?)").run(from-HOUR,from-HOUR).lastInsertRowid)};
   put(store,'requested_heat_mode',value,at,{...extra,source:'csv:stmq',unit:'legacy_command',provenance:{importId:row.id,rowNumber:at}});
 }
-const contract = { periods: [{ from: from - 10 * HOUR, marginCtPerKwh: 0.4, taxCtPerKwh: 2.2, transferRates: { vatIncluded: true, dayCtPerKwh: 3.34, nightCtPerKwh: 1.96, winterDayCtPerKwh: 4.17, otherCtPerKwh: 2.07 }, vatRate: 0.255, tariff: 'day-night' }] };
+const contract = { periods: [{ from: from - 24 * HOUR, marginCtPerKwh: 0.4, taxCtPerKwh: 2.2, transferRates: { vatIncluded: true, dayCtPerKwh: 3.34, nightCtPerKwh: 1.96, winterDayCtPerKwh: 4.17, otherCtPerKwh: 2.07 }, vatRate: 0.255, tariff: 'day-night' }] };
 const interval = (start, end, value) => ({ start, end, spotCtPerKwh: value, unit: 'c/kWh', vatIncluded: false, source: 'fixture' });
+// Charging nights start at noon before the selected date.
+const evening = value => interval(from - 12 * HOUR, from, value);
 
 function assess(store, options = {}) { return get(store, { ...options, view: 'power', summaryOnly: true }); }
 
@@ -157,7 +159,7 @@ test('timing estimates are independent of the selected axis and display decimati
 test('charger assessment uses coherent current acquisitions independently of drawing resolution', () => {
   const store = voltageStore();
   try {
-    const market = { fetchedAt: from, intervals: [interval(from, from + HOUR, 0), interval(from + HOUR, from + 24 * HOUR, 20)] };
+    const market = { fetchedAt: from, intervals: [evening(20), interval(from, from + HOUR, 0), interval(from + HOUR, from + 24 * HOUR, 20)] };
     for (const at of [from, from + 30 * MINUTE]) for (let phase = 1; phase <= 3; phase++)
       put(store, `ev1_current_l${phase}`, 10, at);
     currentPower(store, 2, from + HOUR, { unit: 'kW' });
@@ -173,7 +175,7 @@ test('old charger timing uses current known rates and historical spot without ch
   try {
     const current = from + 60 * 24 * HOUR;
     const currentContract = { periods: [{ ...contract.periods[0], from: current }] };
-    const market = { fetchedAt: current, intervals: [interval(from, from + HOUR, -10), interval(from + HOUR, from + 24 * HOUR, 20)] };
+    const market = { fetchedAt: current, intervals: [evening(20), interval(from, from + HOUR, -10), interval(from + HOUR, from + 24 * HOUR, 20)] };
     for (const at of [from, from + 30 * MINUTE]) for (let phase = 1; phase <= 3; phase++)
       put(store, `ev1_current_l${phase}`, 10, at);
     for (let phase = 1; phase <= 3; phase++) put(store, `ev1_current_l${phase}`, 0, from + HOUR);
@@ -290,9 +292,10 @@ test('current charger evidence retains its electrical basis and missing prices s
       basis: 'Three coherent phase currents × recorded phase voltage; not an energy meter',
     } });
     currentPower(store, 1, from + HOUR, { unit: 'kW' });
-    const market = { fetchedAt: from, intervals: [interval(from, from + 24 * HOUR, 10)] };
+    const market = { fetchedAt: from, intervals: [evening(10), interval(from, from + 24 * HOUR, 10)] };
     const included = assess(store, { market, contract, now: from + 90 * MINUTE }).timingBenefit.charger1;
-    assert.equal(included.coverage, 1);
+    assert.equal(included.coverageDetails.includedMs, 90 * MINUTE);
+    assert.equal(included.coverageDetails.elapsedMs, 13.5 * HOUR, 'The night started at the preceding noon');
     assert(included.value > 0, 'Charging uses the cheaper night transfer rate');
     assert.deepEqual(included.evidence.sources.map(source => [source.key, source.durationMs]),
       [['currents', 90 * MINUTE]]);
@@ -300,7 +303,7 @@ test('current charger evidence retains its electrical basis and missing prices s
     assert.equal(excluded.value, null);
     assert.equal(excluded.coverageDetails.powerMs, 90 * MINUTE, 'Historical phase values count even with no prices at all');
     assert.equal(excluded.coverageDetails.incompletePriceMs, 90 * MINUTE);
-    assert.equal(excluded.coverageDetails.missingPowerMs, 0);
+    assert.equal(excluded.coverageDetails.missingPowerMs, 12 * HOUR);
     assert.deepEqual(excluded.evidence.sources, []);
   } finally { store.close(); }
 });
@@ -333,7 +336,7 @@ test('legacy CSV spot slots enable charger timing on short and compact ranges wi
     const file = join(directory, 'synthetic-prices.csv');
     const rows = ['unix_time,price,heat_on,temp_in,temp_ga,temp_out'];
     // The old logger timestamps readings after processing, a few seconds into each slot.
-    for (let slot = 0; slot < 96; slot++) rows.push(`${(from + slot * 15 * MINUTE) / 1000 + 7},${slot < 4 ? -10 : 20},15,21,10,-5`);
+    for (let slot = -48; slot < 96; slot++) rows.push(`${(from + slot * 15 * MINUTE) / 1000 + 7},${slot >= 0 && slot < 4 ? -10 : 20},15,21,10,-5`);
     writeFileSync(file, rows.join('\n'));
     await importCsv(store, file, { kind: 'stmq' });
     const evFile = join(directory, 'synthetic-charger.csv');
@@ -363,18 +366,18 @@ test('legacy CSV spot slots enable charger timing on short and compact ranges wi
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-test('rate assumptions in the daily baseline are flagged even when charging has dated rates', () => {
+test('rate assumptions in the average baseline are flagged even when charging has dated rates', () => {
   const store = voltageStore();
   try {
     const partialContract = { periods: [{ ...contract.periods[0], from: from + HOUR }] };
-    const market = { fetchedAt: from, intervals: [interval(from, from + HOUR, -10), interval(from + HOUR, from + 24 * HOUR, 20)] };
+    const market = { fetchedAt: from, intervals: [evening(20), interval(from, from + HOUR, -10), interval(from + HOUR, from + 24 * HOUR, 20)] };
     currentPower(store, 2, from + HOUR, { unit: 'kW' });
     currentPower(store, 0, from + HOUR + 30 * MINUTE, { unit: 'kW' });
     const result = assess(store, { market, contract: partialContract });
     assert(Number.isFinite(result.timingBenefit.charger1.value));
     assert.equal(result.timingBenefit.charger1.assumedPrices, true);
     assert.equal(result.timingBenefit.charger1.priceAssumptions.share, 1,
-      'Assumed full-day baseline affects even the energy that has known rates');
+      'An assumed average baseline affects even the energy that has known rates');
     assert.equal(result.timingBenefit.charger1.priceAssumptions.firstAt, from + HOUR);
     assert.equal(result.timingBenefit.charger1.priceAssumptions.lastAt, from + 90 * MINUTE);
     const verified = assess(store, { market, contract });
@@ -723,7 +726,7 @@ test('stored market snapshots preserve old prices and latest differently partiti
 test('provider intervals override reconstructed spot slots across partial and missing slots without overlap', () => {
   const store = voltageStore();
   try {
-    for (let slot = 0; slot < 96; slot++)
+    for (let slot = -48; slot < 96; slot++)
       put(store, 'spot_price', slot === 1 ? null : 10, from + slot * 15 * MINUTE + 7000);
     currentPower(store, 2, from, { unit: 'kW' });
     currentPower(store, 2, from + 30 * MINUTE, { unit: 'kW' });
@@ -732,7 +735,7 @@ test('provider intervals override reconstructed spot slots across partial and mi
     const market = { fetchedAt: from, intervals: [override] };
     const result = assess(store, { contract, market, now: from + 24 * HOUR });
     const explicit = assess(store, { contract, now: from + 24 * HOUR, market: { ...market, intervals: [
-      interval(from, override.start, 10), override, interval(override.end, from + 24 * HOUR, 10)] } });
+      evening(10), interval(from, override.start, 10), override, interval(override.end, from + 24 * HOUR, 10)] } });
     assert(Number.isFinite(result.timingBenefit.charger1.value));
     for (const key of ['value', 'actualCostEuro', 'uniformCostEuro', 'energyKwh', 'coverage'])
       assert(Math.abs(result.timingBenefit.charger[key] - explicit.timingBenefit.charger[key]) < 1e-10, key);

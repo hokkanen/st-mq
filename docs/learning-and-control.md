@@ -1161,23 +1161,24 @@ the panel cancels unfinished reads and defers polling work, while preserving its
 dates, selections and existing cards. Reopening checks the latest source revisions
 and refreshes when necessary.
 
-The **Energy cost comparisons** fold compares recorded heat-pump and EV energy at its actual times
-with the **same recorded daily energy** spread uniformly over that entire Finnish
-calendar day. It uses duration-weighted all-in prices and actual 23/24/25-hour
-days, including clock changes. Positive means cheaper timing; negative means
-dearer timing. This mathematical comparison is not causal controller savings.
-Charging can instead be compared with a fixed
-[midnight start](recording.md#energy-cost-comparisons) over noon-to-noon nights.
+The **Energy cost comparisons** fold compares recorded heat-pump energy at its
+actual times with the **same recorded daily energy** spread uniformly over that
+entire Finnish calendar day. It uses duration-weighted all-in prices and actual
+23/24/25-hour days, including clock changes. Positive means cheaper timing;
+negative means dearer timing. This mathematical comparison is not causal
+controller savings. Charging uses noon-to-noon nights and compares the same energy
+with either the night's average price or a fixed [midnight
+start](recording.md#energy-cost-comparisons).
 
 Original observations are integrated before chart decimation. Valid three-phase
 charger acquisitions can supply older EV estimates. Home timing reconstructs
-electricity from recorded compressor activity, verified auxiliary output and
-dated nominal equipment powers; it is not a dedicated meter reading. Garage
-requires qualified dedicated electrical intervals. Older EV power samples are held for at most 30
-minutes between observations. Missing intervals are excluded and coverage is
-shown. A day without complete all-in prices is unavailable. Today's incomplete
-energy, partial history and telemetry gaps produce provisional results, not a
-zero estimate for the missing period.
+electricity from recorded compressor activity, verified auxiliary output and dated
+nominal equipment powers; it is not a dedicated meter reading. Garage requires
+qualified dedicated electrical intervals. Older EV power samples are held for at
+most 30 minutes between observations. Missing intervals are excluded and coverage
+is shown. A day or charging night without complete all-in prices is unavailable.
+Today's incomplete energy, partial history and telemetry gaps produce provisional
+results, not a zero estimate for the missing period.
 
 ## Primary documentation
 

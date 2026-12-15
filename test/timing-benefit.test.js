@@ -217,14 +217,16 @@ test('simulated reconstructed intervals remain explicitly simulated', () => {
   assert.match(display.sources[0].explanation, /simulated input, not measured household consumption/);
 });
 
-test('shared comparison copy preserves the daily baseline, sign and limits for both devices', () => {
-  assert.match(timingExplanations.comparison.join(' '), /Each day’s included energy is priced twice.*full day’s time-weighted average all-in price/);
-  assert.match(timingExplanations.comparison.join(' '), /Positive means cheaper timing; negative means dearer timing/);
-  assert.match(timingExplanations.comparison.join(' '), /not scaled up.*does not prove savings caused by the controller/);
+test('shared comparison copy keeps each device’s baseline, sign and limits', () => {
+  assert.match(timingExplanations.heating.join(' '), /Each day’s included energy is priced twice.*full day’s time-weighted average all-in price/);
+  assert.match(timingExplanations.heating.join(' '), /Positive means cheaper timing; negative means dearer timing/);
+  assert.match(timingExplanations.heating.join(' '), /not scaled up.*does not prove savings caused by the controller/);
   assert.match(timingExplanations.coverage.join(' '), /elapsed time for heating and each charger.*Combined charging uses charger-time/);
   assert.match(timingExplanations.coverage.join(' '), /Heating includes valid zero-use periods; charging excludes idle periods/);
   assert.match(timingExplanations.coverage.join(' '), /Missing readings are unknown, not idle/);
-  assert.match(timingExplanations.coverage.join(' '), /Future hours do not reduce the percentage, but the price average still needs the full day/);
+  assert.match(timingExplanations.coverage.join(' '), /For Heating, today.*needs the full day’s prices.*For Charging, today’s night runs from yesterday noon until today noon/);
+  assert.match(timingExplanations.charging.join(' '), /same nights, electricity and recorded cost; only the baseline changes/);
+  assert.match(timingExplanations.charging.join(' '), /Positive means.*cheaper than the baseline.*do not prove savings caused by the controller/);
   assert.match(timingExplanations.evidence.join(' '), /today’s sensors do not reclassify/);
 });
 

@@ -204,7 +204,7 @@ export async function checkTimingBrowser({ command, evaluate, until, capture, co
         String(option === mode), `The ${option} selector announces whether it is selected`);
     }
     for (const [device, label] of [['heatPump', mode === 'model' ? 'Estimated cost difference' : 'Timing cost difference'],
-      ['charger', 'Timing cost difference'], ['firewood', 'Estimated cost difference']]) {
+      ['charger', 'Difference from average price'], ['firewood', 'Estimated cost difference']]) {
       assert.equal((await text(`${card(device)} .timing-comparison-label`)).trim(), label,
         `${device} labels the displayed comparison without changing the other cards' baselines`);
     }

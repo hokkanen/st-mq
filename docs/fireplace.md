@@ -97,10 +97,11 @@ drag a strip to move the shared time cursor through the plot and visible strips;
 titles and gaps remain clear. Each view remembers the enabled rows.
 
 The **Energy cost comparisons** fold contains **Heating**, **Charging** and
-**Firewood**. Heating and Charging retain their same-energy timing comparison.
-Firewood estimates avoided space-heating electricity and its variable all-in cost,
-with wood priced at zero. These comparisons must not be added together: they use
-different reference cases. DHW and fixed charges are excluded from firewood savings.
+**Fireplace**. Heating's timing view and both Charging comparisons reprice the
+same recorded energy. Fireplace estimates avoided space-heating electricity and
+its variable all-in cost, with wood priced at zero. These comparisons must not be
+added together: they use different reference cases. DHW and fixed charges are
+excluded from firewood savings.
 
 The estimate runs two normal-heating simulations from the same recorded state
 before the first fire, with the same weather, comfort targets and dated configuration.
