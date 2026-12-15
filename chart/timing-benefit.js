@@ -10,14 +10,22 @@ export function createTimingBenefit(root) {
   const view = document.defaultView;
   let alignmentFrame = null;
   let lastFingerprint, closed = false, notes, notesContent, devices, overviewObserver, overviewHeight, selectionHeight;
-  let latestPayload, modeStatus, heatingMode = 'model', heatingScope = 'home', chargingScope = 'total';
-  const preferenceKey = 'stmq.heatingSavingMode';
+  let latestPayload, modeStatus, heatingMode = 'model', heatingScope = 'home', chargingScope = 'total', chargingMode = 'average';
+  const preferenceKey = 'stmq.heatingSavingMode', chargingPreferenceKey = 'stmq.chargingSavingMode';
   try { if (document.defaultView.localStorage?.getItem(preferenceKey) === 'timing') heatingMode = 'timing'; } catch {}
+  try { if (document.defaultView.localStorage?.getItem(chargingPreferenceKey) === 'midnight') chargingMode = 'midnight'; } catch {}
   const cards = new Map();
-  const modeButtons = [], scopeButtons = [], chargingButtons = [];
+  const modeButtons = [], scopeButtons = [], chargingButtons = [], chargingModeButtons = [];
+  const buttonGroups = [modeButtons, scopeButtons, chargingButtons, chargingModeButtons];
   function chooseChargingScope(event) {
     if (closed) return;
     chargingScope = event.currentTarget.dataset.chargingScope;
+    render(latestPayload);
+  }
+  function chooseChargingMode(event) {
+    if (closed) return;
+    chargingMode = event.currentTarget.dataset.chargingMode;
+    try { document.defaultView.localStorage?.setItem(chargingPreferenceKey, chargingMode); } catch {}
     render(latestPayload);
   }
   function chooseScope(event) {
@@ -38,7 +46,7 @@ export function createTimingBenefit(root) {
   }
 
   function navigateOptions(event) {
-    const buttons = (event.currentTarget.dataset.chargingScope ? chargingButtons : event.currentTarget.dataset.scope ? scopeButtons : modeButtons).filter(button => !button.disabled);
+    const buttons = buttonGroups.find(group => group.includes(event.currentTarget)).filter(button => !button.disabled);
     const current = buttons.indexOf(event.currentTarget);
     let next;
     if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (current + 1) % buttons.length;
@@ -144,7 +152,18 @@ export function createTimingBenefit(root) {
           button.addEventListener('keydown', navigateOptions);
           modeButtons.push(button); comparison.append(button);
         }
-      } else comparison.append(element('span', 'timing-comparison-fixed', display.key === 'firewood' ? 'Model estimate' : 'Timing cost'));
+      } else if (display.key === 'charger') {
+        comparison.className += ' timing-comparison-switch';
+        comparison.setAttribute('role', 'group'); comparison.setAttribute('aria-label', 'Charging cost comparison');
+        for (const [mode, label] of [['average', 'Average price'], ['midnight', 'Midnight start']]) {
+          const button = element('button', 'timing-comparison-option', label);
+          button.type = 'button'; button.dataset.chargingMode = mode;
+          button.setAttribute('aria-controls', 'charging-saving-result');
+          button.addEventListener('click', chooseChargingMode);
+          button.addEventListener('keydown', navigateOptions);
+          chargingModeButtons.push(button); comparison.append(button);
+        }
+      } else comparison.append(element('span', 'timing-comparison-fixed', 'Model estimate'));
       const label = element('p', 'timing-comparison-label');
       const figures = element('div', 'timing-figures');
       const result = element('div', 'timing-saving-result');
@@ -358,16 +377,17 @@ export function createTimingBenefit(root) {
     if (closed) return;
     latestPayload = payload;
     const effectiveHeatingMode = heatingScope === 'home' ? heatingMode : 'timing';
-    const displays = [heatingScopeDisplay(payload, heatingScope, effectiveHeatingMode), chargingTimingDisplay(payload, chargingScope),
+    const displays = [heatingScopeDisplay(payload, heatingScope, effectiveHeatingMode), chargingTimingDisplay(payload, chargingScope, chargingMode),
       firewoodDisplay(payload?.firewoodBenefit, payload)];
     const visibleAssumedRates = displays.some(display => display.assumedRates);
     const periodAssumedRates = Boolean(payload?.meta?.priceAssumptions?.used);
-    const fingerprint = JSON.stringify({ displays, periodAssumedRates, heatingMode, heatingScope, chargingScope });
+    const fingerprint = JSON.stringify({ displays, periodAssumedRates, heatingMode, heatingScope, chargingScope, chargingMode });
     if (fingerprint === lastFingerprint) return;
     lastFingerprint = fingerprint;
     if (!notes) initialize(displays);
     modeStatus.textContent = '';
     for (const button of chargingButtons) button.setAttribute('aria-pressed', String(button.dataset.chargingScope === chargingScope));
+    for (const button of chargingModeButtons) button.setAttribute('aria-pressed', String(button.dataset.chargingMode === chargingMode));
     for (const button of scopeButtons) button.setAttribute('aria-pressed', String(button.dataset.scope === heatingScope));
     for (const button of modeButtons) {
       button.setAttribute('aria-pressed', String(button.dataset.mode === effectiveHeatingMode));
@@ -381,13 +401,14 @@ export function createTimingBenefit(root) {
       if (cardFingerprint === card.fingerprint) continue;
       card.fingerprint = cardFingerprint; card.display = display;
       card.period.textContent = display.periodLabel ?? '';
-      card.label.textContent = display.key === 'firewood' || modelHeating ? 'Estimated cost difference' : 'Timing cost difference';
+      card.label.textContent = display.key === 'firewood' || modelHeating ? 'Estimated cost difference' : display.comparisonLabel;
       card.figures.replaceChildren(display.key === 'firewood' ? firewoodOverview(display) : modelHeating ? heatingOverview(display) : deviceOverview(display));
       card.content.replaceChildren(display.key === 'firewood' ? firewoodDetail(display) : modelHeating ? heatingDetail(display) : deviceDetail(display));
     }
     alignOverviews();
     notesContent.replaceChildren();
     explanation(notesContent, 'Timing cost comparison', timingExplanations.comparison);
+    explanation(notesContent, 'Charging from a midnight start', timingExplanations.midnight);
     explanation(notesContent, 'Timing coverage and energy sources', [...timingExplanations.coverage, ...timingExplanations.evidence]);
     explanation(notesContent, 'Heating model estimate', heatingExplanations);
     explanation(notesContent, 'Fireplace model estimate', firewoodExplanations);
@@ -412,7 +433,8 @@ export function createTimingBenefit(root) {
       for (const button of modeButtons) button.removeEventListener('click', chooseMode);
       for (const button of scopeButtons) button.removeEventListener('click', chooseScope);
       for (const button of chargingButtons) button.removeEventListener('click', chooseChargingScope);
-      for (const button of [...modeButtons, ...scopeButtons, ...chargingButtons]) button.removeEventListener('keydown', navigateOptions);
+      for (const button of chargingModeButtons) button.removeEventListener('click', chooseChargingMode);
+      for (const button of buttonGroups.flat()) button.removeEventListener('keydown', navigateOptions);
     },
   };
 }

@@ -3,6 +3,7 @@ import { NATIVE_CHART_RAW_SIGNALS } from './chart-observations.js';
 import { selectedHistoryPredicate } from '../storage/schema.js';
 import { DailyTimingBenchmark } from './daily-timing-benchmark.js';
 export { DailyTimingBenchmark } from './daily-timing-benchmark.js';
+import { MidnightChargingBenchmark, firstNightStart } from './midnight-charging-benchmark.js';
 import { getGarageTimingBenefit, buildHeatingSavings } from './garage-reporting.js';
 import { isRecordedDataset } from '../storage/recorded-datasets.js';
 import { H66_MAX_AGE_MS } from '../domain/reading-freshness.js';
@@ -67,6 +68,10 @@ export function chartRange({ startDate, endDate, now = Date.now() } = {}) {
   if (end.diff(start, 'days') > 3660) throw new RangeError('Select at most ten years at a time');
   return { startDate, endDate, from: start.valueOf(), to: end.valueOf(), timeZone: CHART_TIME_ZONE };
 }
+
+/** Comparison nights start at noon before the selected dates. Only original
+ * energy and price evidence is read that early; other results keep the dates. */
+export const chartEvidenceRange = (range, summaryOnly) => summaryOnly ? { ...range, from: firstNightStart(range) } : range;
 
 /** Calendar selection is immutable while a detail request changes only the
  * queried viewport. Temperature detail retains explicitly marked neighbouring
@@ -417,13 +422,13 @@ function selectedFirewood({ store, input, range, now, priced, market, weather, c
       ? forecastIntervals(outlook.prices, outlook.forecast, Math.floor(now / 900_000) * 900_000) : [] });
 }
 
-function comparisonSummaries({ store, input, range, now, timing, priced, firewood }) {
+function comparisonSummaries({ store, input, range, now, timing, midnight, priced, firewood }) {
   const timingBenefit = timing.result();
   const heatingBenefit = getHeatingBenefit({ store, input, range, now });
   const heatingSavings = buildHeatingSavings({ range, now, homeModel: heatingBenefit,
     homeTiming: timingBenefit.heatPump,
     garageTiming: getGarageTimingBenefit({ store, input, range, now, prices: priced }) });
-  return { timingBenefit, heatingBenefit, heatingSavings, firewoodBenefit: firewood.summary };
+  return { timingBenefit, chargingMidnightBenefit: midnight.result(), heatingBenefit, heatingSavings, firewoodBenefit: firewood.summary };
 }
 
 /** Combined chart query. This deliberately never calls providers, reads options,
@@ -441,7 +446,8 @@ export function getChartData({ store, input = 'offline', contract = null, market
   if (!selectedView && !Object.hasOwn(HISTORY_AXIS_BY_KEY, left)) throw new TypeError('Unknown left axis');
   if (!Number.isInteger(points) || points < 100 || points > 2000) throw new RangeError('Chart points must be 100–2000');
   if (!['simulated', 'providers', 'mqtt', 'offline'].includes(input)) throw new TypeError('Unknown chart input');
-  const queryContext = _queryContext ?? createChartQueryContext({ store, range, now, input });
+  const evidenceRange = chartEvidenceRange(range, summaryOnly);
+  const queryContext = _queryContext ?? createChartQueryContext({ store, range: evidenceRange, now, input });
   // Percentages describe traversal of this source-time stage, never estimated
   // remaining wall time. Other work reports its stage without a guessed ratio.
   const traversalProgress = stage => {
@@ -516,18 +522,26 @@ export function getChartData({ store, input = 'offline', contract = null, market
     ? addHistoricalHeatPump({ store, range, now, input, envelope: envelopes.heat_pump_power, timing }) : null;
   const energyStarts = Object.fromEntries((summaryOnly ? ['ev1'] : ['property','ev1']).map(prefix=>[prefix,queryContext.energyStart(prefix)]));
   const voltageReader = queryContext.voltageReader;
-  if (!drawingOnly) addHistoricalChargerTiming(store, timing, range, now, input, energyStarts.ev1, voltageReader);
   if (summaryOnly) {
+    const eveningPrices = input === 'simulated' || !historicalPricing ? []
+      : historicalPricing.intervals(knownIntervals(market, store, { from: evidenceRange.from, to: range.from }, now));
+    const midnight = new MidnightChargingBenchmark(range, now, [...eveningPrices, ...priced]);
+    // Both charging comparisons read one stream; each clips it to its own period.
+    const charging = {
+      add(...sample) { timing.add(...sample); midnight.add(...sample); },
+      addEnergy(...interval) { timing.addEnergy(...interval); midnight.addEnergy(...interval); },
+    };
+    addHistoricalChargerTiming(store, charging, evidenceRange, now, input, energyStarts.ev1, voltageReader);
     // Comparisons need original charger intervals and the same heating/firewood
     // assessments, but no property-energy scan, chart envelope or resampling.
     const energyProgress = traversalProgress('reading-energy');
-    for (const prefix of ['ev1', 'ev2']) addRecordedEnergy({ store, range, now, input,
-      envelopes: {}, timing, voltageReader, queryContext, prefix, onProgress: energyProgress });
+    for (const prefix of ['ev1', 'ev2']) addRecordedEnergy({ store, range: evidenceRange, now, input,
+      envelopes: {}, timing: charging, voltageReader, queryContext, prefix, onProgress: energyProgress });
     energyProgress?.(range.to, true);
     onProgress?.({ stage: 'preparing-summary' });
     const firewood = selectedFirewood({ store, input, range, now, priced, market, weather, contract, simulated, detail });
     return { range, now, input, series: {}, shading: {}, operatingModes: [],
-      ...comparisonSummaries({ store, input, range, now, timing, priced, firewood }),
+      ...comparisonSummaries({ store, input, range, now, timing, midnight, priced, firewood }),
       meta: { summaryOnly: true, warnings, priceAssumptions, returnedPoints: 0,
         elapsedMs: Math.round((performance.now() - started) * 100) / 100 } };
   }

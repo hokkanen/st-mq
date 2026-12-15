@@ -1270,7 +1270,8 @@ queried `range`, the full calendar `selection`, and `meta.detail: true`.
 All ordinary chart responses, including overviews, contain drawing data without
 assessment totals. `/api/chart?view=power&summary=1` requests the independent
 full-selection assessment response (`meta.summaryOnly: true`), containing
-`timingBenefit`, `heatingBenefit`, `heatingSavings` and `firewoodBenefit`.
+`timingBenefit`, `chargingMidnightBenefit`, `heatingBenefit`, `heatingSavings` and
+`firewoodBenefit`.
 Its cache and content revision include numerical results and their evidence.
 Daily firewood outcome points still use
 their whole-day calculation. Necessary source context can be read around a
@@ -2039,8 +2040,9 @@ cannot replace the refreshed results.
 align in three columns when space allows and stack on narrow screens.
 Heating starts on **Home** and **Model estimate**, restoring a saved **Timing cost**
 choice. It offers Home / Garage / Total; Charging offers Charger 1 / Charger 2 /
-Total for timing comparisons. Returning to Home preserves its selected comparison
-method. Combined Charging results identify an unavailable charger contribution;
+Total, each compared with the **Average price** or a **Midnight start**, and restores
+the saved choice. Returning to Home preserves its selected comparison method.
+Combined Charging results identify an unavailable charger contribution;
 fully observed idle time remains excluded without being labelled missing.
 Charging source labels distinguish native meter increments from power-integrated
 energy estimates. Native increments keep their measured total even when phase
@@ -2064,12 +2066,27 @@ mean and from charger session costs.
 Timing coverage means included time divided by selected elapsed time; future
 hours do not enter that denominator. Heating Total combines Home and Garage
 system-time, and Charging Total combines charger-time. Charging includes only recorded periods
-above 100 W with complete daily prices; idle periods at or below 100 W contribute
+above 100 W with the prices its comparison needs; idle periods at or below 100 W contribute
 neither energy nor time to its comparison. Missing readings remain unknown, rather
 than idle. Heating continues to include valid zero-consumption time. Source and
 rate-assumption percentages describe shares of included timing time.
-Every timing scope requires complete prices for the full Finnish day's average,
-even when only part of the day's energy is included. These rules affect the
+Average-price timing requires complete prices for the full Finnish day,
+even when only part of the day's energy is included.
+
+Charging's **Midnight start** uses Finnish noon-to-noon nights, named by the date
+they end on. Each interval is therefore compared with its nearest midnight. The
+request reads charger energy and prices from noon before the first selected date;
+other comparisons keep their calendar dates. For each charger, recorded intervals
+above 100 W are repriced from 00:00 in their original order, at their original
+power and without pauses, so both costs cover the same electricity. This needs no
+assumed charger power, but charging that was limited stays equally slow in the
+baseline. A night always fits before the next midnight, including on 23- and
+25-hour days. A night missing any price for the recorded or midnight-start times
+is excluded whole for that charger and reduces coverage. A night in progress can
+use already published later prices. The baseline does not establish that a car was
+connected at midnight or that both chargers could run together.
+
+These rules affect the
 comparison only; original energy records, chart series and CSV import interpretation
 remain unchanged.
 

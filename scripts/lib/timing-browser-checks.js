@@ -360,7 +360,9 @@ export async function checkTimingBrowser({ command, evaluate, until, capture, co
   assert.equal(await evaluate("document.querySelectorAll('.timing-popover, #timing-benefit .timing-help, #timing-benefit button:not(.timing-comparison-option), #timing-benefit [role=dialog]').length"), 0,
     'Results use only the inline comparison selector and native details controls');
   assert.equal(await evaluate("document.querySelectorAll('#timing-benefit .timing-comparison-option[data-mode]').length"), 2,
-    'Only Heating has a two-option comparison selector');
+    'Heating has a two-option comparison selector');
+  assert.equal(await evaluate("document.querySelectorAll('#timing-benefit .timing-comparison-option[data-charging-mode]').length"), 2,
+    'Charging has its own two-option comparison selector');
   for (const [device, name] of [['heatPump', 'Heating'], ['charger', 'Charging'], ['firewood', 'Fireplace']]) {
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(detail(device))}).tagName`), 'DETAILS');
     assert.equal((await text(`${detail(device)} > summary`)).trim(), `${name} details`);
@@ -416,6 +418,10 @@ export async function checkTimingBrowser({ command, evaluate, until, capture, co
     button.focus(); button.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); return true; })()`);
   assert.equal(await text(`${card('charger')} .timing-figures`), chargingFigures, 'Total restores its own complete comparison');
   assert.equal(await evaluate("document.activeElement.dataset.chargingScope"), 'total');
+  await tap(`${card('charger')} [data-charging-mode="midnight"]`);
+  assert.equal((await text(`${card('charger')} .timing-comparison-label`)).trim(), 'Difference from midnight start');
+  await tap(`${card('charger')} [data-charging-mode="average"]`);
+  assert.equal(await text(`${card('charger')} .timing-figures`), chargingFigures, 'Average price restores its own comparison');
 
   assert.match(await text('.timing-explanations'), /idle/i);
   assert.match(await text('.timing-explanations'), /missing readings|missing data/i);
@@ -689,10 +695,10 @@ export async function checkTimingBrowser({ command, evaluate, until, capture, co
         await checkFits();
         await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
         assert.equal(await evaluate(`(() => {
-          const nodes = ['charger', 'firewood'].map(device => document.querySelector('.timing-device[data-device="' + device + '"] .timing-comparison-fixed'));
+          const nodes = ['heatPump', 'charger'].map(device => document.querySelector('.timing-device[data-device="' + device + '"] .timing-comparison-switch [aria-pressed="true"]'));
           return ['backgroundColor', 'color', 'fontSize', 'fontWeight', 'padding', 'border'].every(key =>
             getComputedStyle(nodes[0])[key] === getComputedStyle(nodes[1])[key]);
-        })()`), true, 'Charging and Fireplace comparison indicators share the same visual treatment');
+        })()`), true, 'Heating and Charging comparison selectors share the same visual treatment');
         if (width >= 1000) {
           const resultTops = await evaluate(`[...document.querySelectorAll('.timing-saving-result')].map(node => node.getBoundingClientRect().top)`);
           assert.ok(Math.max(...resultTops) - Math.min(...resultTops) < 1, 'All three desktop results align below their comparison controls');

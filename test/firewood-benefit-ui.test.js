@@ -392,6 +392,34 @@ test('heating choice changes its amount and details while preserving focus, fold
   reloaded.close(); reloadedTiming.close();
 });
 
+test('charging choice compares with the average price or a midnight start and is remembered', () => {
+  const storage = new Map(), { root, document } = dom(storage), panel = createTimingBenefit(root);
+  // Only the combined result uses charger-time; each charger uses elapsed time.
+  const single = result => ({ ...result, coverageDetails: { ...result.coverageDetails, coverageBasis: 'elapsed-time' } });
+  const midnight = value => ({ ...timing(value, 'charger'), baseline: 'midnight-start', midnightCostEuro: 5 });
+  const data = { ...payload, firewoodBenefit: estimate,
+    timingBenefit: { heatPump: timing(1), charger: timing(2, 'charger'), charger1: single(timing(3, 'charger')) },
+    chargingMidnightBenefit: { charger: midnight(-0.5), charger1: single(midnight(0.75)) } };
+  panel.render(data);
+  const [heating, charger] = root.children[0].children;
+  const comparison = findByLabel(charger, 'Charging cost comparison'), scopes = findByLabel(charger, 'Charging cost comparison scope');
+  const [average, start] = comparison.children, fold = charger.children[1]; fold.open = true;
+  const heatingText = heating.textContent;
+  assert.equal(average.attributes['aria-pressed'], 'true'); assert.match(charger.textContent, /Timing cost difference.*€2.00/);
+  start.focus(); start.click();
+  assert.equal(start.attributes['aria-pressed'], 'true'); assert.equal(average.attributes['aria-pressed'], 'false');
+  assert.equal(document.activeElement, start); assert.equal(fold.open, true);
+  assert.match(charger.textContent, /Difference from midnight start.*-€0.50/);
+  scopes.children[0].click(); assert.match(charger.textContent, /Difference from midnight start.*€0.75/);
+  assert.equal(heating.textContent, heatingText, 'Heating keeps its own comparison');
+  const reload = dom(storage), reloaded = createTimingBenefit(reload.root); reloaded.render(data);
+  assert.match(reload.root.children[0].children[1].textContent, /Difference from midnight start.*-€0.50/);
+  start.pressKey('ArrowLeft'); assert.equal(document.activeElement, average);
+  assert.match(charger.textContent, /Timing cost difference.*€3.00/);
+  panel.close(); reloaded.close();
+  assert.equal(start.pressKey('ArrowLeft'), false);
+});
+
 test('heating defaults to the model estimate with missing, blocked or invalid browser preferences', () => {
   for (const storage of [new Map(), new Map([['stmq.heatingSavingMode', 'invalid']]), {
     get() { throw new Error('Storage unavailable'); }, set() { throw new Error('Storage unavailable'); },

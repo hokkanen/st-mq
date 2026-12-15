@@ -214,8 +214,8 @@ The chart's [Energy cost comparisons](docs/recording.md#energy-cost-comparisons)
 fold contains **Heating**, **Charging**
 and **Fireplace**. Heating starts on **Home** and **Model estimate**, unless a
 previous **Timing cost** choice was saved. It offers **Home**, **Garage** and
-**Total** scopes. Charging offers **Charger 1**, **Charger 2** and **Total** for
-timing comparisons. The cards appear side by side with matching comparison
+**Total** scopes. Charging offers **Charger 1**, **Charger 2** and **Total**, each
+compared with the **Average price** or a fixed **Midnight start**. The cards appear side by side with matching comparison
 indicators; narrow screens stack the results. Heating can switch between
 **Model estimate** and **Timing cost**. Fireplace uses a separate model reference
 and is not added to either comparison. Shared guidance is in the **How these
@@ -236,7 +236,7 @@ qualified dedicated measurements without claiming automatic-control savings.
 These totals differ from the Learning view's rolling €/cycle mean and charger
 session cost estimates.
 
-Heating's **Timing cost** and Charging hold the included daily energy fixed and
+Heating's **Timing cost** and Charging's **Average price** hold the included daily energy fixed and
 compare its cost at the recorded times with each full Finnish day's
 duration-weighted average all-in price. Each timing comparison identifies its
 energy basis. Home heat-pump electricity, including domestic hot water, is estimated
@@ -254,11 +254,22 @@ missing inputs or dated power assumptions leave gaps, and current sensors or
 model predictions never fill them. Source details report the contributing input
 times; these are not a claim of continuous observations between those times.
 
+Charging's **Midnight start** compares the recorded cost with the same charging
+started at 00:00. A night runs from noon to noon, Finnish time, and belongs to the
+date it ends on: 15 December covers 14 December 12:00 to 15 December 12:00. Later
+charging belongs to the next date, so included electricity can differ from the
+**Average price** view. Each charger's recorded charging is repriced from 00:00
+without pauses, with its own energy and power. Positive means cheaper than the
+midnight start. Charging around midday is split between two nights. The car may
+not have been connected at midnight, and the two chargers' fixed starts are not
+checked against the property's capacity. A night missing any needed price is
+left out.
+
 In timing views, **Time included** is the fraction of selected elapsed time used
 in the comparison. Heating Total uses combined Home and Garage system-time;
 Charging Total uses charger-time, so simultaneous use counts for each charger.
 Heating includes valid zero-power intervals; charging includes only recorded
-periods above 100 W with complete daily prices, keeping idle periods separate
+periods above 100 W with the prices its comparison needs, keeping idle periods separate
 from missing readings. For today the elapsed selection ends at
 the calculation time, not the following midnight. The details distinguish time
 without power inputs from power inputs excluded because a full day's prices are

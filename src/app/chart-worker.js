@@ -7,7 +7,7 @@ import { DEFAULT_CHART_CACHE } from '../domain/chart-cache.js';
 import { parentPort, workerData } from 'node:worker_threads';
 import { DatabaseSync } from 'node:sqlite';
 import { readCheckpoint, matchingCheckpoint, checkpointAt, journalBase } from '../storage/journal.js';
-import { getChartData, chartRequestRange } from './chart-data.js';
+import { getChartData, chartEvidenceRange, chartRequestRange } from './chart-data.js';
 import { getHeatingBenefit } from './chart-heating-benefit.js';
 import { pendingEnergyObservations } from '../storage/pending-energy.js';
 import { seedEnergyIntervalBound, currentEnergyIntervalBound } from '../storage/energy-history.js';
@@ -235,7 +235,7 @@ parentPort.on('message', ({ id, args, operation, wire, checkpoint, configure: co
     // an otherwise complete resident week for a few just-committed readings.
     if (sourceCache?.ready && sourceCache.head !== store.chartHead
       && store.chartHead - sourceCache.head <= 256) sourceCache.maintain(args.now, 256);
-    const {range,detail}=chartRequestRange(args);
+    const {range,detail}=chartRequestRange(args),evidenceRange=chartEvidenceRange(range,args.summaryOnly);
     const selectedSignals = chartSignals(args);
     const assessments = chartNeedsAssessment(args);
     const coefficientSelection = selectedSignals.some(key => Object.hasOwn(MODEL_COEFFICIENT_INFO, key));
@@ -243,7 +243,7 @@ parentPort.on('message', ({ id, args, operation, wire, checkpoint, configure: co
       FROM coefficient_selection s JOIN coefficient_generations g ON g.id=s.generation`).get().revision : null;
     const garageIntent = selectedSignals.includes('garage_away_mode')
       ? garageIntentRevision(db, args.input ?? 'offline', Math.min(args.now, range.to)) : null;
-    const currentVersion = JSON.stringify({ coefficientRevision, providers: providerFingerprint(args, range), state: db.prepare(`SELECT
+    const currentVersion = JSON.stringify({ coefficientRevision, providers: providerFingerprint(args, evidenceRange), state: db.prepare(`SELECT
       (SELECT generation FROM history_selection WHERE id=1) recoverySelection,
       ? garageIntent,
       (SELECT MAX(id) FROM active_fireplace_events AS fireplace_events) fireplaceRevision,
@@ -274,7 +274,7 @@ parentPort.on('message', ({ id, args, operation, wire, checkpoint, configure: co
     // Constant readings extend bounded energy tails and confirmation spans.
     // Renew only affected plots, preserving unrelated historical caches and the
     // live clock bucket when source evidence itself has not changed.
-    if(entry&&(chartAssessmentPending(entry.result) || entry.version !== currentVersion || entry.bucket !== bucket || entry.receiptFingerprint !== receipts || !voltageCache.matches(entry.voltage,args.now) || entry.pendingEnergyFingerprint!==pendingEnergyFingerprint(args,range)
+    if(entry&&(chartAssessmentPending(entry.result) || entry.version !== currentVersion || entry.bucket !== bucket || entry.receiptFingerprint !== receipts || !voltageCache.matches(entry.voltage,args.now) || entry.pendingEnergyFingerprint!==pendingEnergyFingerprint(args,evidenceRange)
       ||entry.sourceCoverageFingerprint!==sourceCoverageFingerprint(args,range))) {
       cache.delete(key);cacheBytes-=entry.bytes;entry=null;
     }
@@ -303,16 +303,16 @@ parentPort.on('message', ({ id, args, operation, wire, checkpoint, configure: co
       prepared = entry.prepared;
     } else {
       // Replay and source handovers must see one committed journal prefix.
-      const contextKey = JSON.stringify([args.input, range.from, range.to, bucket]);
+      const contextKey = JSON.stringify([args.input, evidenceRange.from, range.to, bucket]);
       let context = contexts.get(contextKey);
-      const pendingFingerprint = pendingEnergyFingerprint(args, range);
+      const pendingFingerprint = pendingEnergyFingerprint(args, evidenceRange);
       if (context && (context.revision !== store.chartRevision || context.pending !== pendingFingerprint || context.receipts !== receipts)) {
         contexts.delete(contextKey); context = null;
       }
       if (!context) {
         const contextBytes = Math.min(64 * 1024 * 1024, Math.floor(settings.cacheBytes * 0.065));
         context = { range, revision: store.chartRevision, pending: pendingFingerprint, receipts,
-          value: createChartQueryContext({ store, range, now: args.now, input: args.input, maxEnergyBytes: contextBytes }) };
+          value: createChartQueryContext({ store, range: evidenceRange, now: args.now, input: args.input, maxEnergyBytes: contextBytes }) };
         if (workerData.resident && settings.cacheDays) {
           while (contexts.size >= 2) contexts.delete(contexts.keys().next().value);
           contexts.set(contextKey, context);

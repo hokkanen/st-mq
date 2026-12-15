@@ -22,6 +22,10 @@ export const timingExplanations = {
     'Each day’s included energy is priced twice: at the recorded times, and at the full day’s time-weighted average all-in price. The daily differences are added together.',
     'Positive means cheaper timing; negative means dearer timing. The amount is not scaled up for gaps and does not prove savings caused by the controller.',
   ],
+  midnight: [
+    'Charging can also be compared with a fixed midnight start. A night runs from noon to noon and belongs to the date it ends on, so each interval is compared with its nearest midnight. Charging after noon on the last selected date belongs to the next night, so included electricity can differ from the average-price view.',
+    'Each charger’s recorded charging is repriced as if it had started at 00:00 and run without pauses, with the same energy and charging power. Positive means cheaper than the midnight start. Charging around midday is split between two nights, the car may not have been connected at midnight, and two chargers’ fixed starts can exceed the property’s capacity together. A night missing any price it needs is left out.',
+  ],
   coverage: [
     '“Time included” uses elapsed time for heating and each charger. Combined charging uses charger-time: an hour on each charger counts twice. Heating Total uses combined system-time: an hour on Home and an hour on Garage also count twice. Heating includes valid zero-use periods; charging excludes idle periods. Missing readings are unknown, not idle.',
     'Today runs from Finnish midnight to the calculation time. Future hours do not reduce the percentage, but the price average still needs the full day’s prices. Unavailable means there is no supported total, not zero energy use.',
@@ -54,6 +58,14 @@ export function comparisonCost(value) {
     ? `${value < 0 ? '−' : '+'}<€0.0001` : preciseEuro.format(Object.is(value, -0) ? 0 : value);
 }
 
+const baselines = {
+  average: { label: 'Timing cost difference', prices: 'complete daily prices', missing: 'daily prices', unavailable: 'Full-day prices missing',
+    needed: 'Energy and full-day prices needed', assumed: 'the full-day average', cost: 'uniformCostEuro', costLabel: 'Cost at daily average prices' },
+  'midnight-start': { label: 'Difference from midnight start', prices: 'complete prices for both the recorded and midnight-start times', missing: 'prices',
+    unavailable: 'Prices missing for the compared nights', needed: 'Energy and prices needed', assumed: 'its midnight-start price',
+    cost: 'midnightCostEuro', costLabel: 'Cost from midnight start' },
+};
+
 function span(from, to, prefix) {
   if (!finite(from) || !finite(to)) return null;
   return `${prefix}: ${dateTime.format(from)}${from === to ? '' : ` – ${dateTime.format(to)}`}.`;
@@ -68,6 +80,7 @@ function sourcesFor(result) {
 /** Copy is driven only by metadata for the selected calculation, never live device state. */
 export function timingDisplay(key, result = {}, payload = {}) {
   result ??= {};
+  const midnight = result.baseline === 'midnight-start', copy = baselines[midnight ? result.baseline : 'average'];
   const charger = ['charger','charger1','charger2'].includes(key);
   const name = key === 'charger1' ? 'Charger 1' : key === 'charger2' ? 'Charger 2' : charger ? 'Charging' : 'Heating';
   const combined = result.coverageDetails?.coverageBasis === 'charger-time';
@@ -135,34 +148,34 @@ export function timingDisplay(key, result = {}, payload = {}) {
   const coverageExplanation = reconstructed
     ? 'Includes periods with valid, fresh equipment observations, dated nominal powers and complete daily prices. Missing, stale or unverified equipment states are excluded.'
     : recorded
-      ? `${chargingRule}Includes ${charger ? 'charging periods' : 'usable recorded energy'} with complete daily prices. Saved energy intervals are used without extending into gaps.${energyBasis === 'recorded-and-legacy' ? ' Older power samples are held for at most 30 minutes.' : ''}`
-      : `${chargingRule}Includes charging periods with complete daily prices. Coherent current snapshots are held for at most 30 minutes.`;
+      ? `${chargingRule}Includes ${charger ? 'charging periods' : 'usable recorded energy'} with ${copy.prices}. Saved energy intervals are used without extending into gaps.${energyBasis === 'recorded-and-legacy' ? ' Older power samples are held for at most 30 minutes.' : ''}`
+      : `${chargingRule}Includes charging periods with ${copy.prices}. Coherent current snapshots are held for at most 30 minutes.`;
   const missingHistory = coverage.missingPowerMs > 0;
   const missingPrices = coverage.incompletePriceMs > 0;
   const coverageSummary = missingHistory && missingPrices
-    ? 'Some periods are excluded because device history or daily prices are incomplete.'
+    ? `Some periods are excluded because device history or ${copy.missing} are incomplete.`
     : missingHistory
       ? 'Some periods are excluded because device history is missing.'
       : missingPrices
-        ? 'Some periods are excluded because daily prices are incomplete.'
+        ? `Some periods are excluded because ${copy.missing} are incomplete.`
         : null;
 
   const assumptions = result.priceAssumptions ?? {};
   const assumedRates = available && Boolean(result.assumedPrices || assumptions.durationMs > 0);
   const rateSummary = assumedRates && finite(assumptions.share)
-    ? `${timingPercent(assumptions.share)} of ${includedTimeLabel} uses assumed rates in its own price or the full-day average.`
+    ? `${timingPercent(assumptions.share)} of ${includedTimeLabel} uses assumed rates in its own price or ${copy.assumed}.`
     : null;
   const rateSpan = assumedRates ? span(assumptions.firstAt, assumptions.lastAt, 'Affected included periods') : null;
   const ratePeriod = rateSpan ? `${rateSpan} Gaps may exist within this span.` : null;
 
   const noChargingDetected = charger && !available && coverage.chargingMs === 0
     && coverage.idleMs > 0 && coverage.missingPowerMs === 0;
-  let unavailableReason = 'Energy and full-day prices needed';
+  let unavailableReason = copy.needed;
   if (elapsed === 0) unavailableReason = 'No elapsed time in this selection';
   else if (coverage.powerMs === 0) unavailableReason = 'No usable device power history';
   else if (noChargingDetected) unavailableReason = 'No charging detected';
   else if (charger && coverage.chargingMs === 0) unavailableReason = 'No charging detected in available data';
-  else if (coverage.powerMs > 0 && included === 0) unavailableReason = 'Full-day prices missing';
+  else if (coverage.powerMs > 0 && included === 0) unavailableReason = copy.unavailable;
   const powerSpan = !available ? span(coverage.firstPowerAt, coverage.lastPowerAt, intervalTime ? 'Available energy periods' : 'Available power samples') : null;
   const availablePowerPeriod = powerSpan ? `${powerSpan} Gaps may exist between them.` : null;
 
@@ -174,31 +187,35 @@ export function timingDisplay(key, result = {}, payload = {}) {
     : null;
   const breakdown = combined ? ['Two physical chargers; one simultaneous hour is two charger-hours. Missing Charger 2 history remains unknown, including v0.7.5 imports.',
     ...['charger1','charger2'].map(id => {
-      const display = timingDisplay(id, payload.timingBenefit?.[id], payload);
+      const display = timingDisplay(id, payload[midnight ? 'chargingMidnightBenefit' : 'timingBenefit']?.[id], payload);
       return `${display.name}: ${display.amount ?? 'Unavailable'}; ${display.coverageLabel}.`;
     })] : [];
   const reconciliation = available ? [
     finite(result.energyKwh) ? { label: 'Included electricity', value: `${energy.format(result.energyKwh)} kWh` } : null,
-    finite(result.uniformCostEuro) ? { label: 'Cost at daily average prices', value: comparisonCost(result.uniformCostEuro) } : null,
+    finite(result[copy.cost]) ? { label: copy.costLabel, value: comparisonCost(result[copy.cost]) } : null,
     finite(result.actualCostEuro) ? { label: 'Cost at recorded times', value: comparisonCost(result.actualCostEuro) } : null,
     { label: 'Timing difference', value: comparisonCost(result.value) },
   ].filter(Boolean) : [];
-  return { key, name, available, noChargingDetected, amount, outcome: 'timing difference', basis, sources: sourceDetails,
+  return { key, name, comparisonLabel: copy.label, available, noChargingDetected, amount, outcome: 'timing difference', basis, sources: sourceDetails,
     coverageLabel: `${timingPercent(ratio)} of ${combined ? 'charger-time' : combinedSystems ? 'combined system time' : 'time'} included`,
     includedTimeLabel, coverageHeading: combined ? 'Charger-time included' : combinedSystems ? 'System-time included' : 'Time included', assumedRates, breakdown,
     periodLabel, unavailableReason, calculationPeriod, energyExplanation, coverageExplanation, coverageSummary,
     periodExplanation, smallDifferenceExplanation, availablePowerPeriod, auxiliaryNotes, evidenceExplanation,
     rateSummary, ratePeriod, reconciliation,
-    reconciliationExplanation: 'Cost at daily average prices minus cost at recorded times gives the timing difference. Calculations use unrounded values; displayed amounts may not add exactly.' };
+    reconciliationExplanation: `${copy.costLabel} minus cost at recorded times gives the timing difference. Calculations use unrounded values; displayed amounts may not add exactly.` };
 }
 
 /** Stable card identity; values and coverage always come from the chosen meter scope. */
-export function chargingTimingDisplay(payload, scope = 'total') {
+export function chargingTimingDisplay(payload, scope = 'total', mode = 'average') {
   if (!['charger1', 'charger2', 'total'].includes(scope)) throw new RangeError('Choose Charger 1, Charger 2 or Total.');
   const key = scope === 'total' ? 'charger' : scope;
-  const display = timingDisplay(key, payload?.timingBenefit?.[key], payload);
+  const midnight = mode === 'midnight';
+  const results = midnight ? payload?.chargingMidnightBenefit : payload?.timingBenefit;
+  // Nights end at noon, so their progress differs from the selected dates.
+  const context = midnight ? { ...payload, range: { from: results?.charger?.coverageDetails?.from, to: results?.charger?.coverageDetails?.periodTo } } : payload;
+  const display = timingDisplay(key, midnight ? { baseline: 'midnight-start', ...results?.[key] } : results?.[key], context);
   if (scope === 'total' && display.available) {
-    const missing = ['charger1', 'charger2'].map(id => timingDisplay(id, payload?.timingBenefit?.[id], payload))
+    const missing = ['charger1', 'charger2'].map(id => timingDisplay(id, results?.[id], context))
       .filter(component => !component.available && !component.noChargingDetected).map(component => component.name);
     display.qualification = missing.length ? `Partial total · ${missing.join(' and ')} unavailable` : null;
   }

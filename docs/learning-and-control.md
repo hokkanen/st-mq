@@ -1166,6 +1166,8 @@ with the **same recorded daily energy** spread uniformly over that entire Finnis
 calendar day. It uses duration-weighted all-in prices and actual 23/24/25-hour
 days, including clock changes. Positive means cheaper timing; negative means
 dearer timing. This mathematical comparison is not causal controller savings.
+Charging can instead be compared with a fixed
+[midnight start](recording.md#energy-cost-comparisons) over noon-to-noon nights.
 
 Original observations are integrated before chart decimation. Valid three-phase
 charger acquisitions can supply older EV estimates. Home timing reconstructs
