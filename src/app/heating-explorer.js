@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
+import { CycleRecordReader } from './cycle-record.js';
 import { H66_REGISTERS } from '../domain/telemetry.js';
 import { validateExplorerOverrides, explorerOverrideChanges, applyExplorerOverrides } from '../control/heating-explorer.js';
 
@@ -85,8 +86,8 @@ export class HeatingExplorerWorker {
 
 /** Explicit one-cycle intent is separate from configured defaults and physical restoration. */
 export class HeatingExplorer {
-  constructor(engine, { worker = new HeatingExplorerWorker() } = {}) {
-    this.engine = engine; this.worker = worker; this.snapshots = new Map(); this.previews = new Map();
+  constructor(engine, { worker = new HeatingExplorerWorker(), records = new CycleRecordReader(engine.store) } = {}) {
+    this.engine = engine; this.worker = worker; this.records = records; this.snapshots = new Map(); this.previews = new Map();
     this.key = `heating-explorer:trial:${engine.config.input}`;
     const trial = this.trial();
     validateHeatingTrialState(trial);
@@ -128,6 +129,9 @@ export class HeatingExplorer {
       nativeRevision: native?.externalChangeRevision ?? this.input?.equipment?.externalChangeRevision ?? 0 });
   }
   capture(input, decision, blockedReason = null) {
+    const cycle = this.engine.cycles.active();
+    // The evidence recorded up to this capture, read only when a plan is viewed.
+    this.recordedCycle = cycle ? { id: cycle.id, count: cycle.observationCount, fireplaceEvents: this.engine.cycles.events(cycle) } : null;
     this.input = { ...input, checkpoint: { model: input.checkpoint?.model, baselineC: input.checkpoint?.baselineC,
       health: input.checkpoint?.health }, currentPlan: decision.plan, currentDecision: { action: decision.action,
       phase: decision.phase, reasons: decision.reasons }, blockedReason };
@@ -154,7 +158,7 @@ export class HeatingExplorer {
     for (const [id, value] of this.previews) if (value.expiresAt <= now) this.previews.delete(id);
     while (this.snapshots.size >= 8) this.snapshots.delete(this.snapshots.keys().next().value);
     const trial = this.trial();
-    const id = randomUUID(), value = { id, input: structuredClone(this.input), binding: this.binding(),
+    const id = randomUUID(), value = { id, input: structuredClone(this.input), recordedCycle: this.recordedCycle, binding: this.binding(),
       approvalId: ACTIVE.has(trial?.status) ? trial.id : null,
       expiresAt: Math.min(now + PREVIEW_MS, this.input.now + PREVIEW_MS), cache: new Map() };
     this.snapshots.set(id, value); return value;
@@ -175,7 +179,8 @@ export class HeatingExplorer {
     let task = snapshot.cache.get(key);
     if (!task) {
       if (snapshot.cache.size >= 8) snapshot.cache.delete(snapshot.cache.keys().next().value);
-      task = this.worker.run(snapshot.input, normalized);
+      task = this.records.read(snapshot.recordedCycle)
+        .then(cycleRecord => this.worker.run({ ...snapshot.input, cycleRecord }, normalized));
       snapshot.cache.set(key, task);
       task.catch(() => { if (snapshot.cache.get(key) === task) snapshot.cache.delete(key); });
     }
@@ -341,5 +346,5 @@ export class HeatingExplorer {
     this.engine.store.setState(this.key, { ...trial, status: 'running', cycleId: cycle.id, startedAt: cycle.startedAt });
   }
   reject(reason) { this.finish('rejected', reason); }
-  close() { return this.worker.close(); }
+  async close() { await Promise.all([this.worker.close(), this.records.close()]); }
 }

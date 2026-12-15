@@ -10,6 +10,7 @@ import { start } from '../../src/main.js';
 import { loadConfig } from '../../src/app/config.js';
 import { exploreHeatingPlan } from '../../src/control/heating-explorer.js';
 import { heatingExplorerFixture } from '../helpers/heating-explorer-fixture.js';
+import { cycleTotalFixture } from '../helpers/cycle-total-fixture.js';
 import { build, preview } from 'vite';
 
 const directory = mkdtempSync(join(tmpdir(), 'stmq-heating-explorer-browser-'));
@@ -106,6 +107,8 @@ try {
       coldestIndoor: { label: 'Weighted indoor average', at: now + (2 + hours) * hour, valueC: 20 - drop },
       warmestIndoor: { label: 'Weighted indoor average', at: now + 2 * hour, valueC: 21.4 } },
     estimatedBenefitCents: 300 - cost, lowerBenefitCents: 280 - cost,
+    total: cycleTotalFixture({ schedule: { preheatStart: now + hour, preheatEnd: now + 2 * hour, reductionStart: now + 2 * hour, reductionEnd: now + (2 + hours) * hour },
+      savingCents: 300 - cost, savingWithHeaterCents: 285 - cost, drop }),
     trajectory: Array.from({ length: 21 }, (_, i) => ({ at: now + i * hour / 2, indoorC: 21 + .4 * Math.sin(i / 2) - drop * Math.sin(i / 7), uncertaintyC: .25 })) });
   const fixture = { version: 1, snapshotId: 'synthetic-browser-snapshot', snapshotAt: now, expiresAt: now + 5 * 60_000,
     indoorInput: { valueC: 21, estimated: true, available: true, observedAt: now, uncertaintyC: .2 },
@@ -132,7 +135,7 @@ try {
     opportunities: [{ title: 'There may be room for a longer reduction', detail: 'A six-hour allowance admits a plan with more estimated benefit under these conditions.',
       overrides: { maxReductionHours: 6 }, additionalBenefitCents: 55, evidence: 'A comparison using existing evidence, not a recommendation to change defaults.' }],
     evidence: { actionValidated: true, validatedReductionHours: 6, reasons: [] },
-    limitations: ['Space-heating cost includes recovery and remaining heat debt; electricity totals exclude that tail. Hot-water service and whole-house savings are not established.'],
+    limitations: ['Cycle totals run from the start of the cycle to the end of recovery. Hot water and the rest of the house are excluded.'],
     application: { allowed: true, latestStartAt: now + hour, expiresAt: now + 12 * hour },
   };
   const referenceInput=heatingExplorerFixture();
@@ -339,10 +342,37 @@ try {
   await evaluate(`explorerFixture.value.activeTrial=earlierApproval;await explorerFixture.poll()`);
   assert.equal(await evaluate(`document.getElementById('heating-explorer-trial-record').open`), false);
   await evaluate(`document.getElementById('heating-explorer-current-context').open=false`);
-  await evaluate(`explorerFixture.value.current.phases.at(-1).end=null;explorerFixture.value.current.phases.at(-1).completion='measured';explorerFixture.value.current.inProgress=true;explorerFixture.value.current.treatmentStartAt=explorerFixture.value.current.schedule.reductionStart-3600000;Object.assign(explorerFixture.value.current.outcomes,{recoveredAt:null,completeRecoveryPredicted:null,recoveryCostCents:null,recoveryEnergyKwh:null,recoveryAuxKwh:null});document.getElementById('heating-explorer-refresh').click()`);
+  // A running cycle whose recorded part could not be read: recovery stays open-ended and the total is unavailable, never a partial figure.
+  await evaluate(`const current=explorerFixture.value.current;globalThis.plannedCycle=structuredClone(current);current.phases.at(-1).end=null;current.phases.at(-1).completion='measured';current.inProgress=true;current.treatmentStartAt=current.schedule.preheatStart;
+    current.total={available:false,reason:'recorded-part-unavailable'};document.getElementById('heating-explorer-refresh').click()`);
   await until(`!document.getElementById('heating-explorer-refresh').disabled&&document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent.includes('onward')`);
   assert.match(await evaluate(`document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent`), /onward.*Ends when measurements confirm Normal indoor temperature and stored heat/);
   assert.doesNotMatch(await evaluate(`document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent`), /The end is a forecast/);
+  assert.match(await evaluate(`document.getElementById('heating-explorer-current-metrics').textContent`), /Unavailable.*could not be read/);
+  // With it, the window shows the whole cycle: measured so far, then the forecast.
+  const runningSchedule = { preheatStart: now - 6 * hour, preheatEnd: now - 6 * hour, reductionStart: now - 6 * hour, reductionEnd: now - hour };
+  const running = cycleTotalFixture({ schedule: runningSchedule, through: now, savingCents: 43, soFarCents: 55, savingWithHeaterCents: 31 });
+  await evaluate(`Object.assign(explorerFixture.value.current,{phase:'recovery',schedule:${JSON.stringify(runningSchedule)},treatmentStartAt:${runningSchedule.reductionStart},total:${JSON.stringify(running)},
+    phases:[{phase:'reduction',start:${runningSchedule.reductionStart},end:${runningSchedule.reductionEnd}},{phase:'recovery',start:${runningSchedule.reductionEnd},end:${running.recovery.at},estimated:true,completion:'estimated'}]});
+    document.getElementById('heating-explorer-refresh').click()`);
+  await until(`!document.getElementById('heating-explorer-refresh').disabled&&document.getElementById('heating-explorer-current-metrics').textContent.includes('€0.43')`);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('#heating-explorer-current-metrics > div > span')].map(node=>node.textContent)`),
+    ['Total saving', 'Electricity for heating', 'Lowest indoor average', 'Back to Normal']);
+  assert.match(await evaluate(`document.querySelector('#heating-explorer-current-chart svg').getAttribute('aria-label')`), /measured until 30 Sept, 15:00 and then predicted/);
+  await evaluate(`document.querySelector('#heating-explorer-current-metrics .status-detail-trigger').click()`);
+  assert.match(await evaluate(`document.getElementById('status-detail-popover').textContent`), /Likely range: €0\.16 to €0\.88 saving.*electric heater.*€0\.31 saving/s);
+  assert(await evaluate(`document.getElementById('heating-explorer-dialog').contains(document.getElementById('status-detail-popover'))`), 'The range opens inside the window');
+  for (const width of [390, 1280]) for (const theme of ['light', 'dark']) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: width === 390 ? 844 : 1000, deviceScaleFactor: 1, mobile: false });
+    await evaluate(`document.documentElement.dataset.theme='${theme}';document.getElementById('heating-explorer-current-figures-title').scrollIntoView({block:'center'});await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame)`);
+    if (!await evaluate(`document.getElementById('status-detail-popover').checkVisibility()`)) await evaluate(`document.querySelector('#heating-explorer-current-metrics .status-detail-trigger').click()`);
+    await screenshot(`${width}-${theme}-running-cycle-range`);
+    await evaluate(`document.querySelector('.status-detail-close').click()`);
+    await evaluate(`{const box=document.getElementById('heating-explorer-dialog');box.scrollTop+=document.getElementById('heating-explorer-current-figures-title').getBoundingClientRect().top-box.querySelector('.heating-explorer-header').getBoundingClientRect().bottom-12}`);
+    await screenshot(`${width}-${theme}-running-cycle`);
+  }
+  await evaluate(`document.documentElement.dataset.theme='light'`);
+  await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
   await keyPress('Escape');
   await until(`!document.getElementById('heating-explorer-dialog').open`);
   assert.equal(await evaluate(`document.activeElement.id`), 'home-planned-change');
@@ -573,7 +603,8 @@ try {
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
   await evaluate(`document.getElementById('heating-explorer-form').requestSubmit()`);
   await until(`!document.getElementById('heating-explorer-comparison-section').hidden && !document.getElementById('heating-explorer-apply').disabled`);
-  assert.match(await evaluate(`document.getElementById('heating-explorer-metrics').textContent`), /€0.55/);
+  assert.match(await evaluate(`document.getElementById('heating-explorer-difference-value').textContent`), /^€0.55 cheaper than the current plan$/)
+  assert.match(await evaluate(`document.getElementById('heating-explorer-metrics').textContent`), /€1\.75.*Current plan €0\.43 saving/);
   assert.equal(await evaluate(`document.getElementById('heating-explorer-constraints').textContent`), await evaluate('selectedContextText'), 'Comparing a scenario cannot replace the selected plan’s explanation');
   assert.equal(await evaluate(`document.getElementById('heating-constraints-title').textContent`), 'Limits & evidence for the current plan');
   // Both sections read in the same order: status, timeline, cards, chart, forecast details, then limits & evidence.
@@ -614,33 +645,34 @@ try {
     await evaluate(`${breakdown}.querySelector('summary').click()`);
     assert(await evaluate(`${breakdown}.open&&document.querySelectorAll('#heating-explorer-breakdown tbody tr').length>=3`),'Energy and recovery breakdown opens');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#heating-explorer-breakdown thead th')].map(th=>th.textContent)`),
-      ['Model estimate','Normal heating','Current plan','Your scenario']);
-    // Column 2 is the running current plan: its recovery is confirmed by measurement, never re-forecast from today.
-    for (const [label, expected] of [['Recovery to Normal',/^After the reduction$/],['Recovery cost',/^Measured, not forecast$/],['Recovery electricity',/^Measured, not forecast$/],['Recovery electric heater electricity',/^Measured, not forecast$/]])
-      assert.match(await evaluate(`(() => {const row=[...document.querySelectorAll('#heating-explorer-breakdown tr')].find(row=>row.querySelector('th')?.textContent===${JSON.stringify(label)});return row?.querySelectorAll('td')[1]?.textContent;})()`),expected,`${label}: an unavailable prefix cannot become a fresh recovery estimate or a beyond-horizon claim`);
+      ['Whole cycle','Current plan','Your scenario']);
+    const cells = label => evaluate(`[...[...document.querySelectorAll('#heating-explorer-breakdown tr')].find(row=>row.querySelector('th')?.textContent===${JSON.stringify(label)}).querySelectorAll('td')].map(cell=>cell.textContent)`);
+    assert.deepEqual(await cells('Total against Normal heating'), ['€0.43 saving', '€1.75 saving']);
+    assert.deepEqual(await cells('Recorded so far'), ['€0.55 saving', 'Not started']);
+    assert.match((await cells('Back to Normal'))[0], /, forecast$/);
     assert(await evaluate(`(()=>{const d=document.getElementById('heating-explorer-dialog');return d.scrollWidth<=d.clientWidth+1;})()`),'Expanded breakdown fits the window');
     await evaluate(`${breakdown}.querySelector('summary').click()`);
     assert.equal(await evaluate(`${breakdown}.open`),false);
   }
-  await evaluate(`globalThis.originalHeatingTrajectory = structuredClone(explorerFixture.value.scenario.trajectory);
-    explorerFixture.value.scenario.trajectory = originalHeatingTrajectory.map(point => ({...point, uncertaintyC:null}));
+  await evaluate(`globalThis.originalHeatingTrajectory = structuredClone(explorerFixture.value.scenario.total.trajectory);
+    explorerFixture.value.scenario.total.trajectory = originalHeatingTrajectory.map(point => ({...point, uncertaintyC:null}));
     document.getElementById('heating-explorer-form').requestSubmit()`);
   await until(`document.getElementById('heating-explorer-chart-uncertainty').textContent.includes('unavailable')`);
   assert.equal(await evaluate(`document.querySelectorAll('#heating-explorer-chart polygon').length`), 0,
     'Unknown model uncertainty never creates a zero-width confidence band');
   assert.match(await evaluate(`document.querySelector('#heating-explorer-chart svg').getAttribute('aria-label')`), /allowance unavailable/);
-  await evaluate(`explorerFixture.value.scenario.trajectory = originalHeatingTrajectory.map((point,index) => ({...point,uncertaintyC:index===10?null:point.uncertaintyC}));
+  await evaluate(`explorerFixture.value.scenario.total.trajectory = originalHeatingTrajectory.map((point,index) => ({...point,uncertaintyC:index===10?null:point.uncertaintyC}));
     explorerFixture.value.constraints.push({key:'maxDropC',label:'Configured temperature allowance',status:'limiting',value:1,unit:'°C',detail:'The configured comfort allowance limits this scenario.'});
     document.getElementById('heating-explorer-form').requestSubmit()`);
   await until(`document.getElementById('heating-explorer-chart-uncertainty').textContent.includes('gaps are unknown')`);
   assert.equal(await evaluate(`document.querySelectorAll('#heating-explorer-chart polygon').length`), 2,
     'The allowance preserves an unsupported interval between independently supported segments');
-  await evaluate(`explorerFixture.value.scenario.trajectory[10].indoorC=null;document.getElementById('heating-explorer-form').requestSubmit()`);
+  await evaluate(`explorerFixture.value.scenario.total.trajectory[10].indoorC=null;document.getElementById('heating-explorer-form').requestSubmit()`);
   await until(`!document.getElementById('heating-explorer-calculate').disabled`);
   assert.equal(await evaluate(`document.querySelectorAll('#heating-explorer-chart path')[2].getAttribute('d').split('M').length-1`), 2,
     'The indoor forecast line does not bridge an unavailable interval');
   assert.match(await evaluate(`document.querySelector('#heating-explorer-scenario-constraints [data-status="limiting"]').textContent`), /Limits this search/);
-  await evaluate(`explorerFixture.value.scenario.trajectory = originalHeatingTrajectory;
+  await evaluate(`explorerFixture.value.scenario.total.trajectory = originalHeatingTrajectory;
     document.getElementById('heating-explorer-form').requestSubmit()`);
   await until(`document.getElementById('heating-explorer-chart-uncertainty').textContent.startsWith('Shaded band: model uncertainty allowance')`);
   for (const [width,height,theme] of [[320,740,'dark'],[390,844,'light'],[1280,1000,'dark']]) {
@@ -702,7 +734,7 @@ try {
   await evaluate(`document.getElementById('heating-explorer-cancel').click()`);
   await until(`document.getElementById('heating-explorer-receipt').textContent.includes('cancelled')`);
   assert.match(await evaluate(`document.getElementById('heating-explorer-trial-caption').textContent`), /no longer active.*recovery and restoration remain independent/);
-  await evaluate(`explorerFixture.value.activeTrial.status='completed';explorerFixture.value.activeTrial.outcome={profitCents:42,recoveryErrorCents:7,uncertaintyCents:15}`);
+  await evaluate(`explorerFixture.value.activeTrial.status='completed';explorerFixture.value.activeTrial.outcome={profitCents:42,recoveryErrorCents:7,profitRangeCents:{lowCents:20,highCents:80}}`);
   await until(`await explorerFixture.poll();return document.getElementById('heating-explorer-trial-outcome').textContent.includes('€0.42')`);
   assert.match(await evaluate(`document.getElementById('heating-explorer-trial').textContent`),/does not establish model validation/);
   assert.equal(await evaluate(`document.getElementById('heating-explorer-cancel').hidden`), true);
@@ -721,7 +753,7 @@ try {
       assert.match(await evaluate(`document.getElementById('heating-explorer-trial-description').textContent`), /missing evidence prevented recovery confirmation/);
       assert.match(await evaluate(`document.getElementById('heating-explorer-trial-outcome-summary').textContent`), /ended without a complete outcome.*Savings remain unassessed/);
     }
-    if (status === 'completed') assert.match(await evaluate(`document.getElementById('heating-explorer-trial-outcome').textContent`), /Estimated extra cost€0.42.*forecast error€0.00.*uncertaintyUnavailable/);
+    if (status === 'completed') assert.match(await evaluate(`document.getElementById('heating-explorer-trial-outcome').textContent`), /Estimated extra cost€0.42.*uncertaintyUnavailable.*forecast error€0.00/);
     for (const width of [280,390,1280]) for (const theme of ['light','dark']) {
       await send('Emulation.setDeviceMetricsOverride', {width,height:900,deviceScaleFactor:1,mobile:false});
       await evaluate(`document.documentElement.dataset.theme='${theme}';document.getElementById('heating-explorer-trial-record').open=true;document.getElementById('heating-explorer-trial-limits').open=true;document.getElementById('heating-explorer-trial').scrollIntoView({block:'start'})`);

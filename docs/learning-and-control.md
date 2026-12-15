@@ -426,8 +426,8 @@ also needs the modelled stored heat (reserve, and the slab when configured)
 within 0.25 °C of the Normal reference. Those latent states are separate model
 integrations that can drift instead of settling. Twelve hours after the
 reduction ends, the measured room alone qualifies. A cycle confirmed that way
-completes without a savings assessment (`unassessed-stored-heat-not-settled`);
-its response evidence remains, but it cannot validate an advance forecast.
+still receives a saving, which prices the remaining heat difference; its response
+evidence remains, but it cannot validate an advance forecast.
 The heating integral can delay completion while it
 is more than 60 °min below the deeper of its value at cycle start and the
 configured compressor start threshold (`compressor_integral_a1`), so ordinary
@@ -562,6 +562,8 @@ Missing temperature, energy or routing evidence can leave an outcome unassessed
 without ending control. A long observation gap is recorded as missing coverage,
 not extrapolated measured consumption. Recovery assessment and its timeout never
 extend native setting restrictions.
+The saving needs indoor readings without long gaps and no equipment gap over ten
+minutes; shorter equipment gaps widen its range by the input they could hide.
 An interruption of up to ten continuous minutes in equipment evidence can
 retain lower and upper stored-heat estimates when outdoor input remains covered
 and no partial floor treatment is observed. The bounds use the frozen model and
@@ -877,7 +879,7 @@ A missing result is unavailable, not zero.
 
 | Chart choice | Meaning |
 | --- | --- |
-| Assessed space-heating benefit, €/cycle | Modeled reference space-heating cost minus attributable execution cost including recovery. DHW service excluded; not a whole-cycle savings claim. |
+| Assessed space-heating benefit, €/cycle | Estimated saving of the whole cycle against Normal heating, including recovery and any heat still owed or left over; see [whole-cycle totals](heating-plan-explorer.md#whole-cycle-totals). DHW service excluded; not a whole-house savings claim. |
 | Benefit with auxiliary recovery, €/cycle | The same estimate for completed cycles with observed space-heating AUX during recovery. DHW-only AUX and unknown routing do not qualify. |
 | Space-heating recovery prediction error, €/cycle | Original recovery forecast error over the observed recovery period. A changed schedule does not count as an error of the abandoned forecast. |
 | Normal indoor temperature, °C | Learned normal occupied heating reference, independent of temporary ROOM boosts. |

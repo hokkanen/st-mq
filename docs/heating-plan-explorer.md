@@ -17,24 +17,20 @@ The window follows one reading order:
 - **Current plan** shows the captured controller selection. Its header tag names
   the phase now in force. A one-line status says what runs next; a specific
   selection reason follows only when it adds to that status. Then come the phase
-  timeline and **Forecast against Normal heating**: saving or extra cost with its
-  forecast period and adverse case, the lowest indoor average against the Normal
-  reference, space-heating electricity beside Normal heating, and recovery to
-  Normal. For a running cycle these figures name when it began and leave out the
-  hours before the capture. Once the reduction has ended, a forecast from the
-  current temperature cannot show what the cycle saved: the result reads **After
-  recovery**, and scenarios are compared with Normal heating from the capture.
-  A chart draws the plan beside Normal heating and the Normal reference.
-  When a fresh calculation with unchanged limits would choose a different cycle,
-  a note names that cycle and its saving; during recovery it is the next
-  opportunity, which can follow once recovery has finished. **Forecast details**
-  lists energy, recovery and indoor figures for Normal heating and the plan.
+  timeline and **Whole cycle against Normal heating**: four cards covering the
+  cycle from its start to the end of recovery, described under
+  [whole-cycle totals](#whole-cycle-totals). A chart draws the measured indoor
+  average so far and the forecast beside Normal heating. When a fresh calculation
+  with unchanged limits would choose a different cycle, a note names that cycle
+  and its saving; during recovery it is the next opportunity, which can follow
+  once recovery has finished. **All figures for the current plan** lists the
+  recorded part, the forecast, the range, costs, energy and temperatures.
   **Limits & evidence for the current plan** shows that plan's effective limits
   and evidence, including any approved overrides.
 - **Explore different limits** contains suggestions, editable limits, the scenario
   comparison and its approval action. **Review your scenario** uses the same
-  reading order as the current plan: status, timeline, cards, chart, **Forecast
-  details**, then **Limits & evidence for this scenario**, which describes that
+  reading order as the current plan: status, timeline, the same four cards,
+  chart, **All figures: current plan & your scenario**, then **Limits & evidence for this scenario**, which describes that
   search; its rejections never replace the selected plan's context.
 - **Approved heating cycle** identifies an active approval. **Last approved
   heating cycle** identifies an earlier record, with its approval time and status.
@@ -62,18 +58,54 @@ not establish configuration ownership. If provenance is unavailable, the value
 remains visible with **Origin unavailable**. Both selected and scenario evidence
 use this same provenance; allowed temperature drop and rise are separate limits.
 
+### Whole-cycle totals
+
+The cards compare the complete cycle with Normal heating over the same hours:
+
+- **Total saving** or **Total extra cost** adds what has been recorded to what is
+  forecast. During a cycle the card also splits the total into the saving so far
+  and the rest. The saving so far is usually higher during a reduction, because
+  recovery still has to repay the withheld heat.
+- **Electricity for heating** is the cycle's whole consumption beside what Normal
+  heating would use. Hot water and the rest of the house are excluded.
+- **Lowest indoor average** is the lowest measured or forecast value of the cycle
+  with the temperature at its start.
+- **Back to Normal** is when indoor and stored heat match Normal heating again.
+  The controller confirms the end of recovery separately from measurements, which
+  can take longer.
+
+Select a card's value for its likely range and method. The range is rarely
+symmetric, so it is given as two amounts instead of a ± margin. It combines three
+paired model scenarios with the cost that short equipment-reading gaps could hide;
+it is an engineering estimate, not a statistical confidence level. The total
+assumes no electric-heater use beyond what the cycle has caused. When recovery
+could need the heater, the popup gives the total with it.
+
+Normal heating is estimated with the cycle's frozen model from the recorded weather
+and prices. The same model is run with the recorded heat input, and the difference
+between the two runs is the cycle's effect. A house that cools or warms differently
+from the model changes both runs alike, so that drift is not counted as a cost or a
+saving. Heat the cycle still owes is priced as the electricity needed to return it.
+Surplus heat never counts for more than the extra electricity that produced it.
+Once the difference has stayed within 0.15 °C for an hour, the heat counts as repaid
+and later use no longer changes the total. The final assessment uses the
+same calculation, so the figure does not change method when the cycle ends.
+
+A missing total names its reason, such as an indoor-reading gap or an unconfirmed
+floor circuit. The window then shows no partial figure in its place.
+
+### Phases and actions
+
 The plan describes the selected preheat, reduction and recovery phases. Times
 use Finnish local time. Recovery completion is an estimate, not a fixed command
 deadline. The predicted recovery period includes checking indoor and stored heat
 against Normal heating and a settling interval; it can include ordinary heating
 and does not mean continuous extra heating, even without a visible indoor drop.
-Once treatment has begun, recovery runs **onward** until measurements confirm
-Normal indoor temperature and stored heat; the explorer does not restart the
-settling forecast from the current time. A fresh simulation without the executed prefix cannot establish recovery
-of the original cycle. Its recovery cost and electricity estimates also remain
-unavailable. A scheduled cycle whose recovery is not complete before the
-forecast ends shows **beyond the forecast**; its remaining heat is priced at the
-last known price.
+For a running cycle the end of recovery comes from the whole-cycle calculation.
+If its recorded part cannot be read, recovery runs **onward** without a predicted
+end. A cycle whose recovery is not complete before the forecast ends shows the
+end as later than the forecast; its remaining heat is priced at the last known
+price.
 Reduced heating changes native heat demand; it does not promise that
 the compressor will stop. The normal recovery hold and restoration duties still
 apply; see [planning and recovery](learning-and-control.md#planning-and-recovery).
@@ -207,27 +239,18 @@ does not arise from edited limits.
 recovering, or scheduled) and the cycle the calculation selects. If a preheat or
 reduction is running and the scenario selects a different cycle, choosing the
 scenario means ending it at the capture time; during recovery the scenario's
-cycle would follow that recovery. Under **Compared with the current plan** the
-cards show **Difference from current plan** (positive means the scenario is
-estimated to cost less), then each cycle's own saving or extra cost against
-Normal heating, so the difference is always the gap between two stated figures.
-The largest drop below the Normal reference and the reduction duration follow.
-The chart draws the scenario, the current plan, Normal heating and the Normal
-reference. Its temperature axis fits the predicted paths, so a wider model
-uncertainty band is cut off at the chart edge and the caption says so.
-**Forecast details** lists all three side by side. Approval dates appear only
-while approval is possible; otherwise the reason appears beside the unavailable
-**Approve one cycle** button. Cost and energy cover modeled
-space heating over the evaluated horizon, including recovery. Cost also includes
-an estimated cost for remaining thermal deficit; electricity totals exclude
-that unobserved tail and show its estimate separately. Hot-water demand and
-recovery are not counterfactually modeled;
-the figures are not measured whole-house or bill savings.
-All comparisons begin at the captured time. For a cycle already running, its
-earlier actions and recorded costs are outside this forward comparison; the
-recorded cycle assessment retains them. Indoor extremes include the captured
-starting temperature, so an initially cold or warm room average is not hidden
-by its first modeled recovery step.
+cycle would follow that recovery. One line then states the difference, for
+example **€0.32 cheaper than the current plan**. The cards use the same
+[whole-cycle totals](#whole-cycle-totals) as the current plan and name the
+current plan's value beside each figure, so the difference is always the gap
+between two stated totals. While a cycle runs, both totals include what it has
+already recorded. The chart draws the scenario, the current plan and Normal
+heating. Its temperature axis fits the paths, so a wider model uncertainty band is
+cut off at the chart edge and the caption says so. **All figures: current plan &
+your scenario** lists both side by side. Approval dates appear only while approval
+is possible; otherwise the reason appears beside the unavailable **Approve one
+cycle** button. The figures are modelled space-heating estimates, not measured
+whole-house or bill savings. Suggestions compare the same totals.
 
 Temperature checks use the same configured indoor average and single normal
 reference as the Home model. Individual room limits and offset forecasts are not
@@ -349,6 +372,7 @@ Snapshots expire after five minutes and require a planning input no more than tw
 minutes old. The service keeps at most eight snapshots and sixteen approval
 previews, with eight cached comparisons per snapshot. Computation runs in a
 worker with one active request, at most two queued requests and a thirty-second
-deadline. These limits bound workload; they do not imply a guaranteed response
+deadline. The recorded part of a running cycle is read by a separate short-lived
+read-only worker. These limits bound workload; they do not imply a guaranteed response
 time on every host. Simulation writes no database records. Explicit approvals
 and real cycle outcomes use the existing state, events, cycle and journal stores.

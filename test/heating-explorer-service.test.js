@@ -273,10 +273,12 @@ test('failure of an evicted comparison cannot remove its newer in-flight replace
   const first = simulate(11), rejected = assert.rejects(first, /first comparison failed/);
   const pending = Array.from({ length: 8 }, (_, index) => simulate(index + 1));
   pending.push(simulate(11));
+  await new Promise(setImmediate);
   assert.equal(jobs.length, 10);
   jobs[0].reject(new Error('first comparison failed'));
   await rejected;
   pending.push(simulate(11));
+  await new Promise(setImmediate);
   assert.equal(jobs.length, 10, 'the repeated request shares the newer calculation');
   for (const job of jobs.slice(1)) job.resolve({ version: 1, executablePlan: null });
   await Promise.all(pending);

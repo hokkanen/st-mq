@@ -237,7 +237,22 @@ export function advanceCycleEvaluation(args, continuation = null) {
   return evaluateCyclePartition(args, continuation, true);
 }
 
+/** Heat (kWh) by which `state` holds less than `reference`, per thermal store.
+ * Negative parts are surplus heat. */
+export function storedHeatGap(model, reference, state) {
+  const reserveCapacity = model.floor?.enabled ? model.floor.nativeCapacityKwhPerC
+    : model.parameters.memoryExchangePerHour * model.parameters.reserveTimeHours / hydronicGain(model);
+  return { roomKwh: (reference.indoorC - state.indoorC) / hydronicGain(model),
+    reserveKwh: reserveCapacity * (reference.reserveC - state.reserveC),
+    slabKwh: (model.floor?.capacityKwhPerC ?? 0) * ((reference.slabC ?? 0) - (state.slabC ?? 0)) };
+}
+
+/** `recoveryHeater` and `initialWithheldHeatKwh` serve whole-cycle totals only.
+ * Planning keeps its precautionary recovery allowance, measured from the target.
+ * A total can instead leave out heater use that has not been observed ('none'),
+ * or scale it by the shortage the cycle itself caused ('caused'). */
 function evaluateCyclePartition({ schedule = null, intervals, model, initialState, referenceInitialState, targetC,
+  recoveryHeater = null, initialWithheldHeatKwh = 0,
   occupancy = { mode: 'occupied' }, maxDropC = COMFORT_DEFAULTS.maxDropC, maxRiseC = COMFORT_DEFAULTS.maxRiseC, config = {}, equipment = {}, includeTail = true,
   captureTrajectory = true }, continuation, resumable) {
   const c = { ...CONTROL_DEFAULTS, ...config };
@@ -277,7 +292,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
   let recoverySettledHours = 0, recoveredAt = null, previousEnd = null, recoveryFallbackAt=null, indoorTrendCPerHour=null;
   // Heat Normal has delivered minus heat this plan has delivered, in kWh of
   // heat. Recovery repays it; it is not a second, unlimited preheat.
-  let withheldHeatKwh = 0;
+  let withheldHeatKwh = initialWithheldHeatKwh;
   if (continuation) ({ severe, uncertaintyC, elapsed, recoverySettledHours, recoveredAt, previousEnd,
     recoveryFallbackAt, indoorTrendCPerHour, withheldHeatKwh } = continuation);
   const normalHistory=equipment.heatingDemand;
@@ -364,7 +379,10 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     const capacityRisk = nativeProjection.nativeCompressorDemand === true
       ? Math.max(0, preliminary.compressorDuty - 0.85) * shortage : 0;
     // Do not hold cumulative historical deficit forever after it has recovered.
-    const priorRisk = preliminary.compressorDuty < 0.01 ? 0 : phase === 'recovery' ? clamp(shortage * 0.3 + reserveShortage * 0.15, 0.03, 0.8)
+    const priorRisk = preliminary.compressorDuty < 0.01 || phase === 'recovery' && recoveryHeater === 'none' ? 0
+      : phase === 'recovery' ? recoveryHeater === 'caused'
+        ? clamp(Math.max(0, nativeState.indoorC - preliminary.indoorC) * 0.3 + Math.max(0, nativeState.reserveC - preliminary.reserveC) * 0.15, 0.03, 0.8)
+        : clamp(shortage * 0.3 + reserveShortage * 0.15, 0.03, 0.8)
       : phase === 'preheat' ? clamp(boost * 0.025, 0, 0.2) : 0;
     const projectedAt=origin+elapsed*HOUR;
     const policy=!native&&phase==='recovery'?recoveryPolicy({
@@ -376,7 +394,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     const compressorRecovery=policy?.recoveryCompressorOnly??false;
     const blocked = equipment.nativeAuxAllowed === false || !native && phase === 'reduction' && equipment.h66Available || compressorRecovery;
     const risk = blocked ? 0 : Math.max(thresholdRisk, hysteresisRisk, capacityRisk, priorRisk);
-    const observedNormalAuxKw=!blocked&&phase==='normal'&&preliminary.compressorDuty>=.01?normalAuxiliaryKw:0;
+    const observedNormalAuxKw=!blocked&&(phase==='normal'||recoveryHeater!==null&&phase==='recovery')&&preliminary.compressorDuty>=.01?normalAuxiliaryKw:0;
     const auxCapacityKw = auxiliaryCapacityKw(c.auxRatedKw, c.auxStageKw);
     const auxKw = Math.min(auxCapacityKw, Math.max(observedNormalAuxKw,
       auxCapacityKw*risk*(model.energy?.auxiliaryRiskScale??1))*(c.scenarioAuxScale??1));
@@ -512,12 +530,10 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     indoorTrendCPerHour, withheldHeatKwh, lastPrice,
     violations: [...violations.values()].map(entry => ({ ...entry })) } : null;
   // Explicitly price an unsettled thermal tail; this is not evidence that recovery completed.
-  const reserveCapacity = model.floor?.enabled ? model.floor.nativeCapacityKwhPerC
-    : model.parameters.memoryExchangePerHour * model.parameters.reserveTimeHours / hydronicGain(model);
-  const deficitKwh = schedule ? Math.max(0, nativeState.indoorC - state.indoorC) / hydronicGain(model)
-    + reserveCapacity * Math.max(0, nativeState.reserveC - state.reserveC) : 0;
+  const heatGap = storedHeatGap(model, nativeState, state);
+  const deficitKwh = schedule ? Math.max(0, heatGap.roomKwh) + Math.max(0, heatGap.reserveKwh) : 0;
   const terminalSource = estimateHeatPumpPerformance({ ...model.performance, supplyC: normalSupplyC, brineC: equipment.brineC });
-  const slabDebtKwh = (model.floor?.capacityKwhPerC ?? 0) * Math.max(0, (nativeState.slabC ?? 0) - (state.slabC ?? 0));
+  const slabDebtKwh = Math.max(0, heatGap.slabKwh);
   const terminalKwh = includeTail ? (deficitKwh + slabDebtKwh) / Math.max(1, terminalSource.cop)
     * (c.scenarioElectricalScale ?? 1) : 0;
   // Remaining thermal debt belongs beyond the forecast boundary. Value it at

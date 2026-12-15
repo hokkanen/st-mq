@@ -439,7 +439,7 @@ export class CycleTracker {
         && cycle.observerState.slabC - sourceUncertainty >= reference.endState.slabC - 0.25);
     // Latent stored heat cannot hold the cycle open indefinitely. After the
     // grace period the measured room confirms control recovery on its own;
-    // the assessment then reports no savings for an unsettled latent state.
+    // the assessment then prices the unsettled difference.
     const storedHeatGrace = now - schedule.reductionEnd >= RECOVERY_STORED_HEAT_GRACE_MS;
     const settled = roomSettled && (storedHeatSettled || storedHeatGrace);
     const confirmation = recoveryConfirmation(cycle, { now, previousAt: previous.timestamp, settled, indoorLowerC,

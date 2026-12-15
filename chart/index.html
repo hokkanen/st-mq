@@ -1686,11 +1686,11 @@ G_warming = G / 2</code>
         <p id="heating-explorer-current-source" class="muted"></p>
         <button id="heating-explorer-view-approval" class="secondary-button" type="button" hidden>View approved cycle</button>
         <ol id="heating-explorer-timeline" class="heating-explorer-timeline" aria-label="Current planned heating phases"></ol>
-        <h4 class="heating-explorer-subheading">Forecast against Normal heating</h4>
-        <div id="heating-explorer-current-metrics" class="heating-explorer-metrics heating-explorer-forecast"></div>
-        <figure id="heating-explorer-current-chart" class="heating-explorer-chart" hidden><div id="heating-explorer-current-chart-plot"></div><figcaption><span class="heating-chart-key heating-chart-scenario">Current plan</span><span class="heating-chart-key heating-chart-normal">Normal heating</span><span class="heating-chart-key heating-chart-reference">Normal reference</span><span class="heating-chart-key heating-chart-window">Preheat / reduction</span><span id="heating-explorer-current-chart-uncertainty"></span><span>Predicted indoor average · Finnish local time</span></figcaption></figure>
+        <h4 id="heating-explorer-current-figures-title" class="heating-explorer-subheading">Whole cycle against Normal heating</h4>
+        <div id="heating-explorer-current-metrics" class="heating-explorer-metrics"></div>
+        <figure id="heating-explorer-current-chart" class="heating-explorer-chart" hidden><div id="heating-explorer-current-chart-plot"></div><figcaption><span class="heating-chart-key heating-chart-scenario">Current plan</span><span class="heating-chart-key heating-chart-normal">Normal heating</span><span class="heating-chart-key heating-chart-reference">Normal reference</span><span class="heating-chart-key heating-chart-window">Preheat / reduction</span><span id="heating-explorer-current-chart-uncertainty"></span><span>Indoor average · Finnish local time</span></figcaption></figure>
         <p id="heating-explorer-fresh-note" class="heating-explorer-note" hidden></p>
-        <details class="heating-explorer-breakdown heating-explorer-advanced heating-explorer-plan-context"><summary>Forecast details: Normal heating &amp; current plan</summary><div id="heating-explorer-current-breakdown" class="heating-explorer-table-wrap"></div></details>
+        <details class="heating-explorer-breakdown heating-explorer-advanced heating-explorer-plan-context"><summary>All figures for the current plan</summary><div id="heating-explorer-current-breakdown" class="heating-explorer-table-wrap"></div></details>
         <details id="heating-explorer-current-context" class="heating-explorer-advanced heating-explorer-plan-context">
           <summary id="heating-constraints-title">Limits &amp; evidence for the current plan</summary>
           <p class="muted">Effective limits and available evidence for the selected plan at capture. Scenario edits below leave this plan unchanged.</p>
@@ -1722,11 +1722,12 @@ G_warming = G / 2</code>
           <div class="heating-explorer-section-heading"><h4 id="heating-comparison-title">Review your scenario</h4><span class="heating-explorer-tag">Model estimates</span></div>
           <p id="heating-explorer-comparison-summary" class="heating-explorer-headline" role="status" aria-live="polite"></p>
           <ol id="heating-explorer-scenario-timeline" class="heating-explorer-timeline" aria-label="Hypothetical heating phases"></ol>
-          <h5 class="heating-explorer-subheading">Compared with the current plan</h5>
+          <div class="heating-explorer-difference"><strong id="heating-explorer-difference-value"></strong><span id="heating-explorer-difference-detail"></span></div>
+          <h5 class="heating-explorer-subheading">Whole cycle against Normal heating</h5>
           <div id="heating-explorer-metrics" class="heating-explorer-metrics"></div>
-          <figure id="heating-explorer-chart" class="heating-explorer-chart" hidden><div id="heating-explorer-chart-plot"></div><figcaption><span class="heating-chart-key heating-chart-scenario">Your scenario</span><span class="heating-chart-key heating-chart-current">Current plan</span><span class="heating-chart-key heating-chart-normal">Normal heating</span><span class="heating-chart-key heating-chart-reference">Normal reference</span><span class="heating-chart-key heating-chart-window">Scenario preheat / reduction</span><span id="heating-explorer-chart-uncertainty"></span><span>Predicted indoor average · Finnish local time</span></figcaption></figure>
+          <figure id="heating-explorer-chart" class="heating-explorer-chart" hidden><div id="heating-explorer-chart-plot"></div><figcaption><span class="heating-chart-key heating-chart-scenario">Your scenario</span><span class="heating-chart-key heating-chart-current">Current plan</span><span class="heating-chart-key heating-chart-normal">Normal heating</span><span class="heating-chart-key heating-chart-reference">Normal reference</span><span class="heating-chart-key heating-chart-window">Scenario preheat / reduction</span><span id="heating-explorer-chart-uncertainty"></span><span>Indoor average · Finnish local time</span></figcaption></figure>
           <p id="heating-explorer-scenario-evidence" class="heating-explorer-note"></p>
-          <details class="heating-explorer-breakdown heating-explorer-advanced heating-explorer-plan-context"><summary>Forecast details: Normal heating, current plan &amp; your scenario</summary><div id="heating-explorer-breakdown" class="heating-explorer-table-wrap"></div></details>
+          <details class="heating-explorer-breakdown heating-explorer-advanced heating-explorer-plan-context"><summary>All figures: current plan &amp; your scenario</summary><div id="heating-explorer-breakdown" class="heating-explorer-table-wrap"></div></details>
           <details id="heating-explorer-scenario-context" class="heating-explorer-advanced heating-explorer-plan-context">
             <summary>Limits &amp; evidence for this scenario</summary>
             <p class="muted">These diagnostics describe the scenario search. A reached limit alone does not establish that changing it would improve the plan.</p>

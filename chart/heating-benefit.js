@@ -52,6 +52,6 @@ export function heatingDisplay(result, payload = {}) {
       finite(result.actualSpaceHeatingCostEuro) ? { label: 'Assessed heating cost', value: comparisonCost(result.actualSpaceHeatingCostEuro) } : null,
       { label: 'Estimated cost difference', value: comparisonCost(result.valueEuro) },
     ].filter(Boolean) : [],
-    reconciliationExplanation: 'Modelled reference cost minus assessed heating cost gives the estimated cost difference for included completed cycles. Calculations use unrounded values; displayed amounts may not add exactly.',
+    reconciliationExplanation: 'For included completed cycles, the estimated cost difference is the modelled reference cost minus the assessed heating cost, adjusted for heat still owed or left over when the cycle ended. Calculations use unrounded values; displayed amounts may not add exactly.',
   };
 }

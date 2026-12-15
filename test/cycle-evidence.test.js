@@ -87,8 +87,7 @@ test('floor handoff acceptance still refuses early release, unknown states, wron
     tracker.record(sample(START+30000,{phase:'preheat',floorOverrideMode:'on',treatmentKey:'room-boost-floor-v1',...changes}),START+30000);
     const cycle=tracker.active();
     const result=assessCycle(store,{id:cycle.id,count:cycle.observationCount,now:START+30000});
-    assert.equal(result.assessment.basis,changes.floorOverrideMode === 'unknown'
-      ? 'unassessed-thermal-input-gap' : 'unassessed-floor-treatment-not-confirmed',JSON.stringify(changes));
+    assert.equal(result.assessment.basis,'unassessed-floor-treatment-not-confirmed',JSON.stringify(changes));
     assert.equal(result.assessment.profitCents,null);
   }
 });
@@ -225,7 +224,7 @@ test('reopening a cycle preserves its recovery lead over Normal and integral dip
   }
 });
 
-test('a recovered room closes the cycle unassessed when modelled stored heat drifts beyond the grace period', t => {
+test('a recovered room closes the cycle after the grace period, and its saving prices the unsettled stored heat', t => {
   const { tracker } = fixture(t, { reductionHours: 6 });
   tracker.config.recoveryTimeoutHours = 48;
   // A deep invented reduction leaves the observer's latent reserve far behind
@@ -249,8 +248,9 @@ test('a recovered room closes the cycle unassessed when modelled stored heat dri
   assert.equal(episode.forecastValidation.eligible, false);
   const cycle = tracker.store.cycleById({ id: episode.id });
   assert.equal(cycle.status, 'completed');
-  assert.equal(cycle.assessment.basis, 'unassessed-stored-heat-not-settled');
-  assert.equal(cycle.assessment.profitCents, null);
+  assert.equal(cycle.assessment.basis, 'estimated-space-heating-execution-and-reference');
+  assert.equal(cycle.assessment.profitCents, 0, 'A drift the cycle did not cause is neither a cost nor a saving');
+  assert.equal(cycle.assessment.recoveryErrorCents, null, 'An unsettled latent state still cannot score the recovery forecast');
 });
 
 test('a previously saved confirmation hour needs a qualifying sample under the new rule', t => {
@@ -301,18 +301,16 @@ function runGapCycle(t, gapMinutes) {
   return { cycle: store.cycleById({ id }), episode };
 }
 
-test('a short equipment-evidence gap reports a savings range bounded by maximum plant input over the gap', t => {
+test('a short equipment-evidence gap widens the saving range by the input it could hide', t => {
   const { cycle, episode } = runGapCycle(t, 5);
   const a = cycle.assessment, gapHours = 5 / 60;
   assert.equal(cycle.status, 'completed');
   assert.equal(a.basis, 'estimated-space-heating-with-bounded-input-gap');
-  const width = (3 + 0.08 + 9) * gapHours * 20;
-  assert.ok(Math.abs(a.profitRangeCents.highCents - a.profitRangeCents.lowCents - width) < 1e-9);
-  assert.ok(Math.abs(a.profitRangeCents.missingInputHours - gapHours) < 1e-9);
-  assert.equal(a.profitRangeCents.highCents, a.referenceCostCents - cycle.actual.spaceHeatingCostCents,
-    'The high end assumes no space-heating input during the gap');
-  assert.equal(a.profitCents, (a.profitRangeCents.lowCents + a.profitRangeCents.highCents) / 2);
-  assert.ok(a.uncertaintyCents >= width / 2, 'Uncertainty covers half the range');
+  // This cycle never used the electric heater, so only compressor input is open.
+  const hidden = (3 + 0.08) * gapHours * 20;
+  assert.ok(a.profitCents - a.profitRangeCents.lowCents >= hidden - 1e-9);
+  assert.ok(a.profitRangeCents.highCents - a.profitCents >= hidden - 1e-9);
+  assert.equal(a.uncertaintyCents, Math.max(a.profitCents - a.profitRangeCents.lowCents, a.profitRangeCents.highCents - a.profitCents));
   assert.equal(a.actualSpaceHeatingCostCents, null, 'The gap remains unmeasured');
   assert.equal(a.recoveryErrorCents, null);
   assert.equal(episode.complete, false, 'Bounded evidence still cannot calibrate energy');
@@ -354,8 +352,8 @@ test('a 38-second handover gap retains recovery bounds across reconstruction and
   }
   const completed = store.cycleById({ id: active.id });
   assert.equal(completed.status, 'completed');
-  assert.equal(completed.assessment.basis, 'unassessed-thermal-input-gap');
-  assert.equal(completed.assessment.profitCents, null);
+  assert.equal(completed.assessment.basis, 'estimated-space-heating-with-bounded-input-gap');
+  assert.equal(completed.assessment.profitCents, 0, 'The unknown floor state during the gap keeps the last confirmed one');
   assert.equal(completed.assessment.actualCostCents, null);
   assert.equal(episode.complete, false);
   assert.equal(episode.responseComplete, true);

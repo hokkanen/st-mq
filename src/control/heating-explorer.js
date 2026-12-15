@@ -2,6 +2,7 @@ import { CONTROL_DEFAULTS, COMFORT_DEFAULTS } from '../app/config.js';
 import { HEATING_STRATEGIES, heatingEconomics, DEFAULT_HEATING_STRATEGY } from '../domain/heating-strategy.js';
 import { initialAdaptiveModel, equipmentResponseEstimate } from './adaptive-learning.js';
 import { homePlanningState } from '../domain/home-model.js';
+import { cycleTotal } from './cycle-total.js';
 import { chooseCycle, evaluateCycle, evaluateCyclePair, economicAdmission, forecastIntervals, learningReadiness,
   phaseAt, validatedReductionHours, cycleForecastCovered, indoorUncertaintyAt, preheatRoomRequest } from './planner.js';
 
@@ -158,7 +159,9 @@ function outcomes(prediction, args) {
     basis: prediction.basis, energyIncludesTail: false, costIncludesTail: true };
 }
 
-function summary(decision, args, baseline, { origin = 'recalculated', plan = decision?.plan } = {}) {
+/** `record` is the running cycle's recorded part, null when none runs, and
+ * absent when it was not read: a started cycle then has no whole-cycle total. */
+function summary(decision, args, baseline, { origin = 'recalculated', plan = decision?.plan, record } = {}) {
   const schedule = plan?.schedule ?? null;
   const pair = args && schedule ? evaluateCyclePair({ ...args, schedule }) : null;
   const prediction = pair?.prediction ?? (args ? baseline : null);
@@ -178,15 +181,18 @@ function summary(decision, args, baseline, { origin = 'recalculated', plan = dec
     prediction.recoveryAuxKwh = null;
     for (const row of prediction.trajectory) if (row.requestedPhase === 'recovery') row.phase = 'recovery';
   }
-  // Why a recovery end is or is not shown: a forward estimate, the end of the
-  // evaluated forecast, or measured confirmation for a cycle already running.
-  const completion = recoveryUnconfirmed ? 'measured'
+  const inProgress = Boolean(schedule && args && args.intervals[0].start > treatmentStart);
+  const total = record === undefined && inProgress ? { available: false, reason: 'recorded-part-unavailable' }
+    : cycleTotal({ args, schedule, record });
+  // Why a recovery end is or is not shown. The whole-cycle total carries the
+  // recorded part; without it only measurements can confirm a running recovery.
+  const completion = schedule && total?.available ? total.recovery.status : recoveryUnconfirmed ? 'measured'
     : Number.isFinite(prediction?.recoveredAt) ? 'estimated' : 'beyond-forecast';
   const phases = schedule ? [
     ...(schedule.preheatEnd > schedule.preheatStart ? [{ phase: 'preheat', start: schedule.preheatStart, end: schedule.preheatEnd, estimated: false }] : []),
     ...(schedule.reductionEnd > schedule.reductionStart
       ? [{ phase: 'reduction', start: schedule.reductionStart, end: schedule.reductionEnd, estimated: false }] : []),
-    { phase: 'recovery', start: schedule.reductionEnd, end: prediction?.recoveredAt ?? null, estimated: true, completion },
+    { phase: 'recovery', start: schedule.reductionEnd, end: total?.available ? total.recovery.at : prediction?.recoveredAt ?? null, estimated: completion !== 'reached', completion },
   ] : [{ phase: 'normal', start: args?.intervals[0]?.start ?? null, end: args?.intervals.at(-1)?.end ?? null, estimated: false }];
   // Once the treatment has ended, both forward paths start from its already
   // changed state. Their difference is only recovery modelling, not the cycle's
@@ -199,10 +205,11 @@ function summary(decision, args, baseline, { origin = 'recalculated', plan = dec
   return { origin, action: decision?.action ?? 'normal', phase: decision?.phase ?? 'normal',
     reasons: decision?.reasons ?? (plan ? ['currently-selected-cycle'] : ['normal-operation']),
     schedule: schedule ? structuredClone(schedule) : null, phases, trial: plan?.trial === true,
-    // A running cycle's elapsed hours precede the evaluation start; forward
-    // figures exclude them and its recorded assessment owns them.
+    // Whole-cycle figures against Normal heating. The other figures here are the
+    // planner's forward comparison from the capture.
+    total,
     treatmentStartAt: schedule ? treatmentStart : null,
-    inProgress: Boolean(schedule && args && args.intervals[0].start > treatmentStart),
+    inProgress,
     treatmentEnded,
     trialExposureCents: plan?.trial === true ? plan.trialAllowanceCents ?? null : null,
     outcomes: outcomes(prediction, args),
@@ -219,17 +226,19 @@ function summary(decision, args, baseline, { origin = 'recalculated', plan = dec
 
 function compare(current, alternative) {
   const left = current.outcomes, right = alternative.outcomes;
+  const whole = [current, alternative].map(value => value.total?.available ? value.total.savingCents
+    : value.total || value.schedule || !value.outcomes ? null : 0);
   // Each schedule has its own paired Normal calculation. Compare attributable
   // benefits so different phase partitions cannot earn an apparent improvement.
   // A plan whose treatment has ended continues as Normal heating from here.
   const currentBenefitCents = current.treatmentEnded ? 0 : current.estimatedBenefitCents;
-  return { additionalBenefitCents: finite(currentBenefitCents) && finite(alternative.estimatedBenefitCents)
+  return { additionalBenefitCents: whole.every(finite) ? whole[1] - whole[0] : finite(currentBenefitCents) && finite(alternative.estimatedBenefitCents)
       ? alternative.estimatedBenefitCents - currentBenefitCents : null,
     additionalElectricityKwh: left && right ? right.electricityKwh - left.electricityKwh : null,
     additionalIndoorDropC: finite(left?.maxIndoorDropC) && finite(right?.maxIndoorDropC) ? right.maxIndoorDropC - left.maxIndoorDropC : null,
     additionalIndoorRiseC: finite(left?.maxIndoorRiseC) && finite(right?.maxIndoorRiseC) ? right.maxIndoorRiseC - left.maxIndoorRiseC : null,
     changed: JSON.stringify(current.schedule) !== JSON.stringify(alternative.schedule),
-    basis: 'Estimated space-heating difference on identical inputs, including priced remaining heat debt; hot-water service is not modeled.' };
+    basis: 'Estimated difference between whole-cycle savings on identical inputs, with remaining heat priced; hot-water service is not modeled.' };
 }
 
 function constraints(input, decision, evidence, selected) {
@@ -343,7 +352,7 @@ function selectedPlanConstraints(input, selected) {
     });
 }
 
-function illustrate(input, changes, current, scenario, args, normal) {
+function illustrate(input, changes, current, scenario, args, normal, record) {
   const key = input.settings.occupancy.mode === 'away' ? 'maxAwayReductionHours' : 'maxReductionHours';
   if (!Object.hasOwn(changes, key) || !args) return null;
   const duration = changes[key], selected = scenario.schedule ?? current.schedule;
@@ -360,7 +369,7 @@ function illustrate(input, changes, current, scenario, args, normal) {
   if (prediction.severe || economics.unsafe) reasons.push('comfort-stress-check-failed');
   if (!economics.admitted) reasons.push('economic-admission-not-met');
   const plan = { schedule, economics, uncertaintyCents: economics.uncertaintyCents };
-  return { ...summary({ action: 'normal', phase: 'normal', reasons, plan }, args, normal, { origin: 'illustrative' }),
+  return { ...summary({ action: 'normal', phase: 'normal', reasons, plan }, args, normal, { origin: 'illustrative', record }),
     executable: false, extrapolated: duration > evidenceDuration,
     explanation: 'Fixed-duration reduction using the same predictor. This is not an approved or automatically eligible plan; changing the ceiling does not require the planner to use its full duration.' };
 }
@@ -378,7 +387,9 @@ export function exploreHeatingPlan(input, overrides = {}, options = {}) {
   const args = evaluationArgs(frozen), scenarioArgs = evaluationArgs(hypothetical);
   const baseline = args ? evaluateCycle(args) : null;
   const scenarioBaseline = scenarioArgs ? evaluateCycle(scenarioArgs) : null;
-  const refreshedCurrent = summary(freshDecision, args, baseline);
+  // Absent when the caller did not read the running cycle's evidence.
+  const record = input.cycleRecord;
+  const refreshedCurrent = summary(freshDecision, args, baseline, { record });
   const selectedPlan = frozen.currentPlan;
   // A cancelled approval retains its frozen plan for provenance while live
   // recovery has already returned to configured preferences. The controller's
@@ -398,12 +409,12 @@ export function exploreHeatingPlan(input, overrides = {}, options = {}) {
   const current = selectedPlan?.schedule
     ? summary({ action: frozen.currentDecision?.action ?? (phaseAt(selectedPlan.schedule, frozen.now) === 'reduction' ? 'reduction' : 'normal'),
       phase: frozen.currentDecision?.phase ?? phaseAt(selectedPlan.schedule, frozen.now), reasons: frozen.currentDecision?.reasons ?? ['currently-selected-cycle'], plan: selectedPlan },
-    currentArgs, currentBaseline, { origin: 'selected' })
+    currentArgs, currentBaseline, { origin: 'selected', record })
     : frozen.currentDecision
-      ? summary({ ...frozen.currentDecision, plan: null }, args, baseline, { origin: 'selected' }) : refreshedCurrent;
+      ? summary({ ...frozen.currentDecision, plan: null }, args, baseline, { origin: 'selected', record }) : refreshedCurrent;
   current.approvalId = selectedPlan?.userTrial?.id ?? null;
   current.constraints = selectedPlanConstraints({ ...frozen, config: currentConfig, settings: currentSettings }, current);
-  const scenario = summary(scenarioDecision, scenarioArgs, scenarioBaseline);
+  const scenario = summary(scenarioDecision, scenarioArgs, scenarioBaseline, { record });
   const normal = summary({ action: 'normal', phase: 'normal', reasons: ['continuous-normal-heating'], plan: null },
     args, baseline, { origin: 'normal' });
   const readiness = scenarioDecision.plan?.readiness ?? scenarioDecision.readiness
@@ -423,7 +434,7 @@ export function exploreHeatingPlan(input, overrides = {}, options = {}) {
       if (!Object.keys(proposal).length) return false;
       const candidateInput = applyExplorerOverrides(frozen, proposal), candidate = optimize(candidateInput); plannerRuns++;
       if (!candidate.plan || candidate.plan.trial || !candidate.plan.economics?.admitted) return false;
-      const candidateArgs = evaluationArgs(candidateInput), result = summary(candidate, candidateArgs, evaluateCycle(candidateArgs));
+      const candidateArgs = evaluationArgs(candidateInput), result = summary(candidate, candidateArgs, evaluateCycle(candidateArgs), { record });
       const improvement = compare(refreshedCurrent, result), actualImprovement = compare(current, result);
       // Attribute only improvement over a fresh same-limit optimization. A
       // retained pending plan being different is not evidence against a limit.
@@ -469,12 +480,12 @@ export function exploreHeatingPlan(input, overrides = {}, options = {}) {
       allowanceBasis: Object.hasOwn(changes, 'maxTrialCostCents') ? 'reviewed-one-cycle' : 'captured-automatic' },
     currentDiffersFromRecalculation: compare(current, refreshedCurrent).changed,
     scenario, normal, comparison: compare(current, scenario), constraints: boundaries, opportunities, evidence,
-    illustrative: illustrate(hypothetical, changes, current, scenario, scenarioArgs, scenarioBaseline),
+    illustrative: illustrate(hypothetical, changes, current, scenario, scenarioArgs, scenarioBaseline, record),
     computation: { plannerRuns, maxAutomaticProbeRuns: 3 },
     limitations: [
       'All figures are estimates on a frozen snapshot. Simulations do not operate equipment, change configuration or teach the model.',
-      'Comparisons start at the captured time. Already elapsed portions of an active cycle and their recorded costs are excluded from these forward estimates.',
-      'Space-heating cost includes preheat, reduction, recovery and priced remaining heat debt. Electricity totals exclude that unobserved tail. Hot-water service and whole-house savings are not established.',
+      'Cycle totals run from the start of the cycle to the end of recovery: recorded operation so far, then the forecast. Normal heating is modelled over the same period, also for the recorded part.',
+      'Recorded electricity is estimated from equipment activity and rated power. It covers space heating; hot water and the rest of the house are excluded.',
       'Temperature bounds and adverse physical scenarios are engineering uncertainty allowances, not calibrated statistical confidence intervals.',
       'Comfort uses the configured weighted indoor average; individual room temperatures do not impose separate limits.',
       'Bounded candidate search identifies evaluated alternatives, not a mathematical global optimum.',

@@ -1,19 +1,21 @@
 import { advanceCycleEvaluation, preheatLeaseOwner, trialCostScenarios } from '../control/planner.js';
 import { predictThermalStep, fireplaceEvidenceReady, advanceThermalBounds, MAX_THERMAL_INPUT_GAP_MS } from '../control/adaptive-learning.js';
-import { initialTemperatureCoverage, advanceTemperatureCoverage } from '../domain/temperature-coverage.js';
+import { cycleTotal, recordedCycleSaving } from '../control/cycle-total.js';
+import { initialTemperatureCoverage, advanceTemperatureCoverage, temperatureCoverageUsable } from '../domain/temperature-coverage.js';
 import { fireplaceRate, fireplaceOnset, fireplaceAffectsLearning } from '../domain/fireplace.js';
 import { H66_MAX_AGE_MS } from '../domain/reading-freshness.js';
 import { evidenceTime } from '../domain/time-evidence.js';
 import { auxiliaryCapacityKw } from '../domain/telemetry.js';
 
 const HOUR = 3600000, number = Number.isFinite;
+const TRACE_MS = 15 * 60000, SETTLED_C = 0.15, HEATER_USED_KWH = 0.05;
 const RECOVERY_INTEGRAL_DROP = 60;
 const RECOVERY_INTEGRAL_DWELL_MS = 15 * 60_000;
 const RECOVERY_MAX_COOLING_C = 0.15;
 /** Stored-heat observer and Normal reference are separate model integrations;
  * their latent difference can drift instead of settling. After this long the
- * measured room alone confirms control recovery, and the cycle closes
- * without a savings assessment. */
+ * measured room alone confirms control recovery and the cycle closes; its
+ * assessment prices the remaining difference. */
 export const RECOVERY_STORED_HEAT_GRACE_MS = 12 * HOUR;
 
 /** Recovery is stable while the room is not losing ground against the Normal
@@ -185,6 +187,20 @@ const recoveryTotals = (target, trajectory, observations) => {
   return target;
 };
 
+/** The confirmed native expiry and the host plan use different clocks. Accept
+ * the recorded OFF interval during the handoff from that receipt. */
+export function floorTreatmentConfirmed(cycle, row) {
+  if (!cycle.plan.schedule.floorOverride) return true;
+  const schedule = cycle.executionSchedule ?? cycle.plan.schedule;
+  const releaseAt = matchesFloorLeaseExpiry(cycle, cycle.floorLeaseExpiry)
+    && cycle.floorLeaseExpiry.receivedAt < schedule.preheatEnd ? cycle.floorLeaseExpiry.receivedAt : null;
+  const confirmed = row.phase === 'preheat'
+    ? row.floorOverrideMode === 'on' && (releaseAt === null || row.end <= releaseAt)
+      || row.floorOverrideMode === 'off' && row.start >= (releaseAt ?? schedule.preheatEnd)
+    : row.floorOverrideMode === 'off';
+  return row.treatmentKey === cycle.treatmentKey && confirmed;
+}
+
 /** Maximum electrical space-heating input of the frozen plant configuration. */
 export function maximumSpaceHeatingKw(config) {
   const aux = number(config?.auxRatedKw) ? auxiliaryCapacityKw(config.auxRatedKw, config.auxStageKw ?? null) : config?.auxRatedKw;
@@ -208,16 +224,12 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [], store
   const cycle = store.cycleById({ id });
   if (!cycle || cycle.observationCount !== count || cycle.status !== 'active') throw new Error('Cycle assessment became stale');
   const a = cycle.actual, schedule = cycle.executionSchedule ?? cycle.plan.schedule;
-  const floorReleaseAt = matchesFloorLeaseExpiry(cycle, cycle.floorLeaseExpiry)
-    && cycle.floorLeaseExpiry.receivedAt < schedule.preheatEnd ? cycle.floorLeaseExpiry.receivedAt : null;
   const common = evaluationInputs(cycle, fireplaceEvents);
   let referenceState = null, calibrationState = null, predictedState = null;
   let reference, calibration, predicted = null, originalCoverage = !cycle.adjustments?.length;
   const originalRecovery = { costCents: 0, energyKwh: 0, auxiliaryKwh: 0 };
   const calibratedRecovery = { costCents: 0, energyKwh: 0, auxiliaryKwh: 0 };
   let firePresent = false, floorTreatmentComparable = true, trajectoryHours = 0, temperatureErrorHours = 0;
-  // Unmeasured energy intervals: bounded later by the frozen maximum plant input.
-  let missingInputHours = 0, missingInputPriceHours = 0;
   let predictedMinimum = Infinity, observedMinimum = Infinity;
   const phaseSet = new Set();
   let after = -1;
@@ -235,21 +247,9 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [], store
     const predictionIntervals = [];
     for (const row of rows) {
       phaseSet.add(row.phase);
-      if (row.eligible === false) {
-        const hours = (row.end - row.start) / HOUR;
-        missingInputHours += hours; missingInputPriceHours += hours * row.price;
-      }
       firePresent ||= fireplaceAffectsLearning({ fireplaceKgPerHour: fireplaceRate(fireplaceEvents,row.start,row.end),
         fireplaceOnset: fireplaceOnset(fireplaceEvents,row.start,row.end) });
-      // The confirmed native expiry and the host plan use different clocks.
-      // Accept the recorded OFF interval during the handoff from that receipt.
-      const floorConfirmed = row.phase === 'preheat'
-        ? row.floorOverrideMode === 'on' && (floorReleaseAt === null || row.end <= floorReleaseAt)
-          || row.floorOverrideMode === 'off' && row.start >= (floorReleaseAt ?? schedule.preheatEnd)
-        : row.floorOverrideMode === 'off';
-      if (cycle.plan.schedule.floorOverride && (row.treatmentKey !== cycle.treatmentKey
-        || !floorConfirmed)) floorTreatmentComparable = false;
-
+      if (!floorTreatmentConfirmed(cycle, row)) floorTreatmentComparable = false;
       const original = cycle.plan.intervals.find(value => value.start <= row.start && value.end >= row.end);
       if (!original) originalCoverage = false;
       else predictionIntervals.push({ start: row.start, end: row.end, outdoorC: original.outdoorC,
@@ -279,31 +279,20 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [], store
   const comparableExecution = !storedHeatUnsettled && floorTreatmentComparable && a.routeMissingHours <= 0.001 && a.routeCoveredHours > 0
     && !cycle.fireplaceCorrectionRevision && (!firePresent || fireplaceEvidenceReady(cycle.plan.model));
   const comparableSpace = !boundedRecovery && comparableExecution;
-  // A bridged gap (each at most MAX_THERMAL_INPUT_GAP_MS) leaves its input
-  // unknown, not zero. Recovery was confirmed on the lower stored-heat bounds,
-  // so no input bounds the saving from above; the frozen maximum plant input
-  // bounds it from below without crediting the heat that input would store.
-  const plantKw = maximumSpaceHeatingKw(cycle.modelConfig);
-  const savingsRange = boundedRecovery && comparableExecution && missingInputHours > 0 && plantKw !== null ? {
-    highCents: reference.spaceHeatingCostCents - a.spaceHeatingCostCents,
-    lowCents: reference.spaceHeatingCostCents - a.spaceHeatingCostCents - plantKw * missingInputPriceHours,
-    missingInputHours, maximumInputKw: plantKw } : null;
-  const baseUncertaintyCents = Math.max(5, reference.uncertaintyCents + (a.metered ? 0 : Math.abs(a.costCents) * 0.35));
+  // Recovery prediction and learning keep the stricter comparison above. The
+  // saving also prices heat that recovery left unpaid, and its range covers
+  // bridged equipment gaps (each at most MAX_THERMAL_INPUT_GAP_MS).
+  const saving = a.routeCoveredHours > 0 ? finalSaving(cycle, recordCycleTotals(store, { id, count, fireplaceEvents, trace: false })) : null;
   const phases = [...phaseSet];
-      cycle.assessment = { profitCents: comparableSpace ? reference.spaceHeatingCostCents - a.spaceHeatingCostCents
-          : savingsRange ? (savingsRange.lowCents + savingsRange.highCents) / 2 : null,
-        ...(savingsRange ? { profitRangeCents: { lowCents: savingsRange.lowCents, highCents: savingsRange.highCents,
-          missingInputHours: savingsRange.missingInputHours, maximumInputKw: savingsRange.maximumInputKw } } : {}),
+      cycle.assessment = { profitCents: saving?.savingCents ?? null,
+        ...(saving ? { profitRangeCents: { ...saving.rangeCents } } : {}),
         wholeCycleProfitCents:null, wholeCycleProfitReason:'DHW demand, delivery and tank recovery are not counterfactually modelled.',
         referenceCostCents: reference.spaceHeatingCostCents, actualCostCents: a.missingHours > 0 ? null : a.costCents,
         actualSpaceHeatingCostCents: a.routeMissingHours > 0 || a.missingHours > 0 ? null : a.spaceHeatingCostCents,
         dhwCostCents: a.routeMissingHours > 0 || a.missingHours > 0 ? null : a.dhwCostCents,
         recoveryErrorCents: originalRecoveryAvailable && comparableSpace ? Math.abs(originalRecovery.costCents - a.spaceHeatingRecoveryCostCents) : null,
-        uncertaintyCents: baseUncertaintyCents + (savingsRange ? (savingsRange.highCents - savingsRange.lowCents) / 2 : 0),
-        basis: comparableSpace ? 'estimated-space-heating-execution-and-reference'
-          : savingsRange ? 'estimated-space-heating-with-bounded-input-gap'
-          : boundedRecovery ? 'unassessed-thermal-input-gap'
-          : storedHeatUnsettled ? 'unassessed-stored-heat-not-settled'
+        uncertaintyCents: saving ? Math.max(saving.savingCents - saving.rangeCents.lowCents, saving.rangeCents.highCents - saving.savingCents) : null,
+        basis: saving ? boundedRecovery ? 'estimated-space-heating-with-bounded-input-gap' : 'estimated-space-heating-execution-and-reference'
           : !floorTreatmentComparable ? 'unassessed-floor-treatment-not-confirmed'
           : cycle.fireplaceCorrectionRevision ? 'unassessed-corrected-fireplace-history'
           : firePresent && !fireplaceEvidenceReady(cycle.plan.model) ? 'unassessed-fireplace-response' : 'unassessed-missing-space-heating-attribution',
@@ -312,7 +301,7 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [], store
         calibrationBasis: 'Executed actions and contemporaneous weather estimates; frozen model',
         temperatureCoverage: cycle.temperatureCoverage,
         recoveryBasis: boundedRecovery ? 'Comparable room temperature and lower bounds on stored heat, held for one covered hour after telemetry returned'
-          : storedHeatUnsettled ? 'Comparable measured room temperature held for one hour after the stored-heat grace period; modelled stored heat had not settled, so no saving is assessed'
+          : storedHeatUnsettled ? 'Comparable measured room temperature held for one hour after the stored-heat grace period; modelled stored heat had not settled, so the saving prices the remaining difference'
           : 'Comparable room temperature and reserve reconstructed with the frozen cycle model, and selected slab when configured, held for one hour; DHW service excluded',
         referenceLabel: cycle.plan.referenceLabel, assessedAt: now };
       const episode = { id: cycle.id, treatmentKey: cycle.treatmentKey ?? 'native', complete: true, recoveryComplete: true, startedAt: cycle.startedAt, endedAt: now,
@@ -351,4 +340,160 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [], store
       }
 
   return { assessment: cycle.assessment, episode };
+}
+
+const pick = state => ({ indoorC: state.indoorC, reserveC: state.reserveC, slabC: state.slabC ?? null });
+const shifted = (measured, normal, executed) => ({ indoorC: measured.indoorC + normal.indoorC - executed.indoorC,
+  reserveC: measured.reserveC + normal.reserveC - executed.reserveC,
+  slabC: [measured, normal, executed].every(state => number(state.slabC)) ? measured.slabC + normal.slabC - executed.slabC : null });
+
+function* evidencePages(store, id, count) {
+  for (let after = -1; count > 0;) {
+    const page = store.cycleEvidencePage({ id, after, through: count });
+    if (!page) throw new Error('The selected cycle is unavailable');
+    yield page.rows;
+    if (page.complete) return;
+    after = page.next;
+  }
+}
+
+/** What a cycle has used so far, beside Normal heating from the same start.
+ *
+ * Both sides come from the cycle's frozen model. Normal runs on the recorded
+ * weather and prices; `executed` runs on the recorded heat inputs without being
+ * corrected to the measured room. Their difference is what the cycle caused.
+ * Whatever the model gets wrong about the house itself affects both alike and
+ * cancels, so Normal's present state is the measured state plus that difference.
+ * Once that difference has stayed within the recovery tolerance for an hour the
+ * cycle has repaid its heat; later use is ordinary heating on both sides.
+ *
+ * `simulated` holds the same cycle simulated under the paired model scenarios,
+ * from which the total takes its range. Short input gaps take the mean recorded
+ * input of the same phase; `gapCents` bounds what that assumption can cost.
+ * Nothing is written. */
+export function recordCycleTotals(store, { id, count, fireplaceEvents = [], trace = true }) {
+  const cycle = store.cycleById({ id });
+  if (!cycle || cycle.observationCount < count) throw new Error('Cycle evidence changed during calculation');
+  const schedule = cycle.executionSchedule ?? cycle.plan.schedule;
+  const inputs = evaluationInputs(cycle, fireplaceEvents), config = cycle.modelConfig;
+  const recoveryHeater = cycle.actual?.recoveryAuxKwh > HEATER_USED_KWH ? 'caused' : 'none';
+  const scenarios = trialCostScenarios(inputs);
+  const simulated = scenarios.map(scenario => ({ direction: scenario.direction, scenario, reference: null, action: null }));
+  const initial = pick(inputs.initialState);
+  const central = { costCents: 0, kwh: 0, normalCostCents: 0, normalKwh: 0, reference: null, executed: initial };
+  const missing = { hours: 0, compressorCents: 0, priceHours: 0 }, after = { costCents: 0, kwh: 0 }, means = new Map();
+  if (cycle.actual?.missingHours > 0 || cycle.actual?.routeMissingHours > 0)
+    for (const rows of evidencePages(store, id, count)) for (const row of rows) {
+      if (missingCycleThermalInput(cycle, row)) continue;
+      const hours = (row.end - row.start) / HOUR, sum = means.get(row.phase) ?? { hours: 0, duty: 0, aux: 0 };
+      sum.hours += hours; sum.duty += row.thermalCompressorDuty * hours; sum.aux += row.thermalAuxKw * hours;
+      means.set(row.phase, sum);
+    }
+  const points = [], startIndoorC = inputs.initialState.indoorC;
+  let minimum = { at: cycle.startedAt, valueC: startIndoorC }, maximum = { ...minimum }, present = initial;
+  let known = {}, through = cycle.startedAt, priceCents = null, auxiliaryKwh = 0;
+  let settledSince = null, recovery = null, unavailableReason = null, firePresent = false;
+  const unavailable = reason => ({ id, startedAt: cycle.startedAt, schedule, unavailableReason: reason,
+    startIndoorC, targetC: inputs.targetC, minimum, maximum });
+  const power = row => row.thermalCompressorDuty * ((row.compressorPowerKw ?? config.heatPumpCompressorKw)
+    + (row.circulationKw ?? config.circulationKw)) + row.thermalAuxKw;
+  const complete = row => {
+    if (!missingCycleThermalInput(cycle, row)) { known = row; return row; }
+    const mean = means.get(row.phase), hours = (row.end - row.start) / HOUR;
+    const duty = mean?.hours ? mean.duty / mean.hours : 0, aux = mean?.hours ? mean.aux / mean.hours : 0;
+    if (!recovery) {
+      missing.hours += hours; missing.priceHours += hours * Math.abs(row.price ?? 0);
+      missing.compressorCents += hours * Math.abs(row.price ?? 0) * Math.max(duty, 1 - duty)
+        * ((row.compressorPowerKw ?? config.heatPumpCompressorKw) + (row.circulationKw ?? config.circulationKw));
+    }
+    return { ...row, eligible: true, estimatedInput: true, thermalCompressorDuty: duty, thermalAuxKw: aux,
+      supplyC: row.supplyC ?? known.supplyC ?? null, brineC: row.brineC ?? known.brineC ?? null,
+      solarRadiationWm2: row.solarRadiationWm2 ?? known.solarRadiationWm2 ?? null,
+      treatmentKey: row.treatmentKey ?? known.treatmentKey ?? null,
+      floorOverrideMode: ['on', 'off'].includes(row.floorOverrideMode) ? row.floorOverrideMode : known.floorOverrideMode ?? 'off' };
+  };
+  const mark = (row, gap) => {
+    through = row.end;
+    if (trace && (!points.length || row.end - points.at(-1).at >= TRACE_MS))
+      points.push({ at: row.end, indoorC: present.indoorC, normalC: present.indoorC + gap });
+  };
+  for (const recorded of evidencePages(store, id, count)) {
+    const rows = recorded.map(complete);
+    if (rows.some(row => !number(row.outdoorC) || !number(row.price))) return unavailable('missing-weather-or-price');
+    if (rows.some(row => !number(power(row)))) return unavailable('missing-equipment-power');
+    let used = recovery ? 0 : rows.length;
+    const reference = recovery ? null : advanceReference(cycle, rows, fireplaceEvents, central.reference, true);
+    let step = 0;
+    for (const [index, row] of rows.entries()) {
+      const hours = (row.end - row.start) / HOUR, kwh = power(row) * hours;
+      present = observedState(cycle, present, row, fireplaceEvents);
+      if (!present) return unavailable('missing-heat-input');
+      if (recovery) { after.kwh += kwh; after.costCents += kwh * row.price; mark(row, 0); continue; }
+      central.kwh += kwh; central.costCents += kwh * row.price; priceCents = row.price;
+      central.executed = observedState(cycle, central.executed, { ...row, indoorEndpoint: false }, fireplaceEvents);
+      if (!central.executed) return unavailable('missing-heat-input');
+      let normal = null;
+      while (step < reference.trajectory.length && reference.trajectory[step].at <= row.end) normal = reference.trajectory[step++];
+      auxiliaryKwh += row.estimatedInput ? 0 : row.thermalAuxKw * hours;
+      firePresent ||= fireplaceAffectsLearning({ fireplaceKgPerHour: fireplaceRate(fireplaceEvents, row.start, row.end),
+        fireplaceOnset: fireplaceOnset(fireplaceEvents, row.start, row.end) });
+      if (!floorTreatmentConfirmed(cycle, row)) unavailableReason ??= 'floor-treatment-not-confirmed';
+      if (row.indoorEndpoint !== false && row.temperatureAvailable !== false && number(row.indoorC)) {
+        if (row.indoorC < minimum.valueC) minimum = { at: row.end, valueC: row.indoorC };
+        if (row.indoorC > maximum.valueC) maximum = { at: row.end, valueC: row.indoorC };
+      }
+      const behind = ['indoorC', 'reserveC', 'slabC'].some(key => number(normal[key]) && number(central.executed[key])
+        && normal[key] - central.executed[key] > SETTLED_C);
+      if (row.phase !== 'recovery' || row.start < schedule.reductionEnd || behind) settledSince = null;
+      else settledSince ??= row.start;
+      mark(row, normal.indoorC - central.executed.indoorC);
+      if (settledSince !== null && row.end - settledSince >= HOUR) { recovery = { at: row.end }; used = index + 1; }
+    }
+    if (!used) continue;
+    const delivered = used === rows.length ? rows : rows.slice(0, used);
+    central.reference = { continuation: (used === rows.length ? reference
+      : advanceReference(cycle, delivered, fireplaceEvents, central.reference)).continuation };
+    for (const run of simulated) {
+      const { scenario } = run, common = { ...scenario, intervals: delivered, includeTail: false, captureTrajectory: false };
+      run.reference = run.direction === 0 ? central.reference.continuation
+        : advanceCycleEvaluation({ ...common, schedule: cycle.plan.reference }, run.reference).continuation;
+      run.action = advanceCycleEvaluation({ ...common, schedule, recoveryHeater }, run.action).continuation;
+    }
+  }
+  if (cycle.assessmentUnavailableReason || !temperatureCoverageUsable(cycle.temperatureCoverage)) unavailableReason ??= 'indoor-observation-gap';
+  if (cycle.actual?.routeMissingHours > 0.001 || cycle.actual?.missingHours > 0.05 && !cycle.observerState?.upper)
+    unavailableReason ??= 'equipment-observation-gap';
+  if (cycle.fireplaceCorrectionRevision) unavailableReason ??= 'corrected-fireplace-history';
+  if (firePresent && !fireplaceEvidenceReady(cycle.plan.model)) unavailableReason ??= 'fireplace-response';
+  const normalState = pick(central.reference?.continuation.state ?? initial), normalTotals = central.reference?.continuation.totals;
+  // Ordinary gaps leave the compressor's input open. Only a cycle that has
+  // used the electric heater leaves the whole plant's input open as well.
+  const plantKw = maximumSpaceHeatingKw(config);
+  const gapCents = auxiliaryKwh > HEATER_USED_KWH && plantKw !== null ? missing.priceHours * plantKw : missing.compressorCents;
+  // The drift-free comparison carries the cycle's own effect; the measured room
+  // anchors it. Only the difference between the two states is used.
+  const measured = recovery ? central.executed : pick(present);
+  return { id, startedAt: cycle.startedAt, through, schedule, unavailableReason, inputs, recoveryHeater, priceCents,
+    central: { costCents: central.costCents, kwh: central.kwh, normalCostCents: normalTotals?.spaceHeatingCostCents ?? 0,
+      normalKwh: normalTotals?.spaceHeatingKwh ?? 0, measured,
+      normal: recovery ? normalState : shifted(measured, normalState, central.executed) },
+    simulated: simulated.map(({ direction, scenario, reference, action }) => ({ direction,
+      costCents: action?.totals.spaceHeatingCostCents ?? 0, kwh: action?.totals.spaceHeatingKwh ?? 0,
+      normalCostCents: reference?.totals.spaceHeatingCostCents ?? 0, normalKwh: reference?.totals.spaceHeatingKwh ?? 0,
+      measured: pick(action?.state ?? scenario.initialState), normal: pick(reference?.state ?? scenario.initialState) })),
+    present: pick(present), after, recovery, settledSince, startIndoorC, targetC: inputs.targetC, minimum, maximum,
+    driftC: recovery ? null : present.indoorC - central.executed.indoorC, auxiliaryKwh, missingHours: missing.hours, gapCents,
+    trace: trace ? [{ at: cycle.startedAt, indoorC: startIndoorC, normalC: startIndoorC }, ...points] : [] };
+}
+
+/** Saving of a finished cycle: the same calculation the plan window shows while
+ * the cycle runs. Heat the recorded recovery left unpaid is followed through the
+ * cycle's own frozen forecast, or priced at the last price where that has ended. */
+function finalSaving(cycle, record) {
+  if (record.unavailableReason) return null;
+  const intervals = cycle.plan.intervals.filter(row => row.end > record.through)
+    .map(row => ({ ...row, start: Math.max(row.start, record.through) }));
+  const total = intervals[0]?.start === record.through
+    ? cycleTotal({ args: { intervals }, schedule: record.schedule, record }) : null;
+  return total?.available ? total : recordedCycleSaving(record);
 }

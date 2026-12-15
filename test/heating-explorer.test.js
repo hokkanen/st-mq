@@ -110,7 +110,7 @@ test('retained actual pending plan stays the main reference when fresh optimizat
   assert.deepEqual(result.refreshedCurrent.schedule, decision.plan.schedule);
   assert.equal(result.currentDiffersFromRecalculation, true);
   assert.equal(result.current.origin, 'selected');
-  assert.equal(result.comparison.additionalBenefitCents, result.scenario.estimatedBenefitCents - result.current.estimatedBenefitCents);
+  assert.equal(result.comparison.additionalBenefitCents, result.scenario.total.savingCents - result.current.total.savingCents);
 });
 
 test('an executed reduction never acquires a rolling one-hour recovery deadline from a fresh forecast', () => {
@@ -135,6 +135,7 @@ test('an executed reduction never acquires a rolling one-hour recovery deadline 
     assert.equal(result.current.outcomes.recoveryAuxKwh, null);
     assert.ok(result.current.trajectory.length > 4);
     assert.ok(result.current.trajectory.every(row => row.phase === 'recovery'));
+    assert.deepEqual(result.current.total, { available: false, reason: 'recorded-part-unavailable' }, 'A partial forecast never stands in for the cycle');
     // Recovery-only modelling differences are not the cycle's saving or cost.
     assert.equal(result.current.treatmentEnded, true);
     assert.equal(result.current.estimatedBenefitCents, null);
