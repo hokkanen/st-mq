@@ -188,7 +188,12 @@ function summary(decision, args, baseline, { origin = 'recalculated', plan = dec
       ? [{ phase: 'reduction', start: schedule.reductionStart, end: schedule.reductionEnd, estimated: false }] : []),
     { phase: 'recovery', start: schedule.reductionEnd, end: prediction?.recoveredAt ?? null, estimated: true, completion },
   ] : [{ phase: 'normal', start: args?.intervals[0]?.start ?? null, end: args?.intervals.at(-1)?.end ?? null, estimated: false }];
-  const economics = origin === 'selected' && schedule && args && baseline
+  // Once the treatment has ended, both forward paths start from its already
+  // changed state. Their difference is only recovery modelling, not the cycle's
+  // result, and no remaining choice distinguishes the plan from Normal heating.
+  const treatmentEnded = Boolean(origin === 'selected' && schedule && decision?.phase === 'recovery'
+    && (!args || args.intervals[0].start >= schedule.reductionEnd));
+  const economics = treatmentEnded ? null : origin === 'selected' && schedule && args && baseline
     ? economicAdmission({ prediction, referencePrediction: baseline, args, schedule,
       settings: { savingsStrategy: args.savingsStrategy } }) : plan?.economics ?? null;
   return { origin, action: decision?.action ?? 'normal', phase: decision?.phase ?? 'normal',
@@ -198,10 +203,11 @@ function summary(decision, args, baseline, { origin = 'recalculated', plan = dec
     // figures exclude them and its recorded assessment owns them.
     treatmentStartAt: schedule ? treatmentStart : null,
     inProgress: Boolean(schedule && args && args.intervals[0].start > treatmentStart),
+    treatmentEnded,
     trialExposureCents: plan?.trial === true ? plan.trialAllowanceCents ?? null : null,
     outcomes: outcomes(prediction, args),
-    estimatedBenefitCents: prediction && baseline ? baseline.costCents - prediction.costCents : null,
-    lowerBenefitCents: economics?.lowerBenefitCents ?? null, uncertaintyCents: economics?.uncertaintyCents ?? plan?.uncertaintyCents ?? null,
+    estimatedBenefitCents: !treatmentEnded && prediction && baseline ? baseline.costCents - prediction.costCents : null,
+    lowerBenefitCents: economics?.lowerBenefitCents ?? null, uncertaintyCents: treatmentEnded ? null : economics?.uncertaintyCents ?? plan?.uncertaintyCents ?? null,
     trajectory: trajectory(prediction, args, schedule),
     evaluationStartAt: args?.intervals[0]?.start ?? null,
     evaluationEndAt: args?.intervals.at(-1)?.end ?? null,
@@ -215,8 +221,10 @@ function compare(current, alternative) {
   const left = current.outcomes, right = alternative.outcomes;
   // Each schedule has its own paired Normal calculation. Compare attributable
   // benefits so different phase partitions cannot earn an apparent improvement.
-  return { additionalBenefitCents: finite(current.estimatedBenefitCents) && finite(alternative.estimatedBenefitCents)
-      ? alternative.estimatedBenefitCents - current.estimatedBenefitCents : null,
+  // A plan whose treatment has ended continues as Normal heating from here.
+  const currentBenefitCents = current.treatmentEnded ? 0 : current.estimatedBenefitCents;
+  return { additionalBenefitCents: finite(currentBenefitCents) && finite(alternative.estimatedBenefitCents)
+      ? alternative.estimatedBenefitCents - currentBenefitCents : null,
     additionalElectricityKwh: left && right ? right.electricityKwh - left.electricityKwh : null,
     additionalIndoorDropC: finite(left?.maxIndoorDropC) && finite(right?.maxIndoorDropC) ? right.maxIndoorDropC - left.maxIndoorDropC : null,
     additionalIndoorRiseC: finite(left?.maxIndoorRiseC) && finite(right?.maxIndoorRiseC) ? right.maxIndoorRiseC - left.maxIndoorRiseC : null,

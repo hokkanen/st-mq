@@ -135,6 +135,12 @@ test('an executed reduction never acquires a rolling one-hour recovery deadline 
     assert.equal(result.current.outcomes.recoveryAuxKwh, null);
     assert.ok(result.current.trajectory.length > 4);
     assert.ok(result.current.trajectory.every(row => row.phase === 'recovery'));
+    // Recovery-only modelling differences are not the cycle's saving or cost.
+    assert.equal(result.current.treatmentEnded, true);
+    assert.equal(result.current.estimatedBenefitCents, null);
+    assert.equal(result.current.lowerBenefitCents, null);
+    assert.ok(Number.isFinite(result.scenario.estimatedBenefitCents));
+    assert.equal(result.comparison.additionalBenefitCents, result.scenario.estimatedBenefitCents);
     assert.deepEqual(input.currentPlan, original, 'The original forecast remains immutable');
   }
 });

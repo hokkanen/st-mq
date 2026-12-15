@@ -20,7 +20,11 @@ The window follows one reading order:
   timeline and **Forecast against Normal heating**: saving or extra cost with its
   forecast period and adverse case, the lowest indoor average against the Normal
   reference, space-heating electricity beside Normal heating, and recovery to
-  Normal. A chart draws the plan beside Normal heating and the Normal reference.
+  Normal. For a running cycle these figures name when it began and leave out the
+  hours before the capture. Once the reduction has ended, a forecast from the
+  current temperature cannot show what the cycle saved: the result reads **After
+  recovery**, and scenarios are compared with Normal heating from the capture.
+  A chart draws the plan beside Normal heating and the Normal reference.
   When a fresh calculation with unchanged limits would choose a different cycle,
   a note names that cycle and its saving; during recovery it is the next
   opportunity, which can follow once recovery has finished. **Forecast details**

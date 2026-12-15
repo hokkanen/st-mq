@@ -245,16 +245,22 @@ export function heatingCycleDescription(summary) {
   return parts.join(', then ') || null;
 }
 
+const forecastStart = (summary, capturedAt) => Number.isFinite(summary?.evaluationStartAt) ? summary.evaluationStartAt : capturedAt;
+function forecastPeriod(summary, capturedAt = null) {
+  const from = forecastStart(summary, capturedAt);
+  return Number.isFinite(from) && Number.isFinite(summary?.evaluationEndAt)
+    ? `Forecast ${period(from, summary.evaluationEndAt)}.` : Number.isFinite(from) ? `Forecast from ${atTime(from)}.` : '';
+}
 /** What the evaluated forecast covers, and what a running cycle leaves out. */
 function forecastScope(summary, capturedAt = null) {
-  const from = Number.isFinite(summary?.evaluationStartAt) ? summary.evaluationStartAt : capturedAt;
-  const covered = Number.isFinite(from) && Number.isFinite(summary?.evaluationEndAt)
-    ? `Forecast ${period(from, summary.evaluationEndAt)}.` : Number.isFinite(from) ? `Forecast from ${atTime(from)}.` : '';
+  const from = forecastStart(summary, capturedAt), covered = forecastPeriod(summary, capturedAt);
   return summary?.inProgress ? `${covered} ${excludedHours(summary, from)}`.trim() : covered;
 }
 function excludedHours(summary, from) {
-  return `Earlier hours of this cycle${Number.isFinite(from) ? ` (before ${clockFormat.format(from)})` : ''} are excluded; its recorded assessment covers them.`;
+  return `This cycle began ${atTime(summary.treatmentStartAt)}; its hours before ${Number.isFinite(from) ? atTime(from) : 'this capture'} are not in these figures. The whole cycle is assessed after recovery.`;
 }
+/** After the reduction, a forecast from now cannot show what the cycle saved. */
+const endedCycleText = summary => `The cycle began ${atTime(summary.treatmentStartAt)}. Its whole saving or extra cost, including recovery, is assessed from recorded operation after recovery, if the evidence is sufficient.`;
 
 function recoveryText(summary, { short = false } = {}) {
   const recovery = summary?.phases?.find(phase => phase.phase === 'recovery');
@@ -284,7 +290,9 @@ export function heatingForecastMetrics(result) {
   const current = result?.current ?? {}, normal = result?.normal ?? {}, outcome = current.outcomes ?? {};
   const coldest = outcome.coldestIndoor;
   const metrics = [];
-  if (current.schedule) {
+  if (current.treatmentEnded) {
+    metrics.push({ label: 'Cycle result vs Normal heating', value: 'After recovery', detail: endedCycleText(current) });
+  } else if (current.schedule) {
     metrics.push({ label: benefitLabel(current.estimatedBenefitCents),
       value: money(Number.isFinite(current.estimatedBenefitCents) ? Math.abs(current.estimatedBenefitCents) : null),
       detail: [forecastScope(current, result?.snapshotAt), Number.isFinite(current.lowerBenefitCents) ? `Adverse case: ${outcomeText(current.lowerBenefitCents)}.` : '']
@@ -298,8 +306,9 @@ export function heatingForecastMetrics(result) {
       : `${outcome.maxIndoorDropC > 0.005 ? `${decimal(outcome.maxIndoorDropC)} °C below` : 'At or above'} the ${Number.isFinite(coldest.referenceC) ? `${decimal(coldest.referenceC)} °C ` : ''}Normal reference${Number.isFinite(coldest.at) ? ` · ${atTime(coldest.at)}` : ''}.` });
   const kwh = outcome.electricityKwh, normalKwh = normal.outcomes?.electricityKwh;
   metrics.push({ label: 'Space-heating electricity', value: Number.isFinite(kwh) ? `${decimal(kwh)} kWh` : 'Unavailable',
-    detail: [current.schedule && Number.isFinite(normalKwh) ? `Normal heating ${decimal(normalKwh)} kWh over the same period.` : 'Within the forecast period.',
-      outcome.auxiliaryKwh > 0.05 ? `Includes ${decimal(outcome.auxiliaryKwh)} kWh electric heater.` : '',
+    detail: [current.treatmentEnded ? forecastPeriod(current, result?.snapshotAt)
+      : current.schedule && Number.isFinite(normalKwh) ? `Normal heating ${decimal(normalKwh)} kWh over the same period.` : 'Within the forecast period.',
+      outcome.auxiliaryKwh > 0.05 ? `Includes ${decimal(outcome.auxiliaryKwh)} kWh ${current.treatmentEnded ? 'allowed for the electric heater during recovery' : 'electric heater'}.` : '',
       outcome.terminalKwh > 0.05 ? `About ${decimal(outcome.terminalKwh)} kWh more after the forecast repays remaining heat.` : '',
       'Hot water excluded.'].filter(Boolean).join(' ') });
   if (current.schedule) metrics.push({ label: 'Recovery to Normal', value: recoveryText(current, { short: true }),
@@ -341,9 +350,11 @@ export function heatingComparisonMetrics(result) {
     { label: `Your scenario: ${benefitLabel(scenario.estimatedBenefitCents).replace(/^./, letter => letter.toLowerCase())}`,
       value: money(Number.isFinite(scenario.estimatedBenefitCents) ? Math.abs(scenario.estimatedBenefitCents) : null),
       detail: Number.isFinite(scenario.lowerBenefitCents) ? `Adverse case: ${outcomeText(scenario.lowerBenefitCents)}.` : 'Adverse case unavailable.' },
-    { label: `Current plan: ${benefitLabel(current.estimatedBenefitCents).replace(/^./, letter => letter.toLowerCase())}`,
+    current.treatmentEnded ? { label: 'Current plan: cycle result vs Normal heating', value: 'After recovery',
+      detail: `Recovery under way. ${endedCycleText(current)} From here the plan is compared as Normal heating.` }
+    : { label: `Current plan: ${benefitLabel(current.estimatedBenefitCents).replace(/^./, letter => letter.toLowerCase())}`,
       value: money(Number.isFinite(current.estimatedBenefitCents) ? Math.abs(current.estimatedBenefitCents) : null),
-      detail: [current.phase === 'recovery' ? 'Recovery under way.' : current.inProgress ? 'Under way.' : '',
+      detail: [current.inProgress ? 'Under way.' : '',
         current.inProgress ? excludedHours(current, current.evaluationStartAt ?? result.snapshotAt) : '',
         Number.isFinite(current.lowerBenefitCents) ? `Adverse case: ${outcomeText(current.lowerBenefitCents)}.` : ''].filter(Boolean).join(' ') },
     { label: 'Largest drop below Normal reference', secondary: true, value: Number.isFinite(scenario.outcomes?.maxIndoorDropC) ? `${decimal(scenario.outcomes.maxIndoorDropC)} °C` : 'Unavailable',
@@ -728,8 +739,8 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
       : summary.phases?.find(phase => phase.phase === 'recovery')?.completion === 'measured' ? 'Measured, not forecast' : value();
     const fields = [
       ['Cycle', summary => reference(summary) ? 'None (reference)' : capitalized(heatingCycleDescription(summary) ?? 'None')],
-      ['Against Normal heating', summary => reference(summary) ? '—' : outcomeText(summary.estimatedBenefitCents)],
-      ['Against Normal heating, adverse case', summary => reference(summary) ? '—' : outcomeText(summary.lowerBenefitCents)],
+      ['Against Normal heating', summary => reference(summary) ? '—' : summary.treatmentEnded ? 'After recovery' : outcomeText(summary.estimatedBenefitCents)],
+      ['Against Normal heating, adverse case', summary => reference(summary) ? '—' : summary.treatmentEnded ? 'After recovery' : outcomeText(summary.lowerBenefitCents)],
       ['Space-heating cost, including remaining heat debt', summary => money(summary.outcomes?.costCents)],
       ['Space-heating electricity within forecast', summary => unit(summary.outcomes?.electricityKwh, 'kWh')],
       ['Electric heater (auxiliary) electricity', summary => unit(summary.outcomes?.auxiliaryKwh, 'kWh')],

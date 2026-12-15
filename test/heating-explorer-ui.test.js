@@ -499,7 +499,7 @@ test('a running cycle compared with a later fresh choice names both cycles and w
   const forecast = heatingForecastMetrics(result);
   assert.deepEqual(forecast.map(metric => metric.label), ['Saving vs Normal heating', 'Lowest indoor average', 'Space-heating electricity', 'Recovery to Normal']);
   assert.equal(forecast[0].value, '€0.39');
-  assert.equal(forecast[0].detail, 'Forecast 14 Dec, 14:30 – 16 Dec, 00:00. Earlier hours of this cycle (before 14:30) are excluded; its recorded assessment covers them. Adverse case: €0.30 saving.');
+  assert.equal(forecast[0].detail, 'Forecast 14 Dec, 14:30 – 16 Dec, 00:00. This cycle began 14 Dec, 14:00; its hours before 14 Dec, 14:30 are not in these figures. The whole cycle is assessed after recovery. Adverse case: €0.30 saving.');
   assert.match(forecast[1].detail, /0\.25 °C below the 21\.42 °C Normal reference/);
   assert.match(forecast[2].detail, /Normal heating 21\.3 kWh over the same period/);
   assert.equal(forecast[3].value, 'After the reduction');
@@ -514,7 +514,7 @@ test('a running cycle compared with a later fresh choice names both cycles and w
   assert.deepEqual(metrics.slice(1, 3).map(metric => [metric.label, metric.value]),
     [['Your scenario: saving vs Normal heating', '€0.07'], ['Current plan: saving vs Normal heating', '€0.39']]);
   assert.equal(metrics[1].detail, 'Adverse case: €0.03 saving.');
-  assert.match(metrics[2].detail, /^Under way\. Earlier hours of this cycle \(before 14:30\) are excluded/);
+  assert.match(metrics[2].detail, /^Under way\. This cycle began 14 Dec, 14:00; its hours before 14 Dec, 14:30 are not in these figures/);
   assert.match(metrics[4].detail, /^Current plan 8 h\./);
   // A loss is named as extra cost instead of a negative saving.
   const losing = heatingForecastMetrics({ ...result, current: { ...current, estimatedBenefitCents: -148 } });
@@ -527,18 +527,21 @@ test('a cycle in recovery is described as recovering, and a fresh choice is the 
   const reductionEnd = start + .75 * H;
   const current = { origin: 'selected', phase: 'recovery', inProgress: true, treatmentStartAt: start,
     schedule: { preheatStart: start, preheatEnd: start, reductionStart: start, reductionEnd },
-    evaluationStartAt: capture, evaluationEndAt: end, estimatedBenefitCents: -11, lowerBenefitCents: -15,
+    treatmentEnded: true,
+    evaluationStartAt: capture, evaluationEndAt: end, estimatedBenefitCents: null, lowerBenefitCents: null,
     outcomes: { maxIndoorDropC: 0, electricityKwh: 20.2, auxiliaryKwh: .27, costCents: 405 },
     phases: [{ phase: 'reduction', start, end: reductionEnd }, { phase: 'recovery', start: reductionEnd, end: null, completion: 'measured' }] };
   const scenario = { origin: 'recalculated', evaluationStartAt: capture, evaluationEndAt: end, estimatedBenefitCents: 29, lowerBenefitCents: 7,
     schedule: { preheatStart: start + 4 * H, preheatEnd: start + 4 * H, reductionStart: start + 4 * H, reductionEnd: start + 12 * H },
     outcomes: { maxIndoorDropC: .07 }, phases: [{ phase: 'recovery', start: start + 12 * H, end: start + 15 * H, completion: 'estimated' }] };
   const result = { snapshotAt: capture, changedKeys: [], currentDiffersFromRecalculation: true, current, scenario, refreshedCurrent: scenario,
-    comparison: { changed: true, additionalBenefitCents: 40, additionalIndoorDropC: .07 } };
+    comparison: { changed: true, additionalBenefitCents: 29, additionalIndoorDropC: .07 } };
   assert.equal(heatingPlanOverview(result).headline, 'The reduction ended at 14 Dec, 14:45. Recovery to Normal heating is under way.');
   const forecast = heatingForecastMetrics(result);
-  assert.deepEqual([forecast[0].label, forecast[0].value], ['Extra cost vs Normal heating', '€0.11']);
-  assert.match(forecast[0].detail, /Adverse case: €0\.15 extra cost\.$/);
+  // A forecast from now starts after the reduction, so it is never the cycle's result.
+  assert.deepEqual([forecast[0].label, forecast[0].value], ['Cycle result vs Normal heating', 'After recovery']);
+  assert.match(forecast[0].detail, /^The cycle began 14 Dec, 14:00\. Its whole saving or extra cost, including recovery, is assessed/);
+  assert.match(forecast[2].detail, /^Forecast 14 Dec, 15:45 – 16 Dec, 00:00\. Includes 0\.27 kWh allowed for the electric heater during recovery\./);
   assert.equal(forecast.at(-1).value, 'Under way');
   const note = heatingFreshCalculationNote(result);
   assert.match(note, /^Next opportunity: a fresh calculation with the same limits would choose reduction 14 Dec, 18:00 – 15 Dec, 02:00, saving €0\.29/);
@@ -549,7 +552,7 @@ test('a cycle in recovery is described as recovering, and a fresh choice is the 
   assert.match(summary, /The scenario’s cycle would follow the current recovery\.$/);
   assert.doesNotMatch(summary, /end the running|already running/);
   const metrics = heatingComparisonMetrics(result);
-  assert.equal(metrics[2].label, 'Current plan: extra cost vs Normal heating');
+  assert.deepEqual([metrics[2].label, metrics[2].value], ['Current plan: cycle result vs Normal heating', 'After recovery']);
   assert.match(metrics[2].detail, /^Recovery under way\./);
   assert.equal(metrics[4].detail, 'Current plan 45 min. A maximum is permission, not a requested duration.');
 });
