@@ -510,7 +510,7 @@ test('a running cycle and a scenario show the same whole-cycle figures, each bes
   assert.deepEqual(forecast.map(metric => metric.label), labels);
   assert.deepEqual(compared.map(metric => metric.label), labels, 'Both sections read alike');
   assert.deepEqual([forecast[0].value, forecast[0].detail], ['€0.39', '€0.08 saving so far; the rest is forecast to save €0.31.']);
-  assert.deepEqual([forecast[1].value, forecast[1].detail], ['12.2 kWh', 'Normal 12.0 kWh, 0.2 kWh more.']);
+  assert.deepEqual([forecast[1].value, forecast[1].detail], ['12.2 kWh', 'Normal 12.0 kWh over the same 14 h, 0.2 kWh more.']);
   assert.match(forecast[1].explain, /Recorded so far: 5\.1 kWh, beside 6\.4 kWh with Normal heating/);
   assert.deepEqual([forecast[2].value, forecast[2].detail], ['21.0 °C', '21.6 °C at the start, 0.6 °C lower.']);
   assert.match(forecast[2].explain, /^Forecast for 14 Dec, 22:00\.\n\nThe Normal reference is 21\.4 °C/);
@@ -530,20 +530,29 @@ test('a cycle whose heat has been repaid shows its final figures while the contr
   const current = { origin: 'selected', phase: 'recovery', inProgress: true, treatmentStartAt: start, schedule,
     total: cycleTotalFixture({ schedule, through: capture, savingCents: 46, soFarCents: 46, settled: true, recoveredAt: start + 8 * H }) };
   const nextSchedule = cycleSchedule(start + 22 * H, 8);
-  const scenario = { origin: 'recalculated', schedule: nextSchedule, total: cycleTotalFixture({ schedule: nextSchedule, through: capture, savingCents: 75 }) };
+  const scenario = { origin: 'recalculated', separateCycle: true, schedule: nextSchedule, total: cycleTotalFixture({ schedule: nextSchedule, savingCents: 29 }) };
   const result = { snapshotAt: capture, changedKeys: [], currentDiffersFromRecalculation: true, current, scenario, refreshedCurrent: scenario,
     comparison: { changed: true, additionalBenefitCents: 29 } };
-  assert.equal(heatingPlanOverview(result).headline, 'The reduction ended at 14 Dec, 20:00. Recovery to Normal heating is under way.');
+  assert.equal(heatingPlanOverview(result).headline,
+    'The withheld heat was repaid by 14 Dec, 22:00. Heating is back to Normal; a new cycle can start once the controller confirms the recovery.');
+  assert.deepEqual(heatingComparisonDifference(result), { value: 'The next cycle saves €0.29', detail: 'A fresh calculation with unchanged limits. The current cycle is not included.' });
+  const next = heatingComparisonMetrics(result);
+  assert.deepEqual([next[0].value, next[0].detail], ['€0.29', 'Forecast for the whole cycle.']);
+  assert.ok(next.every(metric => !/Current plan/.test(metric.detail)), 'A finished cycle is not an alternative to the next one');
+  assert.match(next[1].detail, /over the same 10 h/);
+  const recovering = { ...current, total: { ...current.total, recovery: { status: 'estimated', at: capture + H } } };
+  assert.equal(heatingPlanOverview({ current: recovering }).headline, 'The reduction ended at 14 Dec, 20:00. Recovery to Normal heating is under way.');
+  assert.match(heatingComparisonSummary({ ...result, current: recovering }), /^Current plan: recovering after reduction .*would follow the current recovery\.$/);
   const metrics = heatingForecastMetrics(result);
   assert.deepEqual([metrics[0].value, metrics[0].detail], ['€0.46', 'Final: the withheld heat has been repaid.']);
   assert.match(metrics[1].explain, /Recorded: 5\.1 kWh.*The other 7\.1 kWh is the estimated electricity for the last small temperature difference/s);
   const back = card(metrics, 'Back to Normal');
   assert.equal(back.value, 'Mon 22:00');
-  assert.match(back.explain, /controller confirms the end of recovery separately/);
-  assert.match(heatingFreshCalculationNote(result), /^Next opportunity:.*A new cycle can follow once this recovery has finished\./);
+  assert.match(back.explain, /Recovery normally ends here.*still reports a heat deficit/);
+  assert.match(heatingFreshCalculationNote(result), /^Next opportunity:.*€0\.29.*A new cycle can follow once the controller confirms the recovery\./);
   const summary = heatingComparisonSummary(result);
-  assert.match(summary, /^Current plan: recovering after reduction 14 Dec, 14:00 – 20:00\. Your scenario: reduction 15 Dec, 12:00 – 20:00\./);
-  assert.match(summary, /The scenario’s cycle would follow the current recovery\.$/);
+  assert.match(summary, /^Current plan: reduction 14 Dec, 14:00 – 20:00, heat repaid\. Your scenario: reduction 15 Dec, 12:00 – 20:00\./);
+  assert.match(summary, /The scenario’s cycle could start once the controller confirms the recovery\.$/);
 });
 
 test('durations use whole minutes and chart ticks fall on whole Finnish local hours', () => {

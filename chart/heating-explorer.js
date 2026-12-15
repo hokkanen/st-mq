@@ -289,7 +289,7 @@ function cycleMetrics(summary, { beside = null } = {}) {
         `Normal heating would cost ${money(total.normalCostCents)} from ${period(total.startAt, total.endAt)}; this cycle ${money(total.costCents)}.`,
         'Heat still missing or left over is included at its estimated cost. The range covers model and reading uncertainty; it is not a statistical guarantee.') },
     { label: 'Electricity for heating', value: `${about(total.kwh)} kWh`,
-      detail: [`Normal ${about(total.normalKwh)} kWh, ${besideNormal(total)}.`,
+      detail: [`Normal ${about(total.normalKwh)} kWh over the same ${heatingDuration((total.endAt - total.startAt) / 3_600_000)}, ${besideNormal(total)}.`,
         versus(() => `${besideNormal(other)}${about(other.kwh - other.normalKwh) === '0.0' ? ' as' : ' than'} Normal`)].filter(Boolean).join(' '),
       explain: rows(`Whole cycle, ${period(total.startAt, total.endAt)}.`,
         !running ? '' : `${settled ? 'Recorded' : 'Recorded so far'}: ${about(total.recordedKwh)} kWh, beside ${about(total.recordedNormalKwh)} kWh with Normal heating.`,
@@ -308,17 +308,23 @@ function cycleMetrics(summary, { beside = null } = {}) {
           : total.owedKwh > 0.05 ? `${about(total.owedKwh)} kWh of heat still to repay.` : 'When indoor and stored heat match Normal heating.',
       !other ? '' : versus(() => !Number.isFinite(other.recovery.at) ? `after ${dayTime(other.forecastEndAt)}` : `${other.recovery.status === 'reached' ? '' : 'about '}${dayTime(other.recovery.at)}`)].filter(Boolean).join(' '),
       explain: rows('The moment the room and the stored heat are within 0.15 °C of what Normal heating would have given, held for one hour.',
-        settled && summary.phase === 'recovery' ? 'The controller confirms the end of recovery separately from measurements, so its recovery phase can last longer. Heating is ordinary meanwhile and does not change the cycle total.' : '',
+        settled && summary.phase === 'recovery' ? 'Recovery normally ends here. It stays open a little longer while the heat pump still reports a heat deficit or a reading is missing. Heating is ordinary meanwhile and does not change the cycle total.' : '',
         'It does not mean continuous extra heating until then.') },
   ];
 }
+
+/** The cycle's heat is repaid, but the controller has not closed the recovery
+ * phase yet. No text may then call the recovery itself unfinished. */
+const awaitingConfirmation = current => current?.phase === 'recovery' && current.total?.available === true
+  && current.total.recovery.status === 'reached';
 
 /** One status line for the selected plan; the phase timeline carries the times. */
 export function heatingPlanOverview(result) {
   const current = result?.current ?? {};
   if (!heatingCycleDescription(current)) return { headline: 'No preheat or reduction is planned. Heating follows Normal demand.' };
   const { schedule } = current, first = schedule.preheatEnd > schedule.preheatStart ? 'Preheat' : 'Reduction';
-  return { headline: current.phase === 'recovery' ? `The reduction ended at ${atTime(schedule.reductionEnd)}. Recovery to Normal heating is under way.`
+  return { headline: awaitingConfirmation(current) ? `The withheld heat was repaid by ${atTime(current.total.recovery.at)}. Heating is back to Normal; a new cycle can start once the controller confirms the recovery.`
+    : current.phase === 'recovery' ? `The reduction ended at ${atTime(schedule.reductionEnd)}. Recovery to Normal heating is under way.`
     : current.inProgress && current.phase === 'preheat' ? `Preheat is under way. Reduction follows at ${atTime(schedule.reductionStart)}.`
       : current.inProgress ? `Reduction is under way until ${atTime(schedule.reductionEnd)}.`
         : `${first} starts ${atTime(current.treatmentStartAt ?? Math.min(schedule.preheatStart, schedule.reductionStart))}. Normal heating until then.` };
@@ -345,9 +351,9 @@ export function heatingForecastMetrics(result) {
 export function heatingFreshCalculationNote(result) {
   if (!result?.currentDiffersFromRecalculation) return '';
   const fresh = result.refreshedCurrent ?? {}, cycle = heatingCycleDescription(fresh), current = result.current ?? {};
-  const choice = cycle ? `${cycle}${current.inProgress ? '' : `, ${benefitPhrase(fresh.total?.available ? fresh.total.savingCents : null)}`}` : 'no cycle (Normal heating)';
+  const choice = cycle ? `${cycle}${current.inProgress && !fresh.separateCycle ? '' : `, ${benefitPhrase(fresh.total?.available ? fresh.total.savingCents : null)}`}` : 'no cycle (Normal heating)';
   // After the reduction there is nothing left to replace: the fresh choice is the next opportunity.
-  if (current.phase === 'recovery') return `Next opportunity: a fresh calculation with the same limits would choose ${choice}. A new cycle can follow once this recovery has finished. Compare scenario with unchanged limits to see it beside the current plan.`;
+  if (current.phase === 'recovery') return `Next opportunity: a fresh calculation with the same limits would choose ${choice}. A new cycle can follow once ${awaitingConfirmation(current) ? 'the controller confirms the recovery' : 'this recovery has finished'}. Compare scenario with unchanged limits to see its figures.`;
   return [`A fresh calculation with the same limits would choose ${choice}.`,
     current.schedule ? 'The controller keeps an accepted cycle unless a complete comparison shows that ending it costs less, so the plan above stays selected.' : '',
     'Compare scenario with unchanged limits to see both side by side.'].filter(Boolean).join(' ');
@@ -358,11 +364,11 @@ export function heatingComparisonSummary(result) {
   const currentCycle = heatingCycleDescription(current), scenarioCycle = heatingCycleDescription(scenario);
   if (!result?.comparison?.changed) return `Your limits select the same plan as the current one${currentCycle ? ` (${currentCycle})` : ''}, so both have the same estimates.`;
   const currentText = !currentCycle ? 'Normal heating, no cycle'
-    : current.phase === 'recovery' ? `recovering after ${currentCycle}` : current.inProgress ? `${currentCycle}, under way` : currentCycle;
+    : awaitingConfirmation(current) ? `${currentCycle}, heat repaid` : current.phase === 'recovery' ? `recovering after ${currentCycle}` : current.inProgress ? `${currentCycle}, under way` : currentCycle;
   return [`Current plan: ${currentText}. Your scenario: ${scenarioCycle ?? 'no cycle (Normal heating)'}.`,
-    current.inProgress ? 'Both totals include what the running cycle has already recorded.' : '',
+    scenario.separateCycle ? 'The figures below cover only this next cycle.' : current.inProgress ? 'Both totals include what the running cycle has already recorded.' : '',
     runningTreatment(current) ? `Choosing the scenario would end the running ${current.phase} at the capture time.`
-      : current.phase === 'recovery' && scenarioCycle ? 'The scenario’s cycle would follow the current recovery.' : ''].filter(Boolean).join(' ');
+      : current.phase === 'recovery' && scenarioCycle ? awaitingConfirmation(current) ? 'The scenario’s cycle could start once the controller confirms the recovery.' : 'The scenario’s cycle would follow the current recovery.' : ''].filter(Boolean).join(' ');
 }
 
 /** The one figure that decides between the plans. */
@@ -371,6 +377,8 @@ export function heatingComparisonDifference(result) {
   const replanned = result?.changedKeys?.length === 0 && result?.currentDiffersFromRecalculation;
   const basis = replanned ? 'A fresh calculation with unchanged limits.' : 'With your scenario limits.';
   if (!Number.isFinite(value)) return { value: 'Difference unavailable', detail: 'One of the plans has no supported total.' };
+  if (result.scenario?.separateCycle) return { value: `The next cycle ${money(Math.abs(value)) === money(0) ? 'saves nothing' : value > 0 ? `saves ${money(value)}` : `costs ${money(-value)} extra`}`,
+    detail: `${basis} The current cycle is not included.` };
   if (money(Math.abs(value)) === money(0)) return { value: 'Same estimated cost', detail: `${basis} Neither plan is cheaper.` };
   return { value: `${money(Math.abs(value))} ${value > 0 ? 'cheaper' : 'more expensive'} than the current plan`, detail: basis };
 }
@@ -378,7 +386,7 @@ export function heatingComparisonDifference(result) {
 /** The scenario in the same figures as the current plan, each beside it. */
 export function heatingComparisonMetrics(result) {
   const current = result.current ?? {}, scenario = result.scenario ?? {};
-  if (scenario.total) return cycleMetrics(scenario, { beside: current });
+  if (scenario.total) return cycleMetrics(scenario, { beside: scenario.separateCycle ? null : current });
   return [{ label: 'Total saving', value: money(0), primary: true,
     detail: ['No cycle: Normal heating throughout.', current.total?.available ? `Current plan ${outcomeText(current.total.savingCents)}.` : ''].filter(Boolean).join(' ') },
   ...heatingForecastMetrics({ ...result, current: { ...scenario, schedule: null } }).slice(1)];
@@ -818,7 +826,7 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
     renderChart({ figure: 'heating-explorer-current-chart', plot: 'heating-explorer-current-chart-plot', uncertainty: 'heating-explorer-current-chart-uncertainty' },
       result.current?.schedule ? [[reference(result.current), 'normal'], [whole(result.current), 'scenario']] : [[result.normal ?? result.current, 'scenario']], referenceC);
     if (result.previewId) renderChart({ figure: 'heating-explorer-chart', plot: 'heating-explorer-chart-plot', uncertainty: 'heating-explorer-chart-uncertainty' },
-      [[reference(result.scenario), 'normal'], [whole(result.current), 'current'], [whole(result.scenario), 'scenario']], referenceC);
+      [[reference(result.scenario), 'normal'], ...(result.scenario?.separateCycle ? [] : [[whole(result.current), 'current']]), [whole(result.scenario), 'scenario']], referenceC);
   }
   function renderResult(result) {
     renderTrial(result);
@@ -830,7 +838,7 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
         : 'This captured plan belongs to an approved cycle. Its approval record is unavailable in this capture.' : '';
     $('heating-explorer-current-source').hidden = !result.current?.approvalId;
     $('heating-explorer-view-approval').hidden = !matchingApproval;
-    $('heating-explorer-phase').textContent = `Now: ${phaseName(result.current?.phase ?? result.current?.action)}`;
+    $('heating-explorer-phase').textContent = `Now: ${awaitingConfirmation(result.current) ? 'Confirming recovery' : phaseName(result.current?.phase ?? result.current?.action)}`;
     setText('heating-explorer-current-headline', heatingPlanOverview(result).headline);
     const reason = reasonsText((result.current?.reasons ?? []).filter(key => !GENERIC_REASONS.has(key)));
     setText('heating-explorer-reason', reason); $('heating-explorer-reason').hidden = !reason;
@@ -854,7 +862,11 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
     metricCards('heating-explorer-metrics', heatingComparisonMetrics(result));
     timeline('heating-explorer-scenario-timeline', result.scenario);
     $('heating-explorer-scenario-evidence').textContent = heatingEvidenceText(result.evidence);
-    renderBreakdown('heating-explorer-breakdown', [['Current plan', result.current], ['Your scenario', result.scenario]]);
+    // A cycle that only follows the current one is not an alternative to it.
+    const separate = result.scenario?.separateCycle === true;
+    renderBreakdown('heating-explorer-breakdown', [...(separate ? [] : [['Current plan', result.current]]), ['Your scenario', result.scenario]]);
+    setText('heating-explorer-breakdown-title', separate ? 'All figures for your scenario' : 'All figures: current plan & your scenario');
+    $('heating-explorer-chart-current-key').hidden = separate;
     const illustrative = result.illustrative;
     $('heating-explorer-illustrative').hidden = !illustrative;
     $('heating-explorer-illustrative-description').textContent = illustrative ? [

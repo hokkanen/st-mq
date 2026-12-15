@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { appendLearningRecord } from './committed-learning.js';
 import { evaluateCyclePair, phaseAt, trialCostScenarios } from '../control/planner.js';
 import { advanceReference, observedState, missingCycleThermalInput, rebuildCycleWorking, assessCycle, matchesFloorLeaseExpiry,
-  initialTrialCostPrefix, advanceTrialCostPrefix, recoveryConfirmation, RECOVERY_STORED_HEAT_GRACE_MS } from './cycle-evaluation.js';
+  initialTrialCostPrefix, advanceTrialCostPrefix, initialCycleEffect, advanceCycleEffect, recoveryConfirmation, RECOVERY_STORED_HEAT_GRACE_MS } from './cycle-evaluation.js';
 import { fireplaceEpisodeAffected } from './fireplace-inputs.js';
 import { normalOperationHours } from '../control/heating-trials.js';
 import { indoorAvailability, measuredIndoorEndpoint, initialTemperatureCoverage, advanceTemperatureCoverage, temperatureCoverageUsable, TRIAL_TEMPERATURE_GAP_MS } from '../domain/temperature-coverage.js';
@@ -43,16 +43,18 @@ export class CycleTracker {
     this.store.setState(this.workingKey(cycle), saved);
     return saved;
   }
-  rememberTrialPrefix(prefix, digest) {
-    this.trialCostPrefix = prefix && { ...prefix, digest, revision: this.fireplaceContext?.fireplaceRevision ?? 0 };
-    this.store.afterRollback?.(() => { this.trialCostPrefix = null; });
+  /** RAM cursors bound to the saved working state; a restart rebuilds them. */
+  rememberCursors({ effect, trialCostPrefix = null }, digest) {
+    const bind = cursor => cursor && { ...cursor, digest, revision: this.fireplaceContext?.fireplaceRevision ?? 0 };
+    this.cycleEffect = bind(effect); this.trialCostPrefix = bind(trialCostPrefix);
+    this.store.afterRollback?.(() => { this.cycleEffect = null; this.trialCostPrefix = null; });
   }
-  trialPrefixMatches(cycle, saved) {
-    const prefix = this.trialCostPrefix;
-    return prefix?.id === cycle.id && prefix.count === cycle.observationCount
-      && prefix.through === cycle.lastSample.timestamp && prefix.digest === saved?.digest
-      && prefix.revision === (this.fireplaceContext?.fireplaceRevision ?? 0);
+  cursorMatches(cursor, cycle, saved) {
+    return cursor?.id === cycle.id && cursor.count === cycle.observationCount
+      && cursor.through === cycle.lastSample.timestamp && cursor.digest === saved?.digest
+      && cursor.revision === (this.fireplaceContext?.fireplaceRevision ?? 0);
   }
+  trialPrefixMatches(cycle, saved) { return this.cursorMatches(this.trialCostPrefix, cycle, saved); }
   trialExposureContext(now) {
     const cycle = this.active();
     if (!cycle?.plan.trial || cycle.lastSample.timestamp !== now || cycle.actual.missingHours > 0
@@ -75,7 +77,7 @@ export class CycleTracker {
   workingJob() {
     const cycle = this.active(); if (!cycle) return null;
     const saved = this.readWorking(cycle);
-    if (cycle.temperatureCoverage?.through === cycle.lastSample.timestamp && saved?.count === cycle.observationCount && (!cycle.plan.trial || this.trialPrefixMatches(cycle, saved))
+    if (cycle.temperatureCoverage?.through === cycle.lastSample.timestamp && saved?.count === cycle.observationCount && this.cursorMatches(this.cycleEffect, cycle, saved) && (!cycle.plan.trial || this.trialPrefixMatches(cycle, saved))
       && saved.revision === (this.fireplaceContext?.fireplaceRevision ?? 0)
       && isDeepStrictEqual(saved.observer,cycle.observerState)
       && isDeepStrictEqual(saved.reference?.continuation?.state ?? null,cycle.referenceState ?? null)
@@ -103,7 +105,7 @@ export class CycleTracker {
       cycle.observerState = result.observer; cycle.referenceState = reference;
       cycle.temperatureCoverage = result.temperatureCoverage;
       const saved = this.saveWorking(cycle,result); this.save(cycle);
-      this.rememberTrialPrefix(result.trialCostPrefix ?? null, saved.digest);
+      this.rememberCursors(result, saved.digest);
     });
   }
   correctFireplace(context, now) {
@@ -250,7 +252,7 @@ export class CycleTracker {
       }
       this.save(cycle);
       const saved = this.saveWorking(cycle,{ count: 0, observer: cycle.observerState, reference: null });
-      this.rememberTrialPrefix(plan.trial ? initialTrialCostPrefix(cycle) : null, saved.digest);
+      this.rememberCursors({ effect: initialCycleEffect(cycle), trialCostPrefix: plan.trial ? initialTrialCostPrefix(cycle) : null }, saved.digest);
       this.store.event('cycle-started', { id: cycle.id, input: this.input, trial: plan.trial, reference: plan.referenceLabel }, now);
     });
     return cycle;
@@ -398,14 +400,15 @@ export class CycleTracker {
     cycle.lastForecastVersion = sample.provenance?.forecastVersion ?? null;
     cycle.observationCount += rows.length;
     cycle.phases = [...new Set([...cycle.phases,...rows.map(row => row.phase)])];
-    const referenceState = advanceReference(cycle,rows,this.events(cycle),working.reference);
+    const { trajectory, ...referenceState } = advanceReference(cycle,rows,this.events(cycle),working.reference,true);
+    const effect = advanceCycleEffect(cycle,rows,trajectory,this.events(cycle),this.cycleEffect);
     cycle.referenceState = referenceState.continuation?.state ?? null;
     if (referenceState.unavailable) resetRecoveryConfirmation(cycle);
     this.store.transaction(() => {
       this.store.appendCycleEvidence(this.input,cycle,rows,{ sampleAt: now, provenance: sample.provenance ?? null,
         context: { controlIndoor, integral: equipment.integral ?? null, fireplaceRevision: this.fireplaceContext?.fireplaceRevision ?? 0 } });
       const saved = this.saveWorking(cycle,{ count: cycle.observationCount, observer: cycle.observerState, reference: referenceState });
-      if (cycle.plan.trial) this.rememberTrialPrefix(advanceTrialCostPrefix(cycle, rows, this.events(cycle), previousPrefix), saved.digest);
+      this.rememberCursors({ effect, trialCostPrefix: cycle.plan.trial ? advanceTrialCostPrefix(cycle, rows, this.events(cycle), previousPrefix) : null }, saved.digest);
     });
     if (now - schedule.reductionEnd > this.config.recoveryTimeoutHours * HOUR) {
       this.cancel(now,'recovery-not-established-before-timeout'); return null;
@@ -429,8 +432,8 @@ export class CycleTracker {
     const measuredRecovery = number(measuredIndoorEndpoint(sample)) && !controlIndoor?.estimated;
     const waitingForTemperature = cycle.temperatureCoverage.initialMeasured
       && cycle.temperatureCoverage.maximumGapMs <= TRIAL_TEMPERATURE_GAP_MS && !measuredRecovery;
-    const roomSettled = rows.every(row => !missingCycleThermalInput(cycle, row))
-      && !waitingForTemperature && (!temperatureCoverageUsable(cycle.temperatureCoverage) || measuredRecovery && rows.every(row => row.temperatureAvailable))
+    const inputsKnown = rows.every(row => !missingCycleThermalInput(cycle, row));
+    const roomSettled = inputsKnown && !waitingForTemperature && (!temperatureCoverageUsable(cycle.temperatureCoverage) || measuredRecovery && rows.every(row => row.temperatureAvailable))
       && number(recoveryIndoor) && number(sourceUncertainty)
       && (!controlIndoor?.estimated || now <= controlIndoor.validUntil)
       && indoorLowerC >= reference.endState.indoorC - 0.2;
@@ -446,7 +449,13 @@ export class CycleTracker {
       referenceIndoorC: reference.endState.indoorC, integral: equipment.integral });
     cycle.stableSince = confirmation.stableSince;
     cycle.recoveryConfirmation = confirmation.recoveryConfirmation;
-    if (!confirmation.integralLow && cycle.stableSince !== null && now - cycle.stableSince >= HOUR && now - schedule.reductionEnd >= HOUR
+    // Recovery ends when the cycle's own effect is gone, or when the measured
+    // house matches Normal. A house that is cooler for another reason does not
+    // hold it open: the planner's temperature limits apply to wherever the next
+    // cycle starts, whatever caused that temperature.
+    const measuredStable = cycle.stableSince !== null && now - cycle.stableSince >= HOUR;
+    const heatRepaid = effect.repaidAt !== null && inputsKnown && !waitingForTemperature;
+    if (!confirmation.integralLow && (measuredStable || heatRepaid) && now - schedule.reductionEnd >= HOUR
       && now >= (cycle.recoveryHoldUntil ?? schedule.recoveryHoldUntil ?? schedule.reductionEnd)) {
       if (a.missingHours > 0.05 && !cycle.observerState?.upper) { this.cancel(now, 'insufficient-cycle-energy-coverage'); return null; }
       if (cycle.assessmentUnavailableReason || !temperatureCoverageUsable(cycle.temperatureCoverage) || !measuredRecovery) {
@@ -465,7 +474,7 @@ export class CycleTracker {
       }
       this.save(cycle);
       const job = { id: cycle.id, count: cycle.observationCount, now, fireplaceEvents: this.events(cycle),
-        ...(storedHeatSettled ? {} : { storedHeatUnsettled: true }) };
+        ...(!measuredStable ? { heatRepaid: true } : storedHeatSettled || effect.repaidAt !== null ? {} : { storedHeatUnsettled: true }) };
       return this.store.path === ':memory:' ? this.complete(job,assessCycle(this.store,job)) : { assessmentJob: job };
     }
     this.save(cycle); return null;

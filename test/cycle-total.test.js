@@ -118,14 +118,31 @@ test('a cycle that has not started uses the same total, with nothing recorded', 
   assert.equal(cycleTotal({ args: { intervals }, schedule: null }), null, 'Normal heating alone has no cycle total');
 });
 
-test('current plan and scenario of a running cycle share its recorded part', t => {
-  const cycle = run(t, { hours: 2 }), cycleRecord = cycle.read(), input = heatingExplorerFixture({ hours: 24 });
+function explorerInput(t, hours) {
+  const cycle = run(t, { hours }), cycleRecord = cycle.read(), input = heatingExplorerFixture({ hours: 24 });
   const shift = cycleRecord.through - input.now;
   Object.assign(input, { now: cycleRecord.through, cycleRecord });
   for (const row of [...input.prices, ...input.forecast]) { row.start += shift; row.end += shift; if (row.issuedAt) row.issuedAt += shift; }
   input.observations.indoor.observedAt = input.now;
   input.currentPlan = { ...cycle.plan, schedule: cycleRecord.schedule };
-  input.currentDecision = { action: 'reduction', phase: 'reduction', reasons: ['complete-cycle-in-progress'] };
+  const phase = hours < 4 ? 'reduction' : 'recovery';
+  input.currentDecision = { action: phase === 'reduction' ? phase : 'normal', phase, reasons: ['complete-cycle-in-progress'] };
+  return input;
+}
+
+test('a cycle that follows a finished reduction is assessed on its own', t => {
+  const input = explorerInput(t, 6), result = exploreHeatingPlan(input, {}, { includeOpportunities: false });
+  const { current, scenario } = result;
+  assert.equal(current.total.startAt, START);
+  assert.ok(scenario.schedule && scenario.separateCycle);
+  const hours = (scenario.total.endAt - scenario.total.startAt) / HOUR;
+  assert.ok(scenario.total.startAt >= input.now && scenario.total.soFarCents === null, 'Nothing already recorded belongs to it');
+  assert.ok(scenario.total.kwh < hours * 3 + 1, `${scenario.total.kwh} kWh in ${hours} h`);
+  assert.equal(result.comparison.additionalBenefitCents, scenario.total.savingCents, 'The current cycle is common to both choices');
+});
+
+test('current plan and scenario of a running cycle share its recorded part', t => {
+  const input = explorerInput(t, 2);
   const result = exploreHeatingPlan(input, {}, { includeOpportunities: false });
   assert.equal(result.current.total.available, true);
   assert.equal(result.current.total.startAt, START);

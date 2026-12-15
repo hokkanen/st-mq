@@ -30,6 +30,8 @@ function fixture(t,{file=false,reductionHours=72,equipment={nativeAuxAllowed:fal
   tracker.start(plan,sample(START),START);
   return {store,tracker,plan};
 }
+/** The invented cycle owes heat by its own effect, so only the measured house can end its recovery. */
+const oweHeat = tracker => { Object.assign(tracker.cycleEffect.executed, { indoorC: 5, reserveC: 5 }); };
 function sample(timestamp,changes={}) {
   return {timestamp,indoorC:21,outdoorC:21,solarRadiationWm2:0,indoorTrendCPerHour:0,
     priceCents:0,priceStart:START,priceEnd:START+200*HOUR,powerKw:0,compressorDuty:0,
@@ -217,6 +219,8 @@ test('reopening a cycle preserves its recovery lead over Normal and integral dip
     const resumed = new CycleTracker({ store: reopened, input: 'synthetic' });
     assert.equal(resumed.active().stableSince, at(30));
     assert.deepEqual(resumed.active().recoveryConfirmation, { peakLeadC: 0.15, integralBelowSince: at(35) });
+    resumed.adoptWorking(rebuildCycleWorking(reopened, resumed.workingJob()));
+    assert.equal(resumed.active().stableSince, at(30), 'Rebuilding the in-memory state keeps the confirmed hour');
     resumed.record(sample(at(50), { indoorC: 21.2 }), at(50), { equipment: { integral: -80 } });
     assert.equal(resumed.active().stableSince, null);
   } finally {
@@ -226,7 +230,7 @@ test('reopening a cycle preserves its recovery lead over Normal and integral dip
 
 test('a recovered room closes the cycle after the grace period, and its saving prices the unsettled stored heat', t => {
   const { tracker } = fixture(t, { reductionHours: 6 });
-  tracker.config.recoveryTimeoutHours = 48;
+  tracker.config.recoveryTimeoutHours = 48; oweHeat(tracker);
   // A deep invented reduction leaves the observer's latent reserve far behind
   // the Normal reference; the measured room then returns to Normal at once.
   let episode = null, quarter = 1;
@@ -434,7 +438,7 @@ test('failed incomplete-outcome publication rolls back the final sample, pointer
 });
 
 test('a known unresolved heat deficit keeps recovery active after the hold',t=>{
-  const {tracker}=fixture(t,{reductionHours:.25});
+  const {tracker}=fixture(t,{reductionHours:.25});oweHeat(tracker);
   for (let minute=15;minute<=120;minute+=15) tracker.record(sample(START+minute*60000,{indoorC:19}),START+minute*60000);
   assert.equal(tracker.active().status,'active');
   assert.ok(Number.isFinite(tracker.active().observerState.reserveC));

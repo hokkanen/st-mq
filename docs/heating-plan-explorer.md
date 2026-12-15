@@ -71,8 +71,10 @@ The cards compare the complete cycle with Normal heating over the same hours:
 - **Lowest indoor average** is the lowest measured or forecast value of the cycle
   with the temperature at its start.
 - **Back to Normal** is when indoor and stored heat match Normal heating again.
-  The controller confirms the end of recovery separately from measurements, which
-  can take longer.
+  The controller ends recovery at the same point. While the pump still reports a
+  heat deficit or a reading is missing, the header tag reads **Confirming
+  recovery** instead. Recovery can also end earlier, when the measured house
+  already matches Normal.
 
 Select a card's value for its likely range and method. The range is rarely
 symmetric, so it is given as two amounts instead of a ± margin. It combines three
@@ -243,8 +245,10 @@ cycle would follow that recovery. One line then states the difference, for
 example **€0.32 cheaper than the current plan**. The cards use the same
 [whole-cycle totals](#whole-cycle-totals) as the current plan and name the
 current plan's value beside each figure, so the difference is always the gap
-between two stated totals. While a cycle runs, both totals include what it has
-already recorded. The chart draws the scenario, the current plan and Normal
+between two stated totals. During a preheat or reduction, both totals include what
+the running cycle has already recorded. Once its reduction has ended, the scenario's
+cycle is the next one, not an alternative: its cards, chart and table cover only that
+cycle, and the line above them states what it would save by itself. The chart draws the scenario, the current plan and Normal
 heating. Its temperature axis fits the paths, so a wider model uncertainty band is
 cut off at the chart edge and the caption says so. **All figures: current plan &
 your scenario** lists both side by side. Approval dates appear only while approval

@@ -560,3 +560,18 @@ test('preheat cancelled before reduction shows recovery without a zero-length re
   assert.equal(result.current.phases.at(-1).start, input.now);
   assert.deepEqual(input.currentPlan, original);
 });
+
+test('a house that starts cooler leaves less room for the next reduction, whatever cooled it', () => {
+  const hours = start => {
+    const input = heatingExplorerFixture({ outdoorC: -10, maxReductionHours: 8, price: 60, maxDropC: .5 });
+    input.observations.indoor.value = start;
+    input.thermalState = { ...input.thermalState, indoorC: start, reserveC: input.thermalState.reserveC + start - 21 };
+    const { plan } = chooseCycle(input);
+    const inCycle = (plan?.prediction?.trajectory ?? []).filter(row => row.phase === 'reduction' || row.phase === 'recovery');
+    assert.ok(inCycle.every(row => row.indoorC >= 20.5 - 1e-9), 'The limit is absolute: Normal less the allowed drop');
+    return plan?.schedule ? (plan.schedule.reductionEnd - plan.schedule.reductionStart) / 3_600_000 : 0;
+  };
+  const planned = [21, 20.8, 20.6, 20.2].map(hours);
+  assert.ok(planned[0] > planned[1] && planned[1] > planned[2] && planned[2] > planned[3], planned.join());
+  assert.equal(planned[3], 0);
+});

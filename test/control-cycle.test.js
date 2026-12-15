@@ -450,9 +450,13 @@ for (const minutes of [10, 30, 31]) test(`${minutes}-minute temperature-only out
   } else assert.equal(saved.assessment.basis, 'unassessed-indoor-observation-gap');
 });
 
+/** Make the invented cycle owe heat by its own effect, so that only the
+ * measured house can end its recovery. */
+const oweHeat = (tracker, owed = { indoorC: 15, reserveC: 15 }) => { Object.assign(tracker.cycleEffect.executed, owed); };
+
 test('a temperature outage during recovery resets the measured confirmation hour', t => {
   const { tracker, plan } = fixture(t, { intervals: intervals(8, { outdoorC: 21 }) });
-  tracker.start(plan, neutralSample(start), start);
+  tracker.start(plan, neutralSample(start), start); oweHeat(tracker);
   for (let minute = 15; minute <= 75; minute += 15) tracker.record(neutralSample(start + minute * 60_000), start + minute * 60_000);
   const missingAt = start + 85 * 60_000;
   tracker.record(neutralSample(missingAt, { indoorC: null }), missingAt, { controlIndoor: fallbackIndoor(missingAt) });
@@ -460,6 +464,55 @@ test('a temperature outage during recovery resets the measured confirmation hour
   for (let minute = 95; minute <= 140; minute += 15) tracker.record(neutralSample(start + minute * 60_000), start + minute * 60_000);
   assert.ok(tracker.active(), 'The preceding measured recovery time cannot bridge the outage');
   assert.equal(tracker.record(neutralSample(start + 155 * 60_000), start + 155 * 60_000).complete, true);
+});
+
+test('recovery ends when the cycle has repaid its heat, although the house is cooler than the model expects', t => {
+  const { tracker, plan, store } = fixture(t, { intervals: intervals(8, { outdoorC: 21 }) });
+  tracker.start(plan, neutralSample(start), start);
+  let episode = null, minute = 0;
+  for (minute = 15; minute <= 240 && tracker.active(); minute += 15) {
+    const at = start + minute * 60_000;
+    episode = tracker.record(neutralSample(at, { indoorC: 20.4 }), at) ?? episode;
+    if (tracker.active()) assert.equal(tracker.active().stableSince, null, 'The measured room never matches Normal');
+  }
+  assert.equal(minute - 15, 90, 'One hour after the half-hour reduction');
+  const cycle = store.cycles({ input: 'synthetic', completedOnly: true })[0];
+  assert.match(cycle.assessment.recoveryBasis, /own effect.*not attributed to the cycle/);
+  assert.equal(episode.complete, true);
+});
+
+test('a cycle that still owes heat stays in recovery while the house is also cool', t => {
+  const { tracker, plan } = fixture(t, { intervals: intervals(8, { outdoorC: 21 }) });
+  tracker.start(plan, neutralSample(start), start); oweHeat(tracker);
+  for (let minute = 15; minute <= 300; minute += 15)
+    tracker.record(neutralSample(start + minute * 60_000, { indoorC: 20.4 }), start + minute * 60_000);
+  assert.equal(tracker.active()?.status, 'active');
+  assert.equal(tracker.cycleEffect.repaidAt, null);
+});
+
+test('the native heat deficit still defers a recovery whose modelled heat is repaid', t => {
+  const { tracker, plan } = fixture(t, { initialState: { indoorC: 21, reserveC: 21, integral: -17 }, intervals: intervals(8, { outdoorC: 21 }) });
+  tracker.start(plan, neutralSample(start), start);
+  const record = (minute, integral) => tracker.record(neutralSample(start + minute * 60_000, { indoorC: 20.4 }), start + minute * 60_000, { equipment: { integral } });
+  for (let minute = 15; minute <= 180; minute += 15) assert.equal(record(minute, -300), null);
+  assert.notEqual(tracker.cycleEffect.repaidAt, null);
+  assert.equal(record(195, -17).complete, true);
+});
+
+test('a restarted tracker rebuilds the same cycle effect from the recorded evidence', t => {
+  const { tracker, plan, store } = fixture(t, { intervals: intervals(8, { outdoorC: 5 }) });
+  tracker.start(plan, sample(start, { outdoorC: 5 }), start);
+  for (let minute = 10; minute <= 70; minute += 10)
+    tracker.record(sample(start + minute * 60_000, { outdoorC: 5, indoorC: 20.4 }), start + minute * 60_000);
+  const { digest, revision, ...expected } = tracker.cycleEffect;
+  const restarted = new CycleTracker({ store, input: 'synthetic', config: { recoveryTimeoutHours: 8 } });
+  const job = restarted.workingJob();
+  assert.ok(job, 'The effect lives in memory and has to be rebuilt');
+  const rebuilt = rebuildCycleWorking(store, job);
+  assert.equal(rebuilt.effect.repaidAt, expected.repaidAt);
+  for (const key of ['indoorC', 'reserveC']) assert.ok(Math.abs(rebuilt.effect.executed[key] - expected.executed[key]) < 1e-9, key);
+  restarted.adoptWorking(rebuilt);
+  assert.equal(restarted.workingJob(), null);
 });
 
 test('isolated brief outages retain separate durations and do not discard the complete cycle', t => {
@@ -483,7 +536,7 @@ test('isolated brief outages retain separate durations and do not discard the co
 
 test('fallback recovery uses the lower uncertainty bound and resets its hold when support expires', t => {
   const { tracker, plan } = fixture(t, { intervals: intervals(8, { outdoorC: 21 }) });
-  tracker.start(plan, neutralSample(start), start);
+  tracker.start(plan, neutralSample(start), start); oweHeat(tracker);
   for (let quarter = 1; quarter <= 6; quarter++) {
     const at = start + quarter * HOUR / 4;
     const uncertaintyC = quarter <= 3 ? 0.4 : 0.1;

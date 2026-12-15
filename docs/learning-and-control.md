@@ -418,16 +418,30 @@ reduction starts, no reduction is recorded or displayed. The later native
 recovery execution keeps its own clock; dispatch latency cannot become a short
 reduction period.
 
-Recovery confirmation requires one qualifying hour. During that hour the room
-may lose up to 0.15 °C against the Normal reference. The room's lead over
-Normal counts only up to 0.15 °C, so a warmer room cooling towards Normal, for
-example while a fire fades, keeps its qualifying hour. A qualifying reading
-also needs the modelled stored heat (reserve, and the slab when configured)
-within 0.25 °C of the Normal reference. Those latent states are separate model
-integrations that can drift instead of settling. Twelve hours after the
-reduction ends, the measured room alone qualifies. A cycle confirmed that way
-still receives a saving, which prices the remaining heat difference; its response
-evidence remains, but it cannot validate an advance forecast.
+Recovery ends by whichever of two tests first holds for one hour:
+
+- **The cycle has repaid its heat.** The cycle's frozen model is run twice over the
+  recorded weather, once with Normal heating and once with the recorded heat input.
+  Recovery ends when the second run is no more than 0.15 °C behind in room, reserve
+  and slab. Both runs share the model's error about the house, so a house that is
+  cooler for another reason does not hold recovery open. Planning forecasts and the
+  [whole-cycle totals](heating-plan-explorer.md#whole-cycle-totals) use this test.
+- **The measured house matches Normal.** The room may be up to 0.2 °C below the
+  Normal reference and may lose up to 0.15 °C against it during the hour. Its lead
+  over Normal counts only up to 0.15 °C, so a warmer room cooling towards Normal,
+  for example while a fire fades, keeps its hour. The modelled stored heat (reserve,
+  and the slab when configured) must also be within 0.25 °C of Normal. Twelve hours
+  after the reduction ends, the measured room alone qualifies. A cycle that ends
+  this way while its heat is neither repaid nor settled still receives a saving,
+  which prices the difference, but cannot validate an advance forecast.
+
+The next reduction is then limited by the temperature itself. Its forecast must stay
+above the Normal reference less the allowed drop, wherever the house starts. A
+cooler house leaves less room for a reduction, or none, whether the previous cycle
+or anything else cooled it.
+
+The followed heat effect is kept in memory and rebuilt from the recorded cycle
+evidence after a restart or a correction.
 The heating integral can delay completion while it
 is more than 60 °min below the deeper of its value at cycle start and the
 configured compressor start threshold (`compressor_integral_a1`), so ordinary

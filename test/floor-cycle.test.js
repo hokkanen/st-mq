@@ -86,6 +86,8 @@ test('corrected frozen observer reproduces recorded floor routing across sub-sam
 
 test('room and native reserve recovery cannot complete a cycle while selected slab debt remains', t => {
   const f = fixture(t, { reductionHours: 2 });
+  // The slab alone owes heat by the cycle's own effect.
+  f.tracker.cycleEffect.executed.slabC = 5;
   for (let i = 1; i <= 14; i++) {
     const recovering = i > 8;
     const row = f.sample(start + i * HOUR / 4, { indoorC: recovering ? 21.1 : 19,
@@ -101,6 +103,8 @@ test('room and native reserve recovery cannot complete a cycle while selected sl
   assert.ok(active.observerState.reserveC >= reference.endState.reserveC - 0.25);
   assert.ok(active.observerState.slabC < reference.endState.slabC - 0.25);
   assert.equal(active.stableSince, null);
+  assert.equal(f.tracker.cycleEffect.repaidAt, null);
+  assert.ok(f.tracker.cycleEffect.executed.slabC < reference.endState.slabC - 0.15);
   assert.equal(f.store.learningJournal({ input: 'mqtt' }).filter(row => row.kind === 'episode').length, 0);
 });
 

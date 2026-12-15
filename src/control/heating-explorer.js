@@ -182,8 +182,12 @@ function summary(decision, args, baseline, { origin = 'recalculated', plan = dec
     for (const row of prediction.trajectory) if (row.requestedPhase === 'recovery') row.phase = 'recovery';
   }
   const inProgress = Boolean(schedule && args && args.intervals[0].start > treatmentStart);
+  // Once the running cycle's treatment has ended, a later cycle replaces nothing.
+  // It is assessed on its own: both sides continue from the same present house.
+  const separateCycle = Boolean(record && schedule && args && args.intervals[0].start >= record.schedule.reductionEnd
+    && treatmentStart >= args.intervals[0].start);
   const total = record === undefined && inProgress ? { available: false, reason: 'recorded-part-unavailable' }
-    : cycleTotal({ args, schedule, record });
+    : cycleTotal({ args, schedule, record: separateCycle ? null : record });
   // Why a recovery end is or is not shown. The whole-cycle total carries the
   // recorded part; without it only measurements can confirm a running recovery.
   const completion = schedule && total?.available ? total.recovery.status : recoveryUnconfirmed ? 'measured'
@@ -207,7 +211,7 @@ function summary(decision, args, baseline, { origin = 'recalculated', plan = dec
     schedule: schedule ? structuredClone(schedule) : null, phases, trial: plan?.trial === true,
     // Whole-cycle figures against Normal heating. The other figures here are the
     // planner's forward comparison from the capture.
-    total,
+    total, separateCycle,
     treatmentStartAt: schedule ? treatmentStart : null,
     inProgress,
     treatmentEnded,
@@ -226,7 +230,10 @@ function summary(decision, args, baseline, { origin = 'recalculated', plan = dec
 
 function compare(current, alternative) {
   const left = current.outcomes, right = alternative.outcomes;
-  const whole = [current, alternative].map(value => value.total?.available ? value.total.savingCents
+  // Beside a separate later cycle, a running cycle that has only recovery left
+  // is common to both choices and contributes no difference.
+  const separate = current.separateCycle || alternative.separateCycle;
+  const whole = [current, alternative].map(value => value.total?.available ? separate && !value.separateCycle ? 0 : value.total.savingCents
     : value.total || value.schedule || !value.outcomes ? null : 0);
   // Each schedule has its own paired Normal calculation. Compare attributable
   // benefits so different phase partitions cannot earn an apparent improvement.
@@ -484,7 +491,7 @@ export function exploreHeatingPlan(input, overrides = {}, options = {}) {
     computation: { plannerRuns, maxAutomaticProbeRuns: 3 },
     limitations: [
       'All figures are estimates on a frozen snapshot. Simulations do not operate equipment, change configuration or teach the model.',
-      'Cycle totals run from the start of the cycle to the end of recovery: recorded operation so far, then the forecast. Normal heating is modelled over the same period, also for the recorded part.',
+      'Cycle totals run from the start of the cycle to the end of recovery: recorded operation so far, then the forecast. Normal heating is modelled over the same period, also for the recorded part. A cycle that would follow a finished reduction has its own total.',
       'Recorded electricity is estimated from equipment activity and rated power. It covers space heating; hot water and the rest of the house are excluded.',
       'Temperature bounds and adverse physical scenarios are engineering uncertainty allowances, not calibrated statistical confidence intervals.',
       'Comfort uses the configured weighted indoor average; individual room temperatures do not impose separate limits.',

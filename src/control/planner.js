@@ -24,8 +24,9 @@ function reductionDurationCeiling(config, settings, equipment) {
 /** Both paths start from the same room estimate, so its source uncertainty is
  * shared and cancels in this comparison. Subtracting it from the plan alone
  * would make an estimate's growing allowance an unreachable recovery target.
- * An unavailable or expired estimate still cannot confirm recovery. */
-const settledAgainst = (state, reference, sourceUncertaintyC) => number(sourceUncertaintyC)
+ * An unavailable or expired estimate still cannot confirm recovery. The same
+ * tolerance decides when an executed cycle has repaid its heat. */
+export const settledAgainst = (state, reference, sourceUncertaintyC = 0) => number(sourceUncertaintyC)
   && state.indoorC >= reference.indoorC - 0.15
   && state.reserveC >= reference.reserveC - 0.15
   && (!number(state.slabC) || !number(reference.slabC) || state.slabC >= reference.slabC - 0.15);

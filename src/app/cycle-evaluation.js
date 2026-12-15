@@ -1,4 +1,4 @@
-import { advanceCycleEvaluation, preheatLeaseOwner, trialCostScenarios } from '../control/planner.js';
+import { advanceCycleEvaluation, preheatLeaseOwner, settledAgainst, trialCostScenarios } from '../control/planner.js';
 import { predictThermalStep, fireplaceEvidenceReady, advanceThermalBounds, MAX_THERMAL_INPUT_GAP_MS } from '../control/adaptive-learning.js';
 import { cycleTotal, recordedCycleSaving } from '../control/cycle-total.js';
 import { initialTemperatureCoverage, advanceTemperatureCoverage, temperatureCoverageUsable } from '../domain/temperature-coverage.js';
@@ -8,7 +8,7 @@ import { evidenceTime } from '../domain/time-evidence.js';
 import { auxiliaryCapacityKw } from '../domain/telemetry.js';
 
 const HOUR = 3600000, number = Number.isFinite;
-const TRACE_MS = 15 * 60000, SETTLED_C = 0.15, HEATER_USED_KWH = 0.05;
+const TRACE_MS = 15 * 60000, HEATER_USED_KWH = 0.05;
 const RECOVERY_INTEGRAL_DROP = 60;
 const RECOVERY_INTEGRAL_DWELL_MS = 15 * 60_000;
 const RECOVERY_MAX_COOLING_C = 0.15;
@@ -94,6 +94,31 @@ export function advanceReference(cycle, rows, fireplaceEvents, saved = null, cap
   return { continuation: value.continuation, ...(captureTrajectory ? { trajectory: value.result.trajectory } : {}) };
 }
 
+/** Start of the unbroken time for which the cycle's own effect has been gone:
+ * Normal and the executed cycle, both predicted by the frozen model, agree. */
+const repaidSince = (cycle, row, executed, normal, since) =>
+  row.phase !== 'recovery' || row.start < (cycle.executionSchedule ?? cycle.plan.schedule).reductionEnd
+    || !settledAgainst(executed, normal) ? null : since ?? row.start;
+
+/** Replaceable RAM only. Follows what the cycle itself did to the house:
+ * `executed` runs the frozen model on the recorded heat inputs and is never
+ * corrected to the measured room, so whatever the model gets wrong about the
+ * house affects it and Normal alike and cancels in their difference. */
+export const initialCycleEffect = cycle => ({ id: cycle.id, count: 0, through: cycle.startedAt,
+  executed: { ...cycle.plan.initialState }, settledSince: null, repaidAt: null });
+export function advanceCycleEffect(cycle, rows, trajectory, fireplaceEvents, previous) {
+  const next = { ...previous, count: previous.count + rows.length, through: rows.at(-1)?.end ?? previous.through };
+  let step = 0, normal = null;
+  for (const row of rows) {
+    if (next.repaidAt !== null) break;
+    next.executed = next.executed && observedState(cycle, next.executed, { ...row, indoorEndpoint: false }, fireplaceEvents);
+    while (step < (trajectory?.length ?? 0) && trajectory[step].at <= row.end) normal = trajectory[step++];
+    next.settledSince = next.executed && normal ? repaidSince(cycle, row, next.executed, normal, next.settledSince) : null;
+    if (next.settledSince !== null && row.end - next.settledSince >= HOUR) next.repaidAt = row.end;
+  }
+  return next;
+}
+
 /** Replaceable RAM only. Three bounded counterfactual cursors retain the
  * original physical scenarios without adding a second evidence archive. */
 export function initialTrialCostPrefix(cycle) {
@@ -155,21 +180,23 @@ export function rebuildCycleWorking(store, { id, count, fireplaceEvents = [] }) 
   let temperatureCoverage = initialTemperatureCoverage(cycle.startedAt,
     cycle.temperatureCoverage?.initialMeasured
       ?? (cycle.plan.equipment?.indoorEstimated !== true && Number.isFinite(cycle.plan.initialState.indoorC)));
-  let trialCostPrefix = cycle.plan.trial ? initialTrialCostPrefix(cycle) : null;
+  let trialCostPrefix = cycle.plan.trial ? initialTrialCostPrefix(cycle) : null, effect = initialCycleEffect(cycle);
   let after = -1;
   for (;;) {
     const page = store.cycleEvidencePage({ id, after, through: count });
     if (!page) throw new Error('The selected cycle is unavailable');
     temperatureCoverage = advanceTemperatureCoverage(temperatureCoverage, page.rows);
     for (const row of page.rows) observer = observedState(cycle, observer, row, fireplaceEvents);
-    reference = advanceReference(cycle, page.rows, fireplaceEvents, reference);
+    const advanced = advanceReference(cycle, page.rows, fireplaceEvents, reference, true);
+    effect = advanceCycleEffect(cycle, page.rows, advanced?.trajectory, fireplaceEvents, effect);
+    reference = advanced?.continuation ? { continuation: advanced.continuation } : advanced;
     if (trialCostPrefix) trialCostPrefix = advanceTrialCostPrefix({ ...cycle,
       observationCount: trialCostPrefix.count + page.rows.length,
       lastSample: { timestamp: page.rows.at(-1)?.end ?? trialCostPrefix.through } }, page.rows, fireplaceEvents, trialCostPrefix);
     if (page.complete) break;
     after = page.next;
   }
-  return { id, count, observer, reference, temperatureCoverage, ...(trialCostPrefix ? { trialCostPrefix } : {}) };
+  return { id, count, observer, reference, temperatureCoverage, effect, ...(trialCostPrefix ? { trialCostPrefix } : {}) };
 }
 
 const recoveryTotals = (target, trajectory, observations) => {
@@ -220,7 +247,7 @@ export function matchesFloorLeaseExpiry(cycle, expiry) {
 
 /** All historical traversal stays here. Peak memory is one evidence page and
  * its predictor steps, independent of cycle length. No evidence is truncated. */
-export function assessCycle(store, { id, count, now, fireplaceEvents = [], storedHeatUnsettled = false }) {
+export function assessCycle(store, { id, count, now, fireplaceEvents = [], storedHeatUnsettled = false, heatRepaid = false }) {
   const cycle = store.cycleById({ id });
   if (!cycle || cycle.observationCount !== count || cycle.status !== 'active') throw new Error('Cycle assessment became stale');
   const a = cycle.actual, schedule = cycle.executionSchedule ?? cycle.plan.schedule;
@@ -302,6 +329,7 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [], store
         temperatureCoverage: cycle.temperatureCoverage,
         recoveryBasis: boundedRecovery ? 'Comparable room temperature and lower bounds on stored heat, held for one covered hour after telemetry returned'
           : storedHeatUnsettled ? 'Comparable measured room temperature held for one hour after the stored-heat grace period; modelled stored heat had not settled, so the saving prices the remaining difference'
+          : heatRepaid ? 'The cycle’s own effect on room and stored heat, reconstructed with the frozen cycle model, was gone for one hour; a remaining difference between the measured room and the model is not attributed to the cycle'
           : 'Comparable room temperature and reserve reconstructed with the frozen cycle model, and selected slab when configured, held for one hour; DHW service excluded',
         referenceLabel: cycle.plan.referenceLabel, assessedAt: now };
       const episode = { id: cycle.id, treatmentKey: cycle.treatmentKey ?? 'native', complete: true, recoveryComplete: true, startedAt: cycle.startedAt, endedAt: now,
@@ -365,7 +393,8 @@ function* evidencePages(store, id, count) {
  * Whatever the model gets wrong about the house itself affects both alike and
  * cancels, so Normal's present state is the measured state plus that difference.
  * Once that difference has stayed within the recovery tolerance for an hour the
- * cycle has repaid its heat; later use is ordinary heating on both sides.
+ * cycle has repaid its heat, which also ends its recovery for the controller;
+ * later use is ordinary heating on both sides.
  *
  * `simulated` holds the same cycle simulated under the paired model scenarios,
  * from which the total takes its range. Short input gaps take the mean recorded
@@ -442,10 +471,7 @@ export function recordCycleTotals(store, { id, count, fireplaceEvents = [], trac
         if (row.indoorC < minimum.valueC) minimum = { at: row.end, valueC: row.indoorC };
         if (row.indoorC > maximum.valueC) maximum = { at: row.end, valueC: row.indoorC };
       }
-      const behind = ['indoorC', 'reserveC', 'slabC'].some(key => number(normal[key]) && number(central.executed[key])
-        && normal[key] - central.executed[key] > SETTLED_C);
-      if (row.phase !== 'recovery' || row.start < schedule.reductionEnd || behind) settledSince = null;
-      else settledSince ??= row.start;
+      settledSince = repaidSince(cycle, row, central.executed, normal, settledSince);
       mark(row, normal.indoorC - central.executed.indoorC);
       if (settledSince !== null && row.end - settledSince >= HOUR) { recovery = { at: row.end }; used = index + 1; }
     }

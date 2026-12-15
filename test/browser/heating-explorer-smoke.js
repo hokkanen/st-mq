@@ -605,6 +605,16 @@ try {
   await until(`!document.getElementById('heating-explorer-comparison-section').hidden && !document.getElementById('heating-explorer-apply').disabled`);
   assert.match(await evaluate(`document.getElementById('heating-explorer-difference-value').textContent`), /^€0.55 cheaper than the current plan$/)
   assert.match(await evaluate(`document.getElementById('heating-explorer-metrics').textContent`), /€1\.75.*Current plan €0\.43 saving/);
+  // A cycle that only follows the current recovery is shown by itself.
+  await evaluate(`explorerFixture.value.scenario.separateCycle=true;document.getElementById('heating-explorer-form').requestSubmit()`);
+  await until(`!document.getElementById('heating-explorer-calculate').disabled&&document.getElementById('heating-explorer-difference-value').textContent.startsWith('The next cycle saves')`);
+  assert.doesNotMatch(await evaluate(`document.getElementById('heating-explorer-metrics').textContent`), /Current plan/);
+  assert.equal(await evaluate(`document.getElementById('heating-explorer-chart-current-key').checkVisibility()`), false);
+  assert.equal(await evaluate(`document.querySelectorAll('#heating-explorer-breakdown thead th').length`), 2);
+  await evaluate(`document.getElementById('heating-explorer-comparison-section').scrollIntoView({block:'start'})`);
+  await screenshot('next-cycle-by-itself');
+  await evaluate(`explorerFixture.value.scenario.separateCycle=false;document.getElementById('heating-explorer-form').requestSubmit()`);
+  await until(`!document.getElementById('heating-explorer-calculate').disabled&&/cheaper/.test(document.getElementById('heating-explorer-difference-value').textContent)`);
   assert.equal(await evaluate(`document.getElementById('heating-explorer-constraints').textContent`), await evaluate('selectedContextText'), 'Comparing a scenario cannot replace the selected plan’s explanation');
   assert.equal(await evaluate(`document.getElementById('heating-constraints-title').textContent`), 'Limits & evidence for the current plan');
   // Both sections read in the same order: status, timeline, cards, chart, forecast details, then limits & evidence.
