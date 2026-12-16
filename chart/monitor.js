@@ -38,7 +38,7 @@ import { learningOverview, settingsReloadScope } from './dashboard-status.js';
 import { createFireplacePanel } from './fireplace.js';
 import { createSensorChangePanel } from './sensor-changes.js';
 import { applicationUrl, usesHomeAssistantLogin, authenticationMessage, createPollingRequest,
-  fetchJsonResponse, apiResponseError, createCommunicationWatch } from './network.js';
+  fetchJsonResponse, apiResponseError, createCommunicationWatch, connectionFailure, connectionLossMessage } from './network.js';
 import { isReadOnlyReplica, renderReplicaStatus, replicaSnapshotKey, renderInstanceRole, pairPanelView } from './replica-status.js';
 import { createPairPanel } from './pair-status.js';
 import { createHistoryRecoveryPanel } from './history-recovery.js';
@@ -1031,6 +1031,7 @@ function render(s) {
 const eventLog = createEventLog({ document, request: (path, options) => api(path, undefined, options),
   onOpenReport: (chargerId, reportId) => chargingDiagnostics.open(chargerId, reportId) });
 const communication = createCommunicationWatch();
+let connectionLost = false;
 const requestStatus = createPollingRequest(options => api('/api/status',undefined,options));
 function renderConnection(status) {
   const view = dashboardConnectionView(status);
@@ -1042,7 +1043,16 @@ function checkCommunication() {
   const state = communication.status();
   const view = dashboardConnectionView(lastStatus);
   $('connection').title = `Last successful status response: ${state.available ? `${Math.floor(state.ageMs/1000)} seconds ago` : 'not yet received'}.${view.detail ? ` ${view.detail}` : ''}`;
-  if (state.stale) $('connection').textContent = 'Monitoring is stale. Waiting for an installation status response.';
+  if (connectionLost) {
+    const message = connectionLossMessage(state, { paired: lastStatus?.topology === 'pair' });
+    if (message) { if ($('error').textContent !== message) $('error').textContent = message; $('error').hidden = false; }
+    $('connection').textContent = 'Reconnecting…';
+  } else if (state.stale) $('connection').textContent = 'Monitoring is stale. Waiting for an installation status response.';
+}
+function connectionRestored() {
+  communication.received();
+  if (connectionLost) $('error').hidden = true;
+  connectionLost = false;
 }
 async function refresh({ forceChart = false, background = false, forceEvents = false } = {}) {
   if (session.locked) return;
@@ -1061,7 +1071,8 @@ async function refresh({ forceChart = false, background = false, forceEvents = f
       // The faster pairing poll may already have confirmed this computer while
       // this older status request was pending.
       if (pairRevision === pairStatusRevision) pairPanel.unavailable();
-      showError(error);
+      connectionLost = connectionFailure(error);
+      if (connectionLost) checkCommunication(); else showError(error);
       void secureWebAccess.refresh();
       void recordingHealth.refresh();
       void refreshPairing();
@@ -1070,7 +1081,7 @@ async function refresh({ forceChart = false, background = false, forceEvents = f
   }
   if (sequence !== refreshSequence) return;
   s = retainNewerDashboardObservations(s, observedAtRequest, lastStatus);
-  communication.received();
+  connectionRestored();
   try {
     if (observationOnly || controlsBusy()) {
       // The server returns committed views during asynchronous saves. Keep
@@ -1100,7 +1111,7 @@ async function refresh({ forceChart = false, background = false, forceEvents = f
   }
 }
 let pairPollBusy = false;
-async function refreshPairing() {
+async function refreshPairing({ resume = false } = {}) {
   if (session.locked || lastStatus?.topology && lastStatus.topology !== 'pair' || pairPollBusy) return;
   pairPollBusy = true;
   const pairRevision = pairStatusRevision;
@@ -1133,6 +1144,9 @@ async function refreshPairing() {
       renderReplicaStatus(document, lastStatus, { formatTime: time });
     }
     if (changed && dashboardStatusReceived) await refresh({ forceChart: true });
+    // The timed poll is the first to get through again after a lost connection.
+    // A failed status request also polls here and must not retry itself in a loop.
+    else if (resume && connectionLost) void refresh({ background: true });
   } catch (error) {
     if (session.locked) return;
     if (!received && pairRevision === pairStatusRevision) pairPanel.unavailable();
@@ -1399,7 +1413,7 @@ setInterval(refreshAudits,2_000);
 historyChart = createHistoryChart({ api: (path, options) => api(path, undefined, options) });
 document.addEventListener('themechange', event => historyChart.updateTheme(event.detail.theme));
 setInterval(() => refresh({ background: true }), 15_000);
-setInterval(refreshPairing, 3_000);
+setInterval(() => refreshPairing({ resume: true }), 3_000);
 setInterval(() => {
   checkCommunication();
   if (!session.locked) {

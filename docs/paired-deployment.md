@@ -82,6 +82,9 @@ or initial role selection before using the paired update sequence.
    role, stops it, deploys, restarts it and waits for synchronization. The installed
    HA version must match `config.json`; use Supervisor's normal update flow first
    if they differ. Saved options and databases are preserved.
+   If HA is the HTTPS certificate owner, the Tailscale address is unreachable
+   while its app restarts, usually for under a minute. The Linux master and its
+   VIP are unaffected; open pages reconnect by themselves.
 3. Confirm HA has returned as a synchronized slave. Follow failure instructions
    before handing over if either command fails.
 

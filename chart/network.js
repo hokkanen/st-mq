@@ -46,7 +46,21 @@ export function responseReadError(error) {
   if (['AbortError', 'TimeoutError'].includes(error?.name)) return error;
   return error instanceof SyntaxError
     ? new SyntaxError('The server returned an unreadable response. Refresh this view to check again.')
-    : new Error('The response ended before it could be read completely. Refresh to check the current result before trying again.');
+    : Object.assign(new Error('The response ended before it could be read completely. Refresh to check the current result before trying again.'),
+      { code: 'response_incomplete' });
+}
+
+/** True when no complete HTTP reply arrived. It describes this browser's path
+ * to the installation and is not evidence that the controller stopped. */
+export const connectionFailure = error => error?.status === undefined
+  && (['TypeError', 'TimeoutError'].includes(error?.name) || error?.code === 'response_incomplete');
+
+/** A brief drop needs no alarm; null means reconnecting without one. */
+export function connectionLossMessage({ available, stale }, { paired = false } = {}) {
+  if (available && !stale) return null;
+  return `${available ? 'This page has lost its connection to the installation. Readings below are the last received.'
+    : 'This page could not reach the installation.'} Reconnecting continues automatically.${paired
+    ? ' Access through Tailscale also pauses while the certificate owner restarts, even when it is the slave. This message alone does not mean that the master has stopped.' : ''}`;
 }
 
 export async function readJsonResponse(response) {

@@ -197,6 +197,9 @@ In a pair, the selected certificate owner also owns the remote entrance,
 independently of master/slave roles. Forwarding targets the shared VIP so ordinary
 controller handovers keep the address. The certificate-owner computer must remain
 running for remote access; its outage is separate from LAN VIP/controller failover.
+Restarting or updating the owner therefore interrupts the Tailscale address even
+when the owner is the slave. A device with Tailscale enabled uses that address at
+home too. The master keeps running, and its VIP remains reachable without Tailscale.
 Disabling local HTTPS on the owner retains renewal and forwarding while the paired
 computer is known enabled. Once neither computer needs HTTPS, the helper stops.
 Unknown peer state preserves the existing renewal duty. A recipient reports remote

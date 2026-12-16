@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readChartResponse } from '../chart/chart-stream.js';
 import { applicationUrl, usesHomeAssistantLogin, authenticationMessage, createPollingRequest,
-  fetchJsonResponse, apiResponseError, withReadDeadline, createCommunicationWatch } from '../chart/network.js';
+  fetchJsonResponse, apiResponseError, withReadDeadline, createCommunicationWatch, responseReadError,
+  connectionFailure, connectionLossMessage } from '../chart/network.js';
 import { getEventListeners } from 'node:events';
 import { chartQuery } from '../chart/history-model.js';
 
@@ -192,4 +193,17 @@ test('communication freshness uses local monotonic receipt time, independent of 
   let now=0;const watch=createCommunicationWatch({clock:()=>now,staleAfterMs:45});
   assert.equal(watch.status().available,false);now=10;watch.received();now=54;assert.equal(watch.status().stale,false);
   now=55;assert.equal(watch.status().stale,true);watch.received();assert.deepEqual(watch.status(),{available:true,ageMs:0,stale:false});
+});
+
+test('a brief lost connection stays quiet and a lasting one does not blame the master', () => {
+  for (const error of [new TypeError('Failed to fetch'), new DOMException('late', 'TimeoutError'), responseReadError(new Error('socket'))])
+    assert.equal(connectionFailure(error), true);
+  // A replying server, a cancelled read and an unreadable reply keep their own explanations.
+  for (const error of [apiResponseError({ status: 503 }), new DOMException('replaced', 'AbortError'), responseReadError(new SyntaxError('html')), undefined])
+    assert.equal(connectionFailure(error), false);
+  assert.equal(connectionLossMessage({ available: true, stale: false }, { paired: true }), null);
+  const paired = connectionLossMessage({ available: true, stale: true }, { paired: true });
+  assert.match(paired, /last received.*Reconnecting continues automatically.*does not mean that the master has stopped/);
+  assert.doesNotMatch(connectionLossMessage({ available: true, stale: true }), /master|Tailscale/);
+  assert.match(connectionLossMessage({ available: false, stale: false }), /^This page could not reach/);
 });
