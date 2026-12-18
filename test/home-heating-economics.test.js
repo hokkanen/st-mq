@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { initialAdaptiveModel, THERMAL_PARAMETER_BOUNDS, thermalUncertaintyC } from '../src/control/adaptive-learning.js';
 import { initialHomeState } from '../src/domain/home-model.js';
 import { heatingExplorerFixture } from './helpers/heating-explorer-fixture.js';
-import { evaluateCycle, economicAdmission, chooseCycle, trialEnvelope, recoveryPolicy,
+import { evaluateCycle, evaluateCyclePair, economicAdmission, chooseCycle, trialEnvelope, recoveryPolicy,
   indoorUncertaintyAt, learningReadiness } from '../src/control/planner.js';
 
 const HOUR = 3_600_000, now = Date.parse('2026-01-01T00:00:00Z');
@@ -246,6 +246,32 @@ test('the forecast temperature allowance never narrows along a cycle, across sam
     i >= 8 && i < 16 ? { ...interval, solarRadiationWm2: null } : interval) });
   const gapValues = gap.trajectory.map(row => row.uncertaintyC);
   for (let i = 1; i < gapValues.length; i++) assert.ok(gapValues[i] >= gapValues[i - 1]);
+});
+
+test('a planned cycle is as uncertain as Normal heating until it begins, and a proven reduction adds little more', () => {
+  const { args } = fixture({ hours: 24 }), start = now + 6 * HOUR, end = start + 8 * HOUR;
+  const schedule = { preheatStart: start, preheatEnd: start, reductionStart: start, reductionEnd: end,
+    roomBoostC: 0, treatmentKey: 'reduction-only-v1' };
+  const growth = model => {
+    const { prediction, referencePrediction } = evaluateCyclePair({ ...args, model, schedule });
+    const at = (rows, time) => rows.find(row => row.at === time);
+    for (const row of prediction.trajectory.filter(row => row.at <= start)) {
+      const normal = at(referencePrediction.trajectory, row.at);
+      assert.equal(row.indoorC, normal.indoorC);
+      assert.equal(row.uncertaintyC, normal.uncertaintyC, 'The same forecast has the same uncertainty');
+    }
+    const [before, after] = [start, end].map(time => at(prediction.trajectory, time));
+    assert.ok(after.indoorC + after.uncertaintyC <= at(referencePrediction.trajectory, end).indoorC
+      + at(referencePrediction.trajectory, end).uncertaintyC, 'Withholding heat cannot reach above Normal');
+    return { plan: after.uncertaintyC - before.uncertaintyC, cooling: before.indoorC - after.indoorC,
+      normal: at(referencePrediction.trajectory, end).uncertaintyC - before.uncertaintyC };
+  };
+  const proven = growth(args.model);
+  assert.ok(proven.plan > 0 && proven.plan < proven.normal / 2, JSON.stringify(proven));
+  assert.ok(proven.plan < proven.cooling, 'The warm edge falls while the pump is held off');
+  // Without observed reductions the pump may still heat, so nothing is gained.
+  const unknown = growth({ ...args.model, equipmentResponse: initialAdaptiveModel().equipmentResponse });
+  assert.ok(unknown.plan >= unknown.normal, JSON.stringify(unknown));
 });
 
 test('sensor estimate uncertainty widens every forecast comfort bound without changing the central temperature', () => {

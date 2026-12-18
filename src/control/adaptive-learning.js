@@ -190,6 +190,13 @@ export function predictEquipmentDuty(model, state, inputs = {}, dtHours = 0.25) 
     actionEvidence: checked ? 'checked' : estimate ? 'observed-unchecked' : 'prior' };
 }
 
+/** Engineering variation of the house in paired scenarios and temperature bands:
+ * the share by which heat response and loss, and the amount by which stored heat,
+ * may differ from the model. */
+export const HOUSE_STRESS = Object.freeze({ relative: 0.15, storedHeatC: 0.5 });
+/** Smallest observed error of a forecast from a measured start, as in thermalErrorEnvelope. */
+const START_READING_C = 0.15;
+
 /** Empirical trajectory-error envelope in degrees C. This is not a confidence
  * probability. Beyond checked horizons, uncertainty grows rather than saturates.
  * The trajectory envelope and each separately sourced allowance are combined
@@ -223,6 +230,28 @@ export function thermalUncertaintyC(model, hours, inputs = {}) {
   const floorAllowance = model?.floor?.enabled ? 0.15 * Math.sqrt(duration) : 0;
   return Math.hypot(base, sourceAllowance, floorAllowance, unknownAction ? 0.1 * Math.sqrt(duration) : 0,
     missingSolar ? 0.08 * Math.sqrt(duration) : 0, fireAllowance);
+}
+
+/** How far the measured indoor average may lie from a forecast, in degrees C,
+ * on either side of the predicted path. That path already contains the cooling
+ * of a reduction, so this says nothing about warming against cooling from now.
+ * `heatHours` are the forecast hours in which the pump may deliver heat and
+ * `coastHours` those in which it is known to be held off. The running error of
+ * thermalUncertaintyC grows only with the former: without delivered heat there
+ * is no output or runtime to misjudge. While coasting, only the house's heat
+ * loss and stored heat can differ, by the same amounts as in the economic
+ * stress scenarios. Solar and fireplace errors accrue in both. */
+export function forecastUncertaintyC(model, { heatHours, coastHours = 0, unprovenHours = 0, indoorC, outdoorC,
+  solarRadiationWm2, fireplaceKgPerHour, ...source }) {
+  const p = model?.parameters ?? DEFAULTS, hours = heatHours + coastHours;
+  const running = { ...source, phase: 'normal', solarRadiationWm2: 0 };
+  const start = thermalUncertaintyC(model, 0, running), end = thermalUncertaintyC(model, heatHours, running);
+  return Math.hypot(START_READING_C, Math.sqrt(Math.max(0, end * end - start * start)),
+    0.1 * Math.sqrt(unprovenHours),
+    HOUSE_STRESS.storedHeatC * -Math.expm1(-p.memoryExchangePerHour * coastHours),
+    HOUSE_STRESS.relative * p.lossPerHour * Math.abs(indoorC - outdoorC) * coastHours,
+    finite(solarRadiationWm2) ? 0 : 0.08 * Math.sqrt(hours),
+    (finite(fireplaceKgPerHour) ? Math.max(0, fireplaceKgPerHour) : 0) * hours * fireplaceGainUncertainty(model));
 }
 
 /** reserveC is an absolute latent building-temperature proxy with an initial hypothesis.
@@ -948,7 +977,7 @@ export function fitEquipmentResponse(model, trainingRows, holdoutRows, trainingE
 
 export function thermalErrorEnvelope(validation) {
   const points = [];
-  let previous = 0.15;
+  let previous = START_READING_C;
   for (const hours of [0.25, 0.5, 1, 2, 4, 8, 12, 24]) {
     const maxima = validation.blocks.filter(block => block.hours >= hours)
       .map(block => block.errors.filter(error => error.hours <= hours).map(error => error.errorC))

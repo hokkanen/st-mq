@@ -365,9 +365,19 @@ permitted drop only where the saving outweighs it. Withholding heat cannot make 
 than Normal, and adding heat cannot make it colder. Reduction and recovery are
 therefore checked against the lower limit, and preheat against the upper limit.
 Either limit also applies wherever the predicted temperature falls below or
-rises above the Normal prediction. The reported uncertainty combines the
-trajectory envelope with separate source, slab, unvalidated-action, solar and
-fireplace allowances in quadrature, because these error sources are independent.
+rises above the Normal prediction. The reported uncertainty is how far the
+measured average may miss the predicted path, on either side. The path itself
+already contains the cooling of a reduction, so an even band around it does not
+mean that warming and cooling are equally likely. The uncertainty combines a
+0.15 °C starting error with separate running, coasting, unvalidated-action, solar
+and fireplace allowances in quadrature, because these error sources are independent.
+The running part contains the trajectory envelope, source and slab allowances. It
+counts every forecast hour in which the pump may deliver heat, including the Normal
+hours before a planned cycle, so a plan and Normal heating have the same uncertainty
+until the treatment begins. Once observed reductions show that the pump is held off,
+those hours add only the heat-loss and stored-heat variation of the economic stress
+scenarios: without delivered heat there is no output or runtime to misjudge. A
+reduction without that evidence counts as running.
 Horizons before the envelope's first sampled point use an engineering floor, and
 later horizons keep at least the floor reached there. Along a forecast the
 reported allowance never narrows: error accumulated in earlier steps persists

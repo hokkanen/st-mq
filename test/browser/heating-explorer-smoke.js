@@ -670,7 +670,7 @@ try {
   await until(`document.getElementById('heating-explorer-chart-uncertainty').textContent.includes('unavailable')`);
   assert.equal(await evaluate(`document.querySelectorAll('#heating-explorer-chart polygon').length`), 0,
     'Unknown model uncertainty never creates a zero-width confidence band');
-  assert.match(await evaluate(`document.querySelector('#heating-explorer-chart svg').getAttribute('aria-label')`), /allowance unavailable/);
+  assert.match(await evaluate(`document.querySelector('#heating-explorer-chart svg').getAttribute('aria-label')`), /uncertainty unavailable/);
   await evaluate(`explorerFixture.value.scenario.total.trajectory = originalHeatingTrajectory.map((point,index) => ({...point,uncertaintyC:index===10?null:point.uncertaintyC}));
     explorerFixture.value.constraints.push({key:'maxDropC',label:'Configured temperature allowance',status:'limiting',value:1,unit:'°C',detail:'The configured comfort allowance limits this scenario.'});
     document.getElementById('heating-explorer-form').requestSubmit()`);
@@ -684,7 +684,7 @@ try {
   assert.match(await evaluate(`document.querySelector('#heating-explorer-scenario-constraints [data-status="limiting"]').textContent`), /Limits this search/);
   await evaluate(`explorerFixture.value.scenario.total.trajectory = originalHeatingTrajectory;
     document.getElementById('heating-explorer-form').requestSubmit()`);
-  await until(`document.getElementById('heating-explorer-chart-uncertainty').textContent.startsWith('Shaded band: model uncertainty allowance')`);
+  await until(`document.getElementById('heating-explorer-chart-uncertainty').textContent.startsWith('Shaded band: how far the temperature may miss the forecast line')`);
   for (const [width,height,theme] of [[320,740,'dark'],[390,844,'light'],[1280,1000,'dark']]) {
     await send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
     await evaluate(`await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)`);

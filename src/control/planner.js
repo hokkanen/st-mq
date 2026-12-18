@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { CYCLE_EVALUATION_CONTINUATION_VERSION, validateCycleEvaluationState } from '../domain/cycle-evaluation-state.js';
 export { CYCLE_EVALUATION_CONTINUATION_VERSION } from '../domain/cycle-evaluation-state.js';
-import { MIN_PHASE_EPISODES, initialAdaptiveModel, THERMAL_PARAMETER_BOUNDS, thermalStepper, predictEquipmentDuty, thermalEvidenceReady, actionEvidenceReady, thermalUncertaintyC, fireplaceEvidenceReady, fireplaceGainUncertainty, equipmentResponseEstimate, forecastEvidence } from './adaptive-learning.js';
+import { MIN_PHASE_EPISODES, initialAdaptiveModel, THERMAL_PARAMETER_BOUNDS, thermalStepper, predictEquipmentDuty, thermalEvidenceReady, actionEvidenceReady, thermalUncertaintyC, forecastUncertaintyC, HOUSE_STRESS, fireplaceEvidenceReady, fireplaceGainUncertainty, equipmentResponseEstimate, forecastEvidence } from './adaptive-learning.js';
 import { estimateHeatPumpPerformance, hydronicGain, planningElectricalUncertainty, planningSupplyC } from '../domain/heat-pump-performance.js';
 import { heatingStrategy, heatingEconomics } from '../domain/heating-strategy.js';
 import { CONTROL_DEFAULTS, COMFORT_DEFAULTS } from '../app/config.js';
@@ -213,6 +213,14 @@ export function planningResponse(model, phase, treatmentKey) {
     : { ratio: initialActionResponse(model, phase), evidenceHours: null };
 }
 export const planningResponseRatio = (model, phase, treatmentKey) => planningResponse(model, phase, treatmentKey).ratio;
+/** Share of a reduction in which the pump is known to deliver no heat, from
+ * observed reductions; zero while their response is still an assumption. */
+function reductionCoastShare(model, treatmentKey) {
+  const { ratio, evidenceHours } = planningResponse(model, 'reduction', treatmentKey);
+  return evidenceHours === null ? 0
+    : 1 - clamp(ratio ?? equipmentResponseEstimate(model, 'reduction', treatmentKey).ratio, 0, 1);
+}
+const hoursWithin = (from, to, start, end) => number(start) ? Math.max(0, Math.min(to, end) - Math.max(from, start)) / HOUR : 0;
 
 export function evaluateCyclePair(args, reference = null,
   { initialState = args.initialState, captureTrajectory = args.captureTrajectory } = {}) {
@@ -301,6 +309,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     &&normalHistory.observedThrough<=(continuation?origin:intervals[0].start)&&origin-normalHistory.observedThrough<=2*HOUR
     ?Math.max(0,normalHistory.normalAuxiliaryKw):0;
   const trajectory = [];
+  const coastShare = schedule ? reductionCoastShare(model, schedule.treatmentKey ?? 'reduction-only-v1') : 0;
 
   // A local native derivative supports at most its own observed span beyond
   // the original endpoint. Afterwards the demand prior owns the forecast.
@@ -447,16 +456,20 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
       state = { indoorC: prediction.indoorC, reserveC: prediction.reserveC, slabC: prediction.slabC ?? null };
       elapsed += dt;
       const sourceUncertaintyC = indoorUncertaintyAt(equipment,elapsed,end);
-      const actionHours = schedule ? Math.max(0, (end - Math.max(origin, schedule.preheatStart)) / HOUR) : elapsed;
+      // A reduction whose learned response shows the pump held off delivers no
+      // uncertain heat. An unknown response may still heat like Normal.
+      const coastHours = coastShare * hoursWithin(origin, end, schedule?.reductionStart, schedule?.reductionEnd);
+      const phaseStart = phase === 'preheat' ? schedule.preheatStart : phase === 'reduction' ? schedule.reductionStart : schedule?.reductionEnd;
+      const unproven = phase !== 'normal' && !actionEvidenceReady(model, phase, Math.max(0, (end - phaseStart) / HOUR),
+        schedule.treatmentKey ?? 'normal', roomBoostC);
       // Error accumulated over earlier steps persists: a later step with better
       // known inputs (a proven phase, known solar) does not narrow the allowance.
       const previousUncertaintyC = uncertaintyC;
-      uncertaintyC = sourceUncertaintyC === null ? null : sourceUncertaintyC + thermalUncertaintyC(model, actionHours, { phase,
-        roomBoostC,phaseHours:phase==='normal'?0:Math.max(0,(end-
-          (phase==='preheat'?schedule.preheatStart:phase==='reduction'?schedule.reductionStart:schedule.reductionEnd))/HOUR),
-        supplyC: prediction.source?.supplyC, brineC: equipment.brineC,
-        floorOverrideMode: phase === 'preheat' && schedule?.floorOverride ? 'on' : 'off',
-        treatmentKey: schedule?.treatmentKey ?? 'normal', solarRadiationWm2: interval.solarRadiationWm2,
+      uncertaintyC = sourceUncertaintyC === null ? null : sourceUncertaintyC + forecastUncertaintyC(model, {
+        heatHours: Math.max(0, elapsed - coastHours), coastHours,
+        unprovenHours: unproven ? Math.max(0, hoursWithin(origin, end, schedule.preheatStart, Infinity) - coastHours) : 0,
+        indoorC: state.indoorC, outdoorC: interval.outdoorC,
+        supplyC: prediction.source?.supplyC, brineC: equipment.brineC, solarRadiationWm2: interval.solarRadiationWm2,
         fireplaceKgPerHour: fireplaceRate(equipment.fireplaceEvents ?? [], origin, end) });
       if (uncertaintyC !== null && number(previousUncertaintyC)) uncertaintyC = Math.max(uncertaintyC, previousUncertaintyC);
       const duty = prediction.compressorDuty, auxKw = prediction.auxKw;
@@ -574,10 +587,10 @@ export function economicAdmission({ prediction, referencePrediction, args, sched
   for (const direction of [-1, 1]) {
     const scenario = { ...args, captureTrajectory: false,
       model: { ...args.model, parameters: { ...args.model.parameters,
-        hydronicCPerKwh: clamp(hydronicGain(args.model) * (1 - direction * .15), ...THERMAL_PARAMETER_BOUNDS.hydronicCPerKwh),
-        lossPerHour: clamp(args.model.parameters.lossPerHour * (1 + direction * .15), ...THERMAL_PARAMETER_BOUNDS.lossPerHour) } },
-      initialState: { ...args.initialState, reserveC: args.initialState.reserveC + direction * .5,
-        slabC: (args.initialState.slabC ?? args.initialState.reserveC) + direction * .5 },
+        hydronicCPerKwh: clamp(hydronicGain(args.model) * (1 - direction * HOUSE_STRESS.relative), ...THERMAL_PARAMETER_BOUNDS.hydronicCPerKwh),
+        lossPerHour: clamp(args.model.parameters.lossPerHour * (1 + direction * HOUSE_STRESS.relative), ...THERMAL_PARAMETER_BOUNDS.lossPerHour) } },
+      initialState: { ...args.initialState, reserveC: args.initialState.reserveC + direction * HOUSE_STRESS.storedHeatC,
+        slabC: (args.initialState.slabC ?? args.initialState.reserveC) + direction * HOUSE_STRESS.storedHeatC },
       config: { ...args.config, scenarioElectricalScale: 1 + direction * electricalUncertainty,
         scenarioAuxScale: 1 + direction * .5, scenarioDutyShift: direction * .08 } };
     const { prediction: action, referencePrediction: normal } = evaluateCyclePair({ ...scenario, schedule }, reference);
@@ -751,10 +764,10 @@ export function trialCostScenarios(args) {
   const electricalUncertainty = planningElectricalUncertainty(args.model.performance, args.equipment);
   return [-1, 0, 1].map(direction => ({ ...args, direction,
     model: { ...args.model, parameters: { ...args.model.parameters,
-      hydronicCPerKwh: clamp(hydronicGain(args.model) * (1 - direction * .15), ...THERMAL_PARAMETER_BOUNDS.hydronicCPerKwh),
-      lossPerHour: clamp(args.model.parameters.lossPerHour * (1 + direction * .15), ...THERMAL_PARAMETER_BOUNDS.lossPerHour) } },
-    initialState: { ...args.initialState, reserveC: (args.initialState.reserveC ?? args.initialState.indoorC) + direction * .5,
-      slabC: number(args.initialState.slabC) ? args.initialState.slabC + direction * .5 : null },
+      hydronicCPerKwh: clamp(hydronicGain(args.model) * (1 - direction * HOUSE_STRESS.relative), ...THERMAL_PARAMETER_BOUNDS.hydronicCPerKwh),
+      lossPerHour: clamp(args.model.parameters.lossPerHour * (1 + direction * HOUSE_STRESS.relative), ...THERMAL_PARAMETER_BOUNDS.lossPerHour) } },
+    initialState: { ...args.initialState, reserveC: (args.initialState.reserveC ?? args.initialState.indoorC) + direction * HOUSE_STRESS.storedHeatC,
+      slabC: number(args.initialState.slabC) ? args.initialState.slabC + direction * HOUSE_STRESS.storedHeatC : null },
     config: { ...args.config, scenarioElectricalScale: 1 + direction * electricalUncertainty,
       scenarioAuxScale: 1 + direction * .5 } }));
 }

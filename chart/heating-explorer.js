@@ -702,8 +702,8 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
     low = Math.floor(low / step) * step; high = Math.ceil(high / step) * step;
     const clipped = bands.some(points => points.some(point => point.indoorC - point.uncertaintyC < low || point.indoorC + point.uncertaintyC > high));
     const uncertaintyMissing = paths.at(-1).points.some(point => !allowanceAvailable(point));
-    const allowanceLabel = !bands.length ? 'Model uncertainty allowance unavailable'
-      : `Shaded band: ${uncertaintyMissing ? 'available ' : ''}model uncertainty allowance${uncertaintyMissing ? '; gaps are unknown' : ''}${clipped ? ', cut off at the chart edge' : ''}`;
+    const allowanceLabel = !bands.length ? 'Forecast uncertainty unavailable'
+      : `Shaded band: how far the temperature may miss the forecast line, either way${uncertaintyMissing ? '; gaps are unknown' : ''}${clipped ? '; cut off at the chart edge' : ''}`;
     $(uncertaintyId).textContent = allowanceLabel;
     const width = Math.max(250, $(plotId).clientWidth || 748), plotStart = 40, plotEnd = width - 18, top = 20, bottom = 164;
     const x = at => plotStart + (Math.min(end, Math.max(start, at)) - start) / Math.max(1, end - start) * (plotEnd - plotStart);

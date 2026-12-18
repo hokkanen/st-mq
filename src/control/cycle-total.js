@@ -1,4 +1,4 @@
-import { evaluateCycle, evaluateCyclePair, storedHeatGap, trialCostScenarios } from './planner.js';
+import { evaluateCycle, evaluateCyclePair, indoorUncertaintyAt, storedHeatGap, trialCostScenarios } from './planner.js';
 import { estimateHeatPumpPerformance, planningSupplyC } from '../domain/heat-pump-performance.js';
 
 const HOUR = 3600000, finite = Number.isFinite;
@@ -44,7 +44,7 @@ const spent = (rows, from, to) => rows.reduce((sum, row) => {
   const share = Math.max(0, Math.min(row.at, to) - Math.max(start, from)) / Math.max(1, row.at - start);
   return { costCents: sum.costCents + row.costCents * share, kwh: sum.kwh + row.electricityKwh * share };
 }, { costCents: 0, kwh: 0 });
-const point = (row, measured) => ({ at: row.at, indoorC: row.indoorC, uncertaintyC: measured ? 0 : row.uncertaintyC ?? 0,
+const point = (row, measured) => ({ at: row.at, indoorC: row.indoorC, uncertaintyC: measured ? 0 : row.uncertaintyC ?? null,
   phase: row.phase ?? null, measured });
 
 /** One heating cycle from its start to the end of recovery, beside Normal
@@ -129,7 +129,8 @@ export function cycleTotal({ args, schedule, record = null }) {
     owedKwh: record && !settled ? Math.max(0, heat(base.model, part)) : null,
     driftC: record?.driftC ?? null, missingHours: record?.missingHours ?? 0, recovery,
     trajectory: [...(record?.trace ?? []).map(row => point(row, true)),
-      ...(record ? [] : [point({ at: now, indoorC: base.initialState.indoorC }, false)]),
+      ...(record ? [] : [point({ at: now, indoorC: base.initialState.indoorC,
+        uncertaintyC: indoorUncertaintyAt(base.equipment, 0, now) }, false)]),
       ...central.action.trajectory.map(row => point(row, false))],
     normalTrajectory: [...(record?.trace ?? []).map(row => ({ at: row.at, indoorC: row.normalC })),
       ...(record ? [] : [{ at: now, indoorC: base.initialState.indoorC }]),

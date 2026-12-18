@@ -118,6 +118,24 @@ test('a cycle that has not started uses the same total, with nothing recorded', 
   assert.equal(cycleTotal({ args: { intervals }, schedule: null }), null, 'Normal heating alone has no cycle total');
 });
 
+test('an expired room estimate leaves the whole-cycle uncertainty unknown, never zero', () => {
+  const input = heatingExplorerFixture(), { plan } = chooseCycle(input);
+  const intervals = forecastIntervals(input.prices, input.forecast, input.now), until = input.now + 2 * HOUR;
+  const { trajectory } = cycleTotal({ args: { ...plan, intervals, config: input.config, equipment: { ...plan.equipment, indoorEstimated: true,
+    indoorUncertaintyC: .2, indoorEstimateValidUntil: until } }, schedule: plan.schedule });
+  assert.equal(trajectory[0].uncertaintyC, .2, 'The first point carries the estimate\'s own uncertainty');
+  for (const point of trajectory) assert.equal(point.uncertaintyC === null, point.at > until);
+});
+
+test('the current plan and an identical scenario are drawn with the same uncertainty', () => {
+  const input = heatingExplorerFixture(), { plan } = chooseCycle(input);
+  const { current, scenario } = exploreHeatingPlan({ ...input, currentPlan: plan, cycleRecord: null }, {}, { includeOpportunities: false });
+  assert.deepEqual(scenario.schedule, current.schedule);
+  const band = total => total.trajectory.map(({ at, indoorC, uncertaintyC }) => [at, indoorC, uncertaintyC]);
+  assert.ok(current.total.available && band(current.total).length > 10);
+  assert.deepEqual(band(scenario.total), band(current.total));
+});
+
 function explorerInput(t, hours) {
   const cycle = run(t, { hours }), cycleRecord = cycle.read(), input = heatingExplorerFixture({ hours: 24 });
   const shift = cycleRecord.through - input.now;
