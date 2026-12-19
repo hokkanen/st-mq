@@ -1045,6 +1045,13 @@ snapshot. Real source loss still permits cloud fallback. Synchronous command and
 transaction reads retain their existing admission checks; this recording read
 does not grant charging permission or change the meter reporting cadence.
 
+A charger clock slightly ahead of ST-MQ makes each meter report due only after
+its receipt. Asynchronous control reads join that queued admission in the same way,
+so it is not mistaken for an offline charger. A request made meanwhile is queued
+and its guard is checked in its own admitted turn. A request already waiting to
+be sent joins the admission once, unsent, then checks its original connection,
+received-frame order, guards and deadline again. Genuine changes still revoke it.
+
 Some existing transactions reconnect without a `StartTransaction` exchange.
 The ledger can retain these separately as observed transactions after two
 distinct, advancing, fresh power `MeterValues` reports, at least one second apart,

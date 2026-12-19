@@ -514,7 +514,8 @@ export function createEaseeOcpp({ config: input, chargerId, clock = Date.now, ca
     }
     Object.assign(call, { key: payload.key });
     pendingCalls.set(id, call);
-    send([2, id, action, payload], () => {
+    let joinedAdmission = false;
+    const dispatch = () => send([2, id, action, payload], () => {
       // Worker durability can take longer than a native command's original
       // deadline. Revalidate at actual dispatch, after the intent committed.
       const revoked = pendingCalls.get(id) !== call
@@ -529,6 +530,11 @@ export function createEaseeOcpp({ config: input, chargerId, clock = Date.now, ca
         || action === 'RemoteStartTransaction' && (!stateReady || !authorizationReady || !permittedBy(canStart) || !currentStartContext(call)
           || !remoteStartStateReady(call) || transition !== statusTransition || !transportFresh())
         || call.homeRecovery && !homeRecoveryCurrent(call);
+      // A due reading can enter its durable turn between this call's admission
+      // and dispatch. Its guard is then unknown, not refused. Join that turn
+      // once, still unsent, and check every fence again on the same deadline.
+      const admission = revoked && call.resolve && !joinedAdmission ? maintenance.get('future-readings') : null;
+      if (admission) { joinedAdmission = true; void admission.then(dispatch); return false; }
       if (revoked) {
         if (pendingCalls.get(id) === call) pendingCalls.delete(id);
         if (action === 'RemoteStartTransaction') { remoteStartStatus = 'cancelled'; }
@@ -547,6 +553,7 @@ export function createEaseeOcpp({ config: input, chargerId, clock = Date.now, ca
         { requestedAt: call.sentAt, respondedAt: null, status: 'pending', value: null, readOnly: null });
       call.attempt?.dispatched();
     });
+    dispatch();
   }
   function requestRemoteStart() {
     reconcileTransactionStatus();
@@ -840,7 +847,14 @@ export function createEaseeOcpp({ config: input, chargerId, clock = Date.now, ca
         // quarantined once, on the original pending request and deadline. No
         // command is replayed; every original fence is checked after the wait.
         pending.replyId = frame[1];
-        pending.replyTimer = setTimeout(() => completeResponse(frame[1], pending, frame, true, arrival), remaining);
+        // The completion takes an ordered durable turn like any other frame, so
+        // readings due at the same source time are admitted before its guard.
+        const connection = socket;
+        pending.replyTimer = setTimeout(() => {
+          void runState(() => completeResponse(frame[1], pending, frame, true, arrival), { connection }).catch(failure => {
+            if (!['STORAGE_WRITE_STALE', 'STORAGE_WRITE_CANCELLED', 'ocpp-request-revoked'].includes(failure?.code)) storageFailed(connection);
+          });
+        }, remaining);
         pending.replyTimer.unref();
       } else {
         completeResponse(frame[1], pending, frame, false, arrival);
@@ -1232,7 +1246,9 @@ export function createEaseeOcpp({ config: input, chargerId, clock = Date.now, ca
         return Promise.reject(requestError('ocpp-invalid-request'));
       if (signal?.aborted) return Promise.reject(requestError('ocpp-request-aborted'));
       if (!refreshAuthority() || !transportFresh()) return Promise.reject(requestError('ocpp-unavailable'));
-      if (!permittedBy(guard)) return Promise.reject(requestError('ocpp-request-revoked'));
+      // While due readings await admission the guard is unknown. Queue the call:
+      // its own admitted turn checks the same guard before anything is sent.
+      if (!permittedBy(guard) && !maintenance.has('future-readings')) return Promise.reject(requestError('ocpp-request-revoked'));
       if (callQueue.filter(call => call.resolve).length >= 8) return Promise.reject(requestError('ocpp-queue-full'));
       return new Promise((resolve, reject) => {
         const call = { action, payload: JSON.parse(encoded), connection: socket, queuedAt: clock(), signal, guard, beforeSend, resolve, reject, diagnosticRead,
@@ -1268,6 +1284,11 @@ export function createEaseeOcpp({ config: input, chargerId, clock = Date.now, ca
       // Ingress admits a small device clock skew, but that status cannot yet
       // authorize control. Callers may wait once, then read and fence normally.
       return remaining > 0 && remaining <= MAX_FUTURE_MS ? remaining : 0;
+    },
+    async settleReadings({ signal } = {}) {
+      // Control reads stay synchronous and strict. An asynchronous caller may
+      // first join an admission that is already due, on the same connection.
+      await readAdmittedSnapshot(releaseFutureReadings, socket, connectionId, signal);
     },
     controlPending() {
       return [...pendingCalls.values(), ...callQueue].some(call =>

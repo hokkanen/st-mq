@@ -648,10 +648,11 @@ export function createDeviceProviders({ connections = {}, http, tokenStore, cloc
     canControl: () => !invalidOcppSetup && canControl() }),
   { readCurrentSupply });
   async function settleNativeClock({ signal } = {}) {
-    const remaining = local.controlClockDelayMs?.() ?? 0;
-    if (!(remaining > 0 && remaining <= 1000)) return false;
-    await delay(remaining, undefined, { signal: openSignal(signal) });
-    return true;
+    const remaining = local.controlClockDelayMs?.() ?? 0, waited = remaining > 0 && remaining <= 1000;
+    if (waited) await delay(remaining, undefined, { signal: openSignal(signal) });
+    // Readings that became current may still await their durable admission.
+    await local.settleReadings?.({ signal });
+    return waited;
   }
   // A positively observed vendor zero-current pause (or supported vendor
   // schedule) still needs its API. Ordinary local takeover does not read cloud.

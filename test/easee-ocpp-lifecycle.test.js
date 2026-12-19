@@ -1679,6 +1679,16 @@ test('ordinary native reads await admitted status time without publishing a cach
   assert.equal(result.readAt, f.now, 'Read completion uses the actual clock after the wait');
 });
 
+test('ordinary native reads join a due reading admission instead of reporting a false disconnect', { timeout: 2000 }, async t => {
+  const x = await nativeAppFixture(t), { listener, adapter } = x;
+  const admission = deferred(), joined = deferred(), read = listener.controlSnapshot;
+  listener.controlSnapshot = () => null;
+  listener.settleReadings = async () => { joined.resolve(); await admission.promise; listener.controlSnapshot = read; };
+  const reading = adapter.read(); await joined.promise;
+  admission.resolve();
+  assert.equal((await reading).online, true);
+});
+
 test('ordinary native clock wait remains abortable and does not renew for a new future status', { timeout: 2000 }, async t => {
   for (const change of ['abort', 'provider-close', 'later-future-status']) {
     const x = await nativeAppFixture(t), { f, listener, adapter } = x;

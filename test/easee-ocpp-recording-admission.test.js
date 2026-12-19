@@ -156,6 +156,94 @@ test('concurrent readers join one admission through COMMIT without loosening syn
   assert(rows.every(value => value.find(row => row.id === 120).receivedAt === START + 29_880));
 });
 
+// The charger clock runs 120 ms ahead: its next report is received, then due.
+async function dueReading(t) {
+  const f = await fixture(t), sent = [];
+  await f.client.call('StatusNotification', { connectorId: 1, status: 'Charging', errorCode: 'NoError', timestamp: new Date(START).toISOString() });
+  await f.client.call('MeterValues', meter(START));
+  // Connection setup owns its own configuration calls; let them finish first.
+  const deadline = AbortSignal.timeout(testLatencyLimit(2000));
+  let idle = 0;
+  while (idle < 3) {
+    idle = f.local.status().pendingConfiguration.length || f.store.writeQueueStatus().pending ? 0 : idle + 1;
+    await delay(5, undefined, { signal: deadline });
+  }
+  f.client.ws.on('message', raw => { const frame = JSON.parse(raw); if (frame[0] === 2) sent.push(frame[2]); });
+  const connectionId = f.local.controlSnapshot().connectionId;
+  f.now += 29_880; await f.client.call('MeterValues', meter(START + 30_000));
+  return { f, sent, guard: () => f.local.controlSnapshot()?.connectionId === connectionId };
+}
+
+test('an asynchronous control read joins a due admission while synchronous control stays strict', async t => {
+  const { f } = await dueReading(t);
+  f.now = START + 30_000;
+  const gate = f.holdCommit(), before = f.turns;
+  let settled = false;
+  const settling = f.local.settleReadings().then(() => { settled = true; });
+  assert.equal(f.local.controlSnapshot(), null, 'A synchronous read still cannot bypass it');
+  await gate.entered; await delay(15); assert.equal(settled, false);
+  gate.release(); await settling;
+  const power = f.local.controlSnapshot().readings.find(row => row.id === 120);
+  assert.equal(power.timestamp, new Date(START + 30_000).toISOString()); assert.equal(power.receivedAt, START + 29_880);
+  assert.equal(f.turns, before + 1);
+  await f.local.settleReadings(); assert.equal(f.turns, before + 1, 'Nothing due adds no writer turn');
+});
+
+test('a request made during a due admission is checked in its own admitted turn', async t => {
+  for (const change of ['none', 'guard']) {
+    const { f, sent, guard } = await dueReading(t);
+    f.now = START + 30_000;
+    const gate = f.holdCommit(); let refused = false;
+    const request = f.local.request('GetCompositeSchedule', { connectorId: 1, duration: 60 }, { guard: () => !refused && guard() })
+      .then(value => value.status, error => error.code);
+    await gate.entered; assert.deepEqual(sent, []);
+    if (change === 'guard') refused = true;
+    gate.release();
+    assert.equal(await request, change === 'none' ? 'Accepted' : 'ocpp-request-revoked');
+    assert.deepEqual(sent, change === 'none' ? ['GetCompositeSchedule'] : []);
+  }
+});
+
+for (const change of ['none', 'guard', 'abort', 'native-frame', 'authority', 'disconnect', 'commit-failure'])
+  test(`an unsent command joins a reading that becomes due before dispatch: ${change}`, async t => {
+    const { f, sent, guard } = await dueReading(t), abort = new AbortController();
+    let refused = false;
+    const gate = f.holdCommit();
+    const command = f.local.request('ClearChargingProfile', { id: 1 }, { signal: abort.signal, guard: () => !refused && guard() })
+      .then(value => value.status, error => error.code);
+    await gate.entered;
+    f.now = START + 30_000;
+    // Hold the reading's own COMMIT too, after the command's has finished.
+    const admission = f.holdCommit({ fail: change === 'commit-failure' });
+    gate.release(); await admission.entered;
+    assert.deepEqual(sent, [], 'Nothing is sent while its guard is unknown');
+    if (change === 'guard') refused = true;
+    if (change === 'abort') abort.abort();
+    if (change === 'authority') f.revoke();
+    if (change === 'disconnect') {
+      f.client.ws.terminate();
+      const deadline = AbortSignal.timeout(testLatencyLimit(1000));
+      while (f.local.status().transportConnected) await delay(5, undefined, { signal: deadline });
+    }
+    const frame = change === 'native-frame' ? f.client.call('StatusNotification', { connectorId: 1, status: 'SuspendedEVSE',
+      errorCode: 'NoError', timestamp: new Date(f.now).toISOString() }) : null;
+    if (frame) await delay(20);
+    admission.release(); await frame;
+    const result = await command;
+    if (change === 'none') assert.equal(result, 'Accepted');
+    else assert.match(result, /^ocpp-(request-revoked|request-aborted|disconnected|unavailable)$/);
+    assert.deepEqual(sent, change === 'none' ? ['ClearChargingProfile'] : [], 'One dispatch at most');
+  });
+
+test('an acknowledgement waiting for source time admits readings due at that same time', async t => {
+  const { f, guard } = await dueReading(t);
+  // The command's own status shares the report's source second.
+  await f.client.call('StatusNotification', { connectorId: 1, status: 'SuspendedEVSE', errorCode: 'NoError', timestamp: new Date(START + 30_000).toISOString() });
+  const reply = f.local.request('GetCompositeSchedule', { connectorId: 1, duration: 60 }, { guard: () => f.now < START + 30_000 || guard() });
+  await delay(40); f.now = START + 30_000;
+  assert.equal((await reply).status, 'Accepted');
+});
+
 for (const boundary of ['abort', 'close', 'authority', 'reconnect', 'boot', 'expiry', 'commit-failure']) {
   test(`snapshot admission respects ${boundary}`, async t => {
     const f = await fixture(t);
