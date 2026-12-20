@@ -191,5 +191,21 @@ export function sourceFeedHealth({ store, parameters, outdoorCandidates, now }) 
           : time(outcome?.sourceObservedAt, now) };
     });
   }
+  // Stream warnings start with the first report in this run. A meter that was
+  // already silent at startup would otherwise disappear from the warnings.
+  const easee = object(health.easee) && health.easee.status !== 'not-configured' ? health.easee : {};
+  const property = easee.currentReadings?.property, offline = easee.propertyConnection?.online === false;
+  const stale = Array.isArray(property?.qualityIssues) && property.qualityIssues.includes('property_stale');
+  if (object(property) && (offline || property.error || stale)
+    && !parameters?.some(row => row.source === 'easee' && /^property_energy_l[123]$/.test(row.signal))) issues.push({
+    id: 'provider-property-easee', kind: 'provider', label: 'Property electricity', sourceLabel: publicSourceLabel('easee'),
+    sourceRole: null, status: offline ? 'unavailable' : property.error ? 'failed' : 'stale',
+    reason: offline ? 'Easee reports the Equalizer offline. Check its power and network connection.'
+      : property.error ? 'The last check could not obtain usable property readings.'
+        : 'Easee responds, but the Equalizer has not supplied new readings.',
+    policy: null, unit: '', destination: 'provider-property', lastCheckedAt: time(easee.lastAttemptAt, now),
+    sourceObservedAt: time(easee.staleSourceTimes?.property_stale, now),
+    feed: { id: 'property', label: 'Property electricity', sourceLabel: null, status: 'unavailable' },
+  });
   return { feeds, issues, backupChecks, providerDetails };
 }

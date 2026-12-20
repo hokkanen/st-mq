@@ -78,6 +78,9 @@ cache, with REST backup when required readings are unavailable. One connection
 serves the configured Charger 1 and Equalizer; this does not add multiple Easee
 chargers. Streaming and REST share the same token refresh and persistence.
 Schedules, hourly Equalizer configuration and all commands remain on REST.
+Easee keeps returning the Equalizer's last values while the meter is offline, so a
+successful acquisition does not show that the meter works. Source details report the
+stream's online state (250) and its change time separately; an absent state stays unknown.
 Before native schedule mutations and during their readback, the adapter forces
 fresh REST observation reads rather than relying on the stream cache. Original
 measurement timestamps and the existing freshness guards still apply.

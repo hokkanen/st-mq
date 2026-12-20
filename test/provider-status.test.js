@@ -1290,3 +1290,17 @@ test('native control readiness and exclusive cloud handover are pending rather t
     assert.doesNotMatch(group.localConnection.detail, /cloud schedules.*unchanged|schedules.*still use.*cloud/);
   }
 });
+
+test('an offline Equalizer is named separately from successful Easee downloads', () => {
+  const health = { status: 'degraded', lastSuccessAt: now, stream: { state: 'connected' },
+    currentReadings: { property: { qualityIssues: ['property_stale'] } }, staleSourceTimes: { property_stale: now - 5 * 3_600_000 } };
+  const offline = describeProvider('easee', { ...health, propertyConnection: { online: false, changedAt: now - 3_600_000 } }, options);
+  assert.ok(offline.detail.includes(`Easee reports the Equalizer offline since ${options.formatTime(now - 3_600_000)}. Property readings are its last reported values.`), offline.detail);
+  assert.equal(offline.attention, true);
+  const recent = describeProvider('easee', { ...health, status: 'ok', currentReadings: { property: { qualityIssues: [] } },
+    propertyConnection: { online: false, changedAt: null } }, options);
+  assert.equal(recent.state, 'Needs attention');
+  assert.match(recent.detail, /Easee reports the Equalizer offline\. /);
+  for (const propertyConnection of [undefined, null, { online: null }, { online: true, changedAt: now }])
+    assert.doesNotMatch(describeProvider('easee', { ...health, propertyConnection }, options).detail, /offline/);
+});

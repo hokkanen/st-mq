@@ -322,6 +322,7 @@ export function startProviders({ engine, store, config, clock = Date.now, http,
   function streamHealth() {
     health.easee.localOcpp = devices.localOcppStatus?.() ?? null;
     health.easee.deviceTransports = devices.deviceTransports?.() ?? null;
+    health.easee.propertyConnection = devices.propertyConnection?.() ?? null;
     const stream = devices.streamStatus?.();
     if (stream) {
       health.easee.stream = stream;

@@ -819,6 +819,11 @@ function describeEasee(health, { now, formatTime }) {
   const sentences = [Number.isFinite(success)
     ? `Last successful ${acquisition} ${formatTime(success)}.` : `No successful ${acquisition} recorded.`];
   if (streamDetail) sentences.push(streamDetail);
+  const meterOffline = groups.includes('property') && health.propertyConnection?.online === false;
+  if (meterOffline) {
+    const since = health.propertyConnection.changedAt;
+    sentences.push(`Easee reports the Equalizer offline${Number.isSafeInteger(since) && since > 0 && since <= now ? ` since ${formatTime(since)}` : ''}. Property readings are its last reported values. Check its power and network connection.`);
+  }
   const sentence = (subject, text) => sentences.push(`${subject}: ${text.replace(/^./, value => value.toUpperCase())}`);
   const addIssues = (flags, subject) => {
     for (const flag of currentFlags(flags)) {
@@ -847,7 +852,7 @@ function describeEasee(health, { now, formatTime }) {
     sentence(sharedScope, health.nextAttemptAt > now ? `Next download ${formatTime(health.nextAttemptAt)}.` : 'Download is due.');
   }
   const flags = groups.flatMap(key => scopedCurrentFlags(health.currentReadings[key].qualityIssues));
-  const needsAttention = flags.some(flag => flag !== 'charger_stale');
+  const needsAttention = meterOffline || flags.some(flag => flag !== 'charger_stale');
   const onlyInformational = !needsAttention && !health.error && !scopedError
     && groups.length > 0;
   const attention = Boolean(needsAttention || health.error || scopedError || health.status === 'error'

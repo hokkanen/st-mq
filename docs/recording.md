@@ -1787,7 +1787,10 @@ unit, status, reason, source-observation time, polling-attempt time and details 
 inside its item's evidence disclosure. Provider chains share one logical item.
 Observed/usable counts describe measurement streams, not all configured sources:
 a never-seen measurement can be absent, while a concrete provider request failure
-can still appear without any recorded measurement. Provider diagnostics contribute
+can still appear without any recorded measurement. A configured Equalizer that Easee
+reports offline, or that supplies no new property readings, therefore remains listed as
+**Property electricity** after a restart. Its own measurement warnings replace that item
+once this run has observed property energy. Provider diagnostics contribute
 to the affected item count and do not inflate measurement counts. Source checks retain their own timestamps; unchanged readings and
 open energy intervals need no new observation rows. Storage health separately dates
 the last successful storage write, which can save settings or events as well as

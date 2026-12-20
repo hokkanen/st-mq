@@ -371,6 +371,8 @@ below describe the complete transition from 0.7.5 to 0.9.5.
 - SQLite-backed charts add quantity-specific views, recorded model-coefficient
   histories and source/coverage details. Background chart work and bounded
   history reads preserve responsiveness and source gaps.
+- Electricity source details say when Easee reports the Equalizer offline. A meter
+  that was already silent before a restart stays in the attention list.
 - Source health separates current feed availability from primary/backup provider
   readiness for outdoor temperature, weather and electricity prices. Cached
   readings and reconnects do not create fresh evidence.

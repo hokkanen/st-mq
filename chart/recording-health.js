@@ -43,6 +43,7 @@ const sourceDestinations = {
   'provider-outdoor': ['provider-main-temperatures-details', 'Outdoor feed details'],
   'provider-weather': ['provider-main-temperatures-details', 'Weather feed details'],
   'provider-market': ['provider-market-details', 'Published price feed details'],
+  'provider-property': ['provider-electricity-details', 'Electricity source details'],
 };
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
 const tone = state => ['write-failed', 'writer-unavailable', 'critical', 'failed', 'stalled'].includes(state) ? 'critical'

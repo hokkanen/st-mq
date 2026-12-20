@@ -540,3 +540,25 @@ test('provider routes live charger state into charging runtime', async t => {
   f.stream.options.onObservation(EQUALIZER, { ...event, id: 31 });
   assert.equal(received.length, 1);
 });
+
+test('Equalizer connection state is published apart from successful acquisition and stays unknown without evidence', async t => {
+  let online = null;
+  const f = providerFixture(t, connections().easee, {});
+  await f.providers.close();
+  f.providers = startProviders({ engine: f.engine, store: f.store, config: { dataDir: tmpdir(), connections: { easee: connections().easee } },
+    http: { json: async () => { throw new Error('unexpected request'); }, close() {} }, automatic: false, clock: () => f.now,
+    streamFactory: options => ({ ...f.stream.factory(options), evidence: () => ({ online }) }) });
+  const changed = START - MINUTE;
+  f.stream.publish(CHARGER);
+  f.stream.publish(EQUALIZER, observations(EQUALIZER).map(row => row.id === 250
+    ? { ...row, value: false, timestamp: new Date(changed).toISOString() } : row));
+  await f.poll(START + 1);
+  assert.equal(f.health().propertyConnection, null);
+  online = false;
+  await f.poll(START + 15_001);
+  assert.deepEqual(f.health().propertyConnection, { online: false, changedAt: changed });
+  assert.equal(f.health().lastSuccessAt, START + 15_001, 'cached values still download successfully');
+  online = true;
+  await f.poll(START + 30_001);
+  assert.deepEqual(f.health().propertyConnection, { online: true, changedAt: null }, 'an older offline row does not date recovery');
+});

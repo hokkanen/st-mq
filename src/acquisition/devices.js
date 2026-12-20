@@ -992,6 +992,14 @@ export function createDeviceProviders({ connections = {}, http, tokenStore, cloc
         stream.snapshot(device.id, device.ids, { requiredIds: device.requiredIds }) !== null));
     },
     streamStatus() { return stream?.status() ?? null; },
+    // The Equalizer's own connection to Easee cloud. A working account stream
+    // keeps returning its last readings, so it does not prove the meter is online.
+    propertyConnection() {
+      const online = supplied(easee.equalizer_id) ? stream?.evidence?.(easee.equalizer_id, [250])?.online ?? null : null;
+      if (online === null) return null;
+      const row = stream.snapshot(easee.equalizer_id, [250])?.[0];
+      return { online, changedAt: row && [true, 1, 'true', '1'].includes(row.value) === online ? sourceTime(row.timestamp) : null };
+    },
     localOcppStatus(options) { return { ...local.status(), controlTransport: controlBackend === 'native' ? 'ocpp' : controlBackend,
       startPermission: structuredClone(nativeStartPermissionStatus),
       startAdmission: structuredClone(nativeStartAdmission), startPermissionChange: structuredClone(nativeStartPermissionChange),

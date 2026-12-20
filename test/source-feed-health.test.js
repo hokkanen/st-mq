@@ -565,3 +565,33 @@ test('a provider success without a valid completion clock cannot claim a complet
   const backup = result.providerDetails.market.find(row => row.sourceRole === 'backup');
   assert.equal(backup.status, 'unknown'); assert.equal(backup.lastCheckedAt, null);
 });
+
+test('a silent Equalizer stays in the attention list when this run never observed property energy', async t => {
+  const property = (qualityIssues, error = null) => ({ status: 'degraded', lastAttemptAt: NOW - 5_000, lastSuccessAt: NOW - 5_000,
+    staleSourceTimes: { property_stale: NOW - 5 * HOUR }, currentReadings: { property: { qualityIssues, error, lastSuccessAt: NOW - 5_000 } } });
+  for (const [title, easee, status, reason] of [
+    ['old readings', property(['property_stale']), 'stale', /has not supplied new readings/],
+    ['offline', { ...property(['property_stale']), propertyConnection: { online: false, changedAt: NOW - 5 * HOUR } }, 'unavailable', /reports the Equalizer offline/],
+    ['failed request', property([], 'HTTP-503'), 'failed', /could not obtain usable property readings/],
+    ['healthy', { ...property([]), propertyConnection: { online: true, changedAt: NOW - HOUR } }, null],
+    ['unknown connection', { ...property([]), propertyConnection: null }, null],
+    ['charger only', { status: 'ok', currentReadings: { charger: { qualityIssues: ['charger_stale'], error: null } } }, null],
+    ['not configured', { ...property(['property_stale']), status: 'not-configured' }, null],
+  ]) await t.test(title, async () => {
+    const fixture = createSourceHealthFixture({ garage: 'fresh', providerHealth: { easee } });
+    try {
+      const health = await fixture.status(), groups = health.recording.sources.groups;
+      assert.equal(health.attention.some(item => item.id === 'recording-sources'), status !== null);
+      if (!status) { assert.deepEqual(groups, []); return; }
+      assert.deepEqual(groups.map(group => [group.id, group.label, group.status]), [['feed-property', 'Property electricity', 'unavailable']]);
+      const [issue] = groups[0].issues;
+      assert.equal(issue.status, status); assert.match(issue.reason, reason);
+      assert.equal(issue.lastCheckedAt, NOW - 5_000, 'the check clock is not presented as a reading time');
+      assert.equal(issue.sourceObservedAt, NOW - 5 * HOUR);
+      const states = { 'providers:health': { easee } };
+      const observed = sourceFeedHealth({ store: { getState: key => states[key] }, now: NOW,
+        parameters: [{ source: 'easee', signal: 'property_energy_l1' }] });
+      assert.deepEqual(observed.issues, [], 'the observed measurement owns its warning');
+    } finally { await fixture.close(); }
+  });
+});
