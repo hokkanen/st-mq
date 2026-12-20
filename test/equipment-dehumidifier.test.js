@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/storage/store.js';
 import { equipmentConfiguration } from '../src/acquisition/equipment-config.js';
+import { validateSavedCaravanTargetHumidity } from '../src/domain/caravan-target-humidity.js';
 import { createEquipmentCapture } from '../src/acquisition/equipment.js';
 
 const INITIAL = Date.parse('2026-09-21T10:00:00Z');
@@ -14,19 +15,19 @@ const capabilities = { power: ['off', 'on'], mode: ['auto', 'dehumidify', 'heate
   swing: ['fixed_90', 'fixed_45', 'oscillate'] };
 const defaults = { power: 'off', mode: 'auto', targetHumidity: 55, fanSpeed: 'low', swing: 'fixed_90' };
 function fixture(t, options = {}) {
-  const store = new Store(':memory:'), observations = [], publications = [];
+  const store = options.store ?? new Store(':memory:'), observations = [], publications = [];
   let now = INITIAL, authority = true;
   const settings = equipmentConfiguration({ devices: [device] });
   const capture = createEquipmentCapture({ engine: { clock: () => now, ingest: row => observations.push(row) },
     store, settings, canControl: () => authority, readbackTimeoutMs: 10_000,
-    publish: async (topic, payload, options) => { options.beforePublish?.(); options.onFirstWrite?.(); publications.push({ topic, payload, options }); }, ...options });
+    publish: async (topic, payload, options) => { await options.preparePublish?.(); options.beforePublish?.(); options.onFirstWrite?.(); publications.push({ topic, payload, options }); }, ...options });
   t.after(() => { capture.close(); store.close(); });
   const rawReport = (state, at = now, retain = false) => capture.receive('invented/dehumidifier/state',
     JSON.stringify({ identity: 'a'.repeat(64), capabilities,
       fieldTimestamps: Object.fromEntries(Object.keys(state).filter(key => key !== 'fieldTimestamps').map(key => [key, at])),
       ...state, timestamp: new Date(at).toISOString() }), { retain });
   capture.setConnected(true); capture.confirmSubscriptions(capture.topics);
-  return { capture, observations, publications, rawReport,
+  return { capture, store, observations, publications, rawReport,
     report: (state = {}, at = now, retain = false) => rawReport({ ...defaults, ...state }, at, retain),
     online: (value = 'online', retain = false) => capture.receive(device.mqtt.availability_topic, value, { retain }),
     advance: milliseconds => { now += milliseconds; }, authority: value => { authority = value; },
@@ -166,8 +167,9 @@ test('setting requests enforce supported values, authority and explicit field se
   for (const [setting, value] of [['power', 'on'], ['mode', 'heater'], ['targetHumidity', 80], ['fanSpeed', 'auto'], ['swing', 'fixed_45']]) {
     const previous = f.status().dehumidifier.state;
     await f.command(setting, value);
-    const { beforePublish, beforeWrite, onFirstWrite, signal, recordingContext, recordingKind, recordingDeadlineExpired, ...flags } = f.publications.at(-1).options;
+    const { beforePublish, beforeWrite, onFirstWrite, preparePublish, signal, recordingContext, recordingKind, recordingDeadlineExpired, ...flags } = f.publications.at(-1).options;
     assert.equal(typeof beforeWrite, 'function'); assert.equal(typeof onFirstWrite, 'function');
+    assert.equal(typeof preparePublish, setting === 'targetHumidity' ? 'function' : 'undefined', 'Only a target humidity is saved before dispatch');
     assert.equal(recordingContext, 'caravan-command'); assert.equal(recordingKind, 'mutation');
     assert.equal(typeof recordingDeadlineExpired, 'function');
     assert.equal(typeof beforePublish, 'function'); assert(signal instanceof AbortSignal);
@@ -407,4 +409,108 @@ test('physical replacement clears the prior history boundary before its first fr
     'Fresh evidence for the replacement is allowed at the time its separate replacement gap was recorded');
   assert.equal(f.observations.at(-1).raw.identity, 'b'.repeat(64));
   assert.equal(f.status().dehumidifier.runningState, 'off');
+});
+
+const TARGET_KEY = 'equipment:dehumidifier-target-humidity:v1:caravan_dehumidifier';
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const targets = f => f.publications.map(row => JSON.parse(row.payload).targetHumidity);
+const lost = f => f.store.events().filter(row => row.type === 'caravan-target-humidity-lost');
+async function selected(t, options) {
+  const f = fixture(t, options); f.online(); f.report();
+  await f.command('targetHumidity', 60);
+  f.advance(1000); f.report({ targetHumidity: 60 }); await settle();
+  f.advance(120_000); f.report({ targetHumidity: 60 }); await settle();
+  assert.deepEqual(targets(f), [60]); assert.equal(f.status().dehumidifier.savedTargetHumidity, 60);
+  return f;
+}
+
+test('a native humidity target change is set back at once to the last ST-MQ selection, with the appliance on or off', async t => {
+  for (const power of ['off', 'on']) {
+    const f = await selected(t);
+    f.report({ power, targetHumidity: 30 }, INITIAL + 121_001); await settle();
+    assert.deepEqual(targets(f), [60], 'A report that cannot be fresh yet sends nothing');
+    f.advance(1000); f.report({ power, targetHumidity: 30 }); await settle();
+    assert.deepEqual(targets(f), [60, 60]);
+    assert.equal(f.status().dehumidifier.operation.origin, 'target-humidity');
+    assert.deepEqual(lost(f).map(row => [row.payload.targetHumidity, row.payload.reportedHumidity, row.payload.power]), [[60, 30, power]]);
+    f.advance(1000); f.report({ power, targetHumidity: 60 }); await settle();
+    assert.equal(f.status().dehumidifier.operation.status, 'observed');
+    f.advance(1000); f.report({ power: 'on', fanSpeed: 'high', targetHumidity: 60 }); await settle();
+    assert.equal(f.publications.length, 2, 'Fan and power choices are not held');
+  }
+});
+
+test('without an ST-MQ selection the native humidity target is left alone', async t => {
+  const f = fixture(t); f.online(); f.report({ targetHumidity: 60 });
+  f.advance(1000); f.report({ targetHumidity: 30 }); f.capture.tick(); await settle();
+  assert.deepEqual(f.publications, []); assert.equal(f.store.getState(TARGET_KEY), null);
+  assert.equal(f.status().dehumidifier.savedTargetHumidity, null);
+});
+
+test('a refused target is retried each minute five times, then every ten minutes, as one recorded change', async t => {
+  const f = await selected(t), sentAt = [];
+  for (let second = 0; second < 1800; second += 10) {
+    f.advance(10_000); const before = f.publications.length;
+    f.report({ targetHumidity: 30 }); f.capture.tick(); await settle();
+    if (f.publications.length > before) sentAt.push(second + 10);
+  }
+  assert.equal(f.publications.length - 1, sentAt.length);
+  assert.deepEqual(sentAt, [10, 70, 130, 190, 250, 310, 910, 1510]);
+  assert.equal(lost(f).length, 1);
+});
+
+test('a target that is accepted and lost repeatedly cannot cause a rapid command loop', async t => {
+  const f = await selected(t);
+  for (let second = 0; second < 600; second += 10) {
+    f.advance(5000); f.report({ targetHumidity: 30 }); await settle();
+    f.advance(5000); f.report({ targetHumidity: 60 }); await settle();
+  }
+  assert(f.publications.length - 1 <= 7, `${f.publications.length - 1} corrections in ten minutes`);
+  f.advance(120_000); f.report({ targetHumidity: 60 }); await settle();
+  f.advance(600_000); f.capture.tick(); f.online(); f.report({ targetHumidity: 60 }); await settle();
+  const before = f.publications.length;
+  f.advance(1000); f.report({ targetHumidity: 35 }); await settle();
+  assert.equal(f.publications.length, before + 1, 'A target that held regains immediate correction');
+});
+
+test('a saved target survives restart, needs authority and fresh evidence, and never transfers to another appliance', async t => {
+  const store = new Store(':memory:');
+  const first = await selected(t, { store }); first.capture.close();
+  const f = fixture(t, { store });
+  f.advance(130_000); f.report({ targetHumidity: 30 }); await settle();
+  assert.deepEqual(f.publications, [], 'An unavailable appliance receives nothing');
+  f.online(); f.authority(false); f.advance(1000); f.report({ targetHumidity: 30 }); await settle();
+  assert.deepEqual(f.publications, []);
+  f.authority(true); f.advance(1000); f.report({ targetHumidity: null }); await settle();
+  assert.deepEqual(f.publications, [], 'An unknown target is not a change');
+  f.advance(1000); f.report({ targetHumidity: 30, identity: 'b'.repeat(64) }); await settle();
+  assert.deepEqual(f.publications, []); assert.equal(f.status().dehumidifier.savedTargetHumidity, null);
+  f.advance(1000); f.report({ targetHumidity: 30 }); await settle();
+  assert.deepEqual(targets(f), [60]);
+});
+
+test('a new selection replaces the saved target before dispatch and a failed save sends nothing', async t => {
+  const f = await selected(t);
+  await f.command('targetHumidity', 45);
+  assert.equal(f.store.getState(TARGET_KEY).targetHumidity, 45);
+  f.advance(61_000); f.report({ targetHumidity: 60 }); f.capture.tick(); await settle();
+  assert.deepEqual(targets(f), [60, 45, 45]); assert.equal(lost(f).length, 0, 'An unconfirmed selection is not a lost target');
+  f.advance(1000); f.report({ targetHumidity: 45 }); await settle();
+  const setState = f.store.setState.bind(f.store);
+  f.store.setState = (key, value) => { if (key === TARGET_KEY) throw new Error('Synthetic target save failure'); return setState(key, value); };
+  await assert.rejects(f.command('targetHumidity', 50));
+  f.store.setState = setState;
+  assert.deepEqual(targets(f), [60, 45, 45]); assert.equal(f.status().dehumidifier.savedTargetHumidity, 45);
+  assert.equal(f.store.getState(TARGET_KEY).targetHumidity, 45);
+});
+
+test('a malformed saved target is rejected before control starts', t => {
+  const store = new Store(':memory:'); t.after(() => store.close());
+  for (const value of [{ identity: 'a'.repeat(64), signature: 'b'.repeat(64), targetHumidity: 33 },
+    { identity: 'a'.repeat(64), targetHumidity: 60 }, 60]) {
+    store.setState(TARGET_KEY, value);
+    assert.throws(() => createEquipmentCapture({ engine: { clock: () => INITIAL, ingest() {} }, store,
+      settings: equipmentConfiguration({ devices: [device] }), publish: async () => {} }), /target humidity is invalid/);
+    assert.throws(() => validateSavedCaravanTargetHumidity(store.db), /existing database was not changed/);
+  }
 });

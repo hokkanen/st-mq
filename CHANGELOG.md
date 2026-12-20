@@ -307,6 +307,8 @@ below describe the complete transition from 0.7.5 to 0.9.5.
 - Caravan monitoring and supported native dehumidifier controls use a Home
   Assistant MQTT bridge. Automatic power has independent permission and
   temperature thresholds; native shutdown and restart timing remain protected.
+  ST-MQ keeps the last target humidity selected in it and sets a different
+  native target back, including after changes on the appliance or in another app.
   The pinned Tuya Local adapter preserves observation clocks, and an optional
   update guard restores reviewed compatible updates and the custom device profile.
 

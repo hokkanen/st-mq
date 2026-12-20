@@ -200,6 +200,7 @@ A successful publish or native service response is not confirmation: the control
 waits for a matching independently received datapoint clocked at or after the
 request. It does not record
 requested settings as actual observations or retry old commands after reconnect.
+A [saved target humidity](#saved-target-humidity) is corrected with new requests.
 Manual controls respect the existing master-control and read-only slave restrictions.
 Brief observation-storage backlogs wait within the original command deadline.
 Before dispatch, the controller checks current authority, appliance identity,
@@ -216,6 +217,36 @@ a matching device report. If confirmation fails, it identifies the known cause:
 uncertain command delivery, lost feedback or no matching report before the
 deadline. An unconfirmed result does not establish whether the setting changed;
 check the current reported setting before trying again.
+
+<a id="saved-target-humidity"></a>
+
+## Saved target humidity
+
+The DESD8LW can return to 30% on its own. ST-MQ therefore keeps the last target
+humidity selected through its dashboard or API. The owner approved this on
+2026-12-20 as an exception to preserving independent native choices: a different
+target is set back whether the appliance, its panel, the Tuya app or Home
+Assistant changed it. To use another target, select it in ST-MQ. Fan speed and
+power are not held this way.
+
+The selection is saved before its command is sent; if it cannot be saved, no
+command is sent. It survives restart and paired handover, and belongs to one
+appliance identity and connection, so a replacement appliance does not inherit it.
+Until a target has been selected, ST-MQ sets nothing back.
+
+The master compares each fresh native report with the saved target while the
+appliance is On or Off. A different reported target is corrected at once. If it
+does not hold, ST-MQ retries every minute up to five times and then every ten
+minutes. Corrections wait for a pending command, the power check and its
+restoration, and need the usual authority, identity and fresh reports. An
+unknown target is not treated as a change, and nothing is sent while the
+appliance is unavailable. A correction uses the normal humidity command and
+its confirmation rules; it never replays an old request.
+
+The card shows the saved target and whether the device reports it. The event log
+records each selection and, once per observed change, the reported target and
+power. It does not record retries or establish what changed the setting. Target
+humidity remains a live setting, not a recorded data series.
 
 ## Automatic power and Caravan location check
 
@@ -438,7 +469,7 @@ watts and is never extended past its original interval. Missing or invalid
 evidence stays unavailable; a historical total is never relabeled as today's zero.
 
 The appliance shows its recorded combined Off/Low/Medium/High setting and original
-report time. Saved Automatic power and temperature thresholds appear separately
+report time. Saved Automatic power, temperature thresholds and target humidity appear separately
 as recorded dashboard choices, bound to the recorded appliance identity. They do
 not establish current automatic activity, native readiness or recording qualification.
 Native command controls and settings that were never recorded remain absent.

@@ -15,6 +15,7 @@ import { TEMPERATURE_SENSORS } from '../domain/indoor-sensors.js';
 import { CARAVAN_DEHUMIDIFIER_STATES } from '../domain/history-series.js';
 import { canonicalEquipmentTemperature } from '../acquisition/equipment-config.js';
 import { recordedCaravanEnergy } from '../acquisition/shelly-energy.js';
+import { caravanTargetHumidityKey, validateCaravanTargetHumidity } from '../domain/caravan-target-humidity.js';
 import { validCaravanTemperatureControl } from '../domain/caravan-temperature-control.js';
 
 const reason = 'Read-only view. Recorded values are available; live equipment state and controls are unavailable.';
@@ -127,8 +128,11 @@ function equipmentSnapshot(config, read, snapshot) {
         const valid = !saved.error && policy && Object.keys(policy).sort().join(',') === 'identity,settings,signature'
           && digest(policy.signature) && digest(policy.identity) && policy.identity === state?.identity
           && validCaravanTemperatureControl(policy.settings);
+        let target = null;
+        try { target = validateCaravanTargetHumidity(snapshotState(snapshot, caravanTargetHumidityKey(device.id)).value); } catch { /* An unreadable choice is omitted, never guessed. */ }
         extra.recordedSettings = { recorded: true, readOnly: true, snapshotAt,
           temperatureControl: valid ? copy(policy.settings) : null,
+          ...(target && target.identity === state?.identity ? { targetHumidity: target.targetHumidity } : {}),
           ...(valid ? {} : { error: 'Saved Automatic power settings are unavailable for the recorded appliance.' }) };
       }
     }

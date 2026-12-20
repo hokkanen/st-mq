@@ -109,7 +109,7 @@ for (const type of ['mqtt-error', 'mqtt-ha-error', 'mqtt-offline', 'mqtt-ha-offl
     'The application recorded an acquisition problem. Current source health is shown on the dashboard.', { severity: 'warning', evidence: 'Recorded acquisition diagnostic' }];
 }
 DEFINITIONS['mqtt-connected'] = ['system', 'MQTT connection established', 'The MQTT transport connected. Individual subscriptions and device readiness are checked separately.', { evidence: 'Transport connection' }];
-export const GENERAL_EVENT_TYPES = Object.freeze([...Object.keys(DEFINITIONS), 'decision', 'heating-phase-changed', 'heating-automation-changed', 'heating-pause-changed', 'heating-pause-ended', 'occupancy-changed', 'occupancy-expired', 'charging-control-changed', 'caravan-control-changed', 'heating-recovery-start']);
+export const GENERAL_EVENT_TYPES = Object.freeze([...Object.keys(DEFINITIONS), 'decision', 'heating-phase-changed', 'heating-automation-changed', 'heating-pause-changed', 'heating-pause-ended', 'occupancy-changed', 'occupancy-expired', 'charging-control-changed', 'caravan-control-changed', 'caravan-target-humidity-changed', 'caravan-target-humidity-lost', 'heating-recovery-start']);
 
 export function presentGeneral(type, payload) {
   const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
@@ -240,6 +240,15 @@ export function presentGeneral(type, payload) {
     const thresholdOnly = typeof p.enabled === 'boolean' && p.previous?.enabled === p.enabled;
     out = fixed('caravan', thresholdOnly ? 'Caravan power thresholds changed' : p.enabled === true ? 'Caravan Automatic power enabled' : p.enabled === false ? 'Caravan Automatic power disabled' : 'Caravan control choice recorded', 'The durable Caravan dashboard choice was recorded. This is separate from appliance state and recording readiness.', { evidence: 'Saved instruction' });
     out.details.push(...detail('Switch off at', reading(p.offAtC, '°C')), ...detail('Switch on at', reading(p.onAtC, '°C')));
+  }
+  if (type === 'caravan-target-humidity-changed') {
+    out = fixed('caravan', 'Caravan target humidity saved', 'The target humidity selected through ST-MQ was saved and is kept on the appliance. This is separate from the reported setting.', { evidence: 'Saved instruction' });
+    out.details.push(...detail('Target humidity', reading(p.targetHumidity, '%')), ...detail('Previous saved target', reading(p.previous, '%')));
+  }
+  if (type === 'caravan-target-humidity-lost') {
+    out = fixed('caravan', 'Caravan target humidity changed outside ST-MQ', 'The appliance reported a different target humidity, so ST-MQ started setting the saved target back. What changed it is not known.', { evidence: 'Native setting observation' });
+    out.details.push(...detail('Saved target', reading(p.targetHumidity, '%')), ...detail('Reported target', reading(p.reportedHumidity, '%')),
+      ...detail('Reported power', lookup({ on: 'On', off: 'Off' }, p.power)));
   }
   const why = reason(p.reason); if (why) out.details.push(...detail('Reason', why));
   const cause = heatingErrorCode(p.code); if (cause) out.details.push(...detail('Recorded cause', heatingErrorMessage(cause)));

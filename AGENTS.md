@@ -143,6 +143,10 @@ changes. Fresh readback, acknowledgement and physical proof remain distinct.
 The owner-approved 2026-10-31 [Shelly reboot recovery exception](docs/charging/execution-and-recovery.md#shelly-charger-reboots)
 retains a saved connected session across a confirmed same-device reboot without
 contrary evidence, accepting an unreported cable swap or native action in that gap.
+Under the owner-approved 2026-12-20 amendment, the master sets a different native
+[Caravan target humidity](docs/caravan-dehumidifier.md#saved-target-humidity) back
+to the last value selected through ST-MQ, including after independent native
+changes. No other native setting is held this way.
 A coding request does not authorize deployment, household probing or live commands;
 honor applicable authorization already given. Details:
 [pairing](docs/pairing.md), [control/restoration](docs/learning-and-control.md),

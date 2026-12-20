@@ -17,6 +17,7 @@ import { previousEnergyAudit, checkEnergyAudit } from './energy-audit.js';
 import { assertCurrentChargingSessionCheck } from '../app/charging-session-checks.js';
 import { validateSavedChargingState } from '../charging/saved-state.js';
 import { validateSavedCaravanPowerTiming } from '../domain/caravan-power-timing.js';
+import { validateSavedCaravanTargetHumidity } from '../domain/caravan-target-humidity.js';
 import { validateSavedCaravanQualification } from '../domain/caravan-qualification.js';
 import { createDatabaseBackup } from './backup.js';
 import { decodeCycleWorking } from '../domain/cycle-working-state.js';
@@ -195,6 +196,7 @@ export function validateCurrentDatabase(db, { full = false, readOnly = false, on
   }
   validateSavedChargingState(db);
   validateSavedCaravanPowerTiming(db);
+  validateSavedCaravanTargetHumidity(db);
   validateSavedCaravanQualification(db);
 }
 

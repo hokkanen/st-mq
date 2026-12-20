@@ -683,6 +683,21 @@ test('dehumidifier controls follow reported capabilities and automatic power rej
   assert.equal(await actions.dehumidifier(device.id, 'fanSpeed', 'medium'), false, 'Missing capabilities cannot grant controls');
 });
 
+test('dehumidifier card states the saved humidity target and whether the device reports it', () => {
+  const device = dehumidifier(true), document = equipmentDocument();
+  const current = status({ equipment: { devices: [device] } });
+  const panel = createEquipmentPanel({ document, request: async () => current });
+  const text = saved => {
+    device.dehumidifier.savedTargetHumidity = saved; panel.update(current);
+    return deviceNode(document, 'garage-equipment-readings', 'caravan').querySelector('.caravan-humidity-target').textContent;
+  };
+  device.dehumidifier.state.targetHumidity = 30;
+  assert.match(text(null), /Select a target humidity here/);
+  assert.match(text(60), /Saved target 60 %, but the device reports 30 %\. ST-MQ is setting it back\./);
+  device.dehumidifier.probeBusy = true; assert.match(text(60), /after the power check/);
+  device.dehumidifier.state.targetHumidity = 60; assert.match(text(60), /keeps the target humidity at 60 %\. Changes made elsewhere are set back/);
+});
+
 test('automatic power edits validate hysteresis, preserve draft through polling and save explicit device intent', async () => {
   const device = dehumidifier(true), calls = [], document = equipmentDocument();
   device.dehumidifier.temperatureControl = { configured: true, enabled: true, canEdit: true, offAtC: 1, onAtC: 2,

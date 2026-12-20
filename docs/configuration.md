@@ -718,7 +718,9 @@ and its OFF/ON thresholds are durable application choices bound to the
 configured appliance and Shelly BLU connection. Their initial values are
 enabled, 1°C OFF and 2°C ON; configuration owns only the sensor/actuator
 wiring. Disabling Automatic power exposes manual native power without
-disabling the independent native On/Off power test. Dehumidifier state
+disabling the independent native On/Off power test. The last
+[target humidity](caravan-dehumidifier.md#saved-target-humidity) selected in ST-MQ
+is another durable choice; it has no configured default. Dehumidifier state
 recording requires the Caravan meter to show a corresponding rise and fall;
 humidity is not required. The test temporarily owns native power and durably
 restores its previous setting before ordinary control resumes. A failed or

@@ -248,6 +248,12 @@ test('saved phase, waiting receipts, diagnostic recovery and threshold changes p
   assert.equal(recovered.severity, 'info'); assert.match(recovered.title, /recovered/);
   const thresholds = presentGeneral('caravan-control-changed', { enabled: true, offAtC: 5, onAtC: 8, previous: { enabled: true, offAtC: 4, onAtC: 7 } });
   assert.equal(thresholds.title, 'Caravan power thresholds changed');
+  const target = presentGeneral('caravan-target-humidity-changed', { targetHumidity: 60, previous: null });
+  assert.deepEqual(target.details.find(row => row.label === 'Target humidity'), { label: 'Target humidity', value: '60 %' });
+  assert.equal(target.details.some(row => row.label === 'Previous saved target'), false);
+  const lost = presentGeneral('caravan-target-humidity-lost', { targetHumidity: 60, reportedHumidity: 30, power: 'off' });
+  assert.match(lost.summary, /What changed it is not known/);
+  assert.deepEqual(lost.details.slice(0, 3).map(row => row.value), ['60 %', '30 %', 'Off']);
   const simulated = presentCharging({ namespace: 'charging:simulated:session-diagnostics', charger_id: 'charger1', report_id: 'a'.repeat(64) }, { kind: 'physical', code: 'charging-started', powerKw: 7 });
   assert.equal(simulated.evidence, 'Simulation'); assert.match(simulated.summary, /not physical device evidence/);
 });

@@ -70,6 +70,8 @@ export function createCaravanContents({ document, actions, blocked, readingsFor,
   const state = make('p', '', 'caravan-section-status caravan-appliance-state');
   const stateValue = make('strong'), stateRecent = make('span', '', 'muted'); state.append(stateValue, stateRecent);
   const controls = make('div', '', 'caravan-dehumidifier-controls');
+  const humidityTarget = make('p', '', 'muted caravan-control-help caravan-humidity-target');
+  humidityTarget.setAttribute('data-admin-only', '');
   const help = make('p', '', 'muted caravan-control-help'), result = make('p', '', 'equipment-control-result');
   const recordingPanel = make('div', '', 'caravan-recording-panel');
   const recording = make('div', '', 'caravan-recording'), recordingState = make('strong'), recordingDetail = make('span');
@@ -225,8 +227,8 @@ export function createCaravanContents({ document, actions, blocked, readingsFor,
   const recordedPolicy = make('details', '', 'caravan-recorded-policy');
   const recordedPolicyValues = make('dl', '', 'equipment-readings');
   const recordedPolicyHelp = make('p', 'Saved dashboard choices from the recorded snapshot. These do not confirm current automatic activity.', 'caravan-control-help');
-  recordedPolicy.append(make('summary', 'Saved Automatic power · Recorded'), recordedPolicyValues, recordedPolicyHelp);
-  dehumidifier.append(heading('Dehumidifier', model), state, controls, access, help, result, policyDetails, recordingPanel, recordedPolicy);
+  recordedPolicy.append(make('summary', 'Saved settings · Recorded'), recordedPolicyValues, recordedPolicyHelp);
+  dehumidifier.append(heading('Dehumidifier', model), state, controls, access, help, humidityTarget, result, policyDetails, recordingPanel, recordedPolicy);
 
   function airReadings(root, rows, nodes, primary) {
     for (const row of rows) {
@@ -267,6 +269,7 @@ export function createCaravanContents({ document, actions, blocked, readingsFor,
     recordedPolicy.hidden = !readOnly || !appliance.recordedSettings;
     access.hidden = readOnly; result.hidden = readOnly;
     if (readOnly) {
+      humidityTarget.hidden = true;
       const row = readingsFor(appliance).find(row => row.signal === 'caravan_dehumidifier_state');
       model.textContent = appliance.model ?? 'Dehumidifier';
       stateValue.textContent = row?.recorded ? row.value === 'Off' ? 'Off · recorded' : `On · ${row.value} fan · recorded` : 'Recorded state unavailable';
@@ -283,6 +286,7 @@ export function createCaravanContents({ document, actions, blocked, readingsFor,
         ['Automatic power', saved.temperatureControl.enabled ? 'Enabled' : 'Disabled'],
         ['Off at', `${saved.temperatureControl.offAtC} °C`], ['On at', `${saved.temperatureControl.onAtC} °C`],
       ]) recordedPolicyValues.append(make('dt', label), make('dd', value));
+      if (Number.isFinite(saved?.targetHumidity)) recordedPolicyValues.append(make('dt', 'Target humidity'), make('dd', `${saved.targetHumidity} %`));
       recordedPolicyHelp.textContent = saved?.error ?? 'Saved dashboard choices from the recorded snapshot. These do not confirm current automatic activity.';
       return;
     }
@@ -320,6 +324,12 @@ export function createCaravanContents({ document, actions, blocked, readingsFor,
       select.value = live && dehumidifierValueAllowed(setting, reported[setting]) ? String(reported[setting]) : '';
       select.disabled = !allowed || !supported.length;
     }
+    const savedTarget = device.savedTargetHumidity, reportedTarget = live ? reported.targetHumidity : null;
+    humidityTarget.hidden = settingFields.get('targetHumidity').hidden;
+    setText(humidityTarget, !Number.isFinite(savedTarget) ? 'Select a target humidity here and ST-MQ will keep it.'
+      : !Number.isFinite(reportedTarget) ? `ST-MQ keeps the target humidity at ${savedTarget} %.`
+        : reportedTarget === savedTarget ? `ST-MQ keeps the target humidity at ${savedTarget} %. Changes made elsewhere are set back.`
+          : `Saved target ${savedTarget} %, but the device reports ${reportedTarget} %. ST-MQ is setting it back${device.probeBusy ? ' after the power check' : ''}.`);
     power.hidden = !(device.capabilities?.power?.length);
     powerHelp.hidden = !automaticPower;
     powerButtons.setAttribute('aria-describedby', powerHelp.hidden ? help.id : `${powerHelp.id} ${help.id}`);

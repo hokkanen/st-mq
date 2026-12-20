@@ -359,6 +359,7 @@ test('current operational checkpoints stay distinct from retained measurements a
     [`voltage:estimate:providers`, 'state-voltage'],
     [`equipment:caravan-probe-restoration:v1:${marker}:identity`, 'state-caravan-restoration'],
     [`equipment:dehumidifier-temperature-control:v1:${marker}`, 'state-caravan-temperature-control'],
+    [`equipment:dehumidifier-target-humidity:v1:${marker}`, 'state-caravan-target-humidity'],
     [`equipment:caravan-power-timing:v1:${marker}:identity:route`, 'state-caravan-power-timing'],
     ['pair:mqtt-source-context', 'state-pair-mqtt'],
     ['backup:metadata', 'state-backup'],

@@ -980,7 +980,8 @@ unobserved chart options or mix exact contacts into the adaptive table.
   recovery records, bounded statistics and overwritten operational state each
   have their own saving rules and retention description.
 - Current state includes phase-voltage estimator checkpoints, Caravan probe
-  power-restoration obligations and device-bound Automatic power choices, and
+  power-restoration obligations, device-bound Automatic power and target humidity
+  choices, and
   paired MQTT source context. Their update dates and current-entry counts are
   separate from retained observation history. Home Automatic/Paused changes and
   scheduled Pause expiry have their own event history; they are permission

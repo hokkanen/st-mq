@@ -1415,3 +1415,23 @@ for (const dispatched of [false, true]) test(`cancelled protective Off preserves
     assert.equal(f.state().operation.status, retained.status);
   } finally { releaseOff(); releaseOn(); await request?.catch(() => {}); await settle(); }
 });
+
+test('a lost humidity target waits for the power check and its restoration', async t => {
+  const f = fixture(t); await f.start({ stable: false, appliance: { targetHumidity: 60 } });
+  const humidity = () => f.sent.filter(row => Object.hasOwn(row, 'targetHumidity')).length;
+  assert.equal(f.state().probeBusy, false);
+  await f.capture.setDehumidifier({ deviceId: 'caravan_dehumidifier', setting: 'targetHumidity', value: 60 });
+  await f.sample(1000, 'off', 100, { targetHumidity: 60 });
+  await f.sample(30_000, 'off', 100, { targetHumidity: 60 });
+  assert.equal(f.state().savedTargetHumidity, 60);
+  assert.equal(f.state().probeBusy, true);
+  const before = humidity();
+  while (f.state().probeBusy) {
+    const on = f.sent.filter(row => row.power).at(-1)?.power ?? 'off';
+    await f.sample(5000, on, on === 'on' ? 105 : 100, { targetHumidity: 30 }); f.air(1.5);
+    if (f.state().probeBusy) assert.equal(humidity(), before);
+  }
+  await f.sample(60_000, 'off', 100, { targetHumidity: 30 });
+  assert.equal(humidity(), before + 1);
+  assert.equal(f.guard().qualified, true, 'A humidity correction does not disturb the completed check');
+});

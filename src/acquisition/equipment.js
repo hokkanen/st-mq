@@ -10,6 +10,8 @@ import { createShellyCapture } from './shelly.js';
 import { createCaravanEnergy } from './shelly-energy.js';
 import { equipmentSignature, equipmentMeterIdentity, canonicalEquipmentTemperature as canonicalTemperature } from './equipment-config.js';
 import { CARAVAN_TEMPERATURE_CONTROL_DEFAULTS as defaultTemperatureControl, validCaravanTemperatureControl as validTemperatureControl } from '../domain/caravan-temperature-control.js';
+import { DEHUMIDIFIER_TARGET_HUMIDITIES, TARGET_HUMIDITY_SETTLED_MS, caravanTargetHumidityKey, targetHumidityRetryMs,
+  validateCaravanTargetHumidity } from '../domain/caravan-target-humidity.js';
 import { decodeMqttTemperature, temperatureRouteSignature } from './mqtt-temperature.js';
 import { INDOOR_SIGNALS } from '../domain/indoor-sensors.js';
 import { CARAVAN_DEHUMIDIFIER_STATES } from '../domain/history-series.js';
@@ -32,7 +34,7 @@ const fail = message => new Error(`Equipment ${message}`);
 const DEHUMIDIFIER_SETTINGS = {
   power: ['off', 'on'], mode: ['auto', 'dehumidify', 'heater', 'fan_only'],
   fanSpeed: ['low', 'medium', 'high', 'auto'], swing: ['fixed_90', 'fixed_45', 'oscillate'],
-  targetHumidity: Array.from({ length: 11 }, (_, index) => 30 + index * 5),
+  targetHumidity: [...DEHUMIDIFIER_TARGET_HUMIDITIES],
 };
 const DEHUMIDIFIER_HISTORY_STATES = ['off', 'low', 'medium', 'high'];
 const dehumidifierState = input => Object.fromEntries(Object.entries(DEHUMIDIFIER_SETTINGS)
@@ -74,6 +76,7 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
     subscriptionStatus: 'unconfirmed', subscriptionRefresh: null, lastReceivedAt: null, lastLiveAt: null, lastRetainedAt: null,
     coverOperation: null, dehumidifierState: dehumidifierState(null), dehumidifierReport: null, dehumidifierOperation: null,
     dehumidifierHistoryAfter: null,
+    targetHumidityControl: { saved: null, reached: true, drift: null, attempts: 0, lastAttemptAt: -Infinity },
     temperatureGuard: { settings: { ...defaultTemperatureControl }, demand: false, managed: false,
       lastAttemptAt: null, lastAttemptPower: null, recordingSince: null, sourceTimeWait: null, sourceTimeWaitExpiry: null,
       probe: null, meterSignature: null, sessionActive: false, restoration: null,
@@ -772,6 +775,56 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
       void commandDehumidifier(device, 'power', value, 'temperature').catch(() => {});
     });
   }
+  function savedTargetHumidity(device) {
+    const { saved } = device.targetHumidityControl;
+    return saved && saved.identity === device.dehumidifierReport?.identity && saved.signature === signature(device.id)
+      ? saved.targetHumidity : null;
+  }
+  /** Set a different native target back to the last one selected here. A power
+   * check, its restoration and any pending command keep their precedence. */
+  function keepTargetHumidity(device, now) {
+    const control = device.targetHumidityControl, target = savedTargetHumidity(device);
+    if (target === null || !device.controlsDehumidifier || closed || !canControl() || caravanStopping || probeBusy(device)
+      || !healthy(device, now) || !fieldFresh(device, 'targetHumidity', now)
+      || !device.dehumidifierReport.capabilities.targetHumidity?.includes(target)) return;
+    const reported = device.dehumidifierState.targetHumidity;
+    if (reported === null) return;
+    if (reported === target) {
+      control.reached = true; control.drift = null;
+      if (now - control.lastAttemptAt >= TARGET_HUMIDITY_SETTLED_MS) control.attempts = 0;
+      return;
+    }
+    // One event per observed change, not per retry. A selection the appliance
+    // has not yet reported is an unconfirmed request, not a lost target.
+    if (control.reached || control.drift !== null && control.drift !== reported) {
+      store.event('caravan-target-humidity-lost', { input: engine.config?.input ?? null, targetHumidity: target,
+        reportedHumidity: reported, power: device.dehumidifierState.power,
+        reportedAt: device.dehumidifierReport.fieldTimestamps.targetHumidity }, now);
+      control.reached = false; control.drift = reported;
+    }
+    const operation = device.dehumidifierOperation;
+    if (operation && (['publishing', 'published'].includes(operation.status) || now <= operation.requestedAt)
+      || now - control.lastAttemptAt < targetHumidityRetryMs(control.attempts)) return;
+    reception.afterCommit(() => {
+      if (device.dehumidifierOperation !== operation || savedTargetHumidity(device) !== target) return;
+      const current = device.targetHumidityControl;
+      current.attempts++; current.lastAttemptAt = engine.clock();
+      void commandDehumidifier(device, 'targetHumidity', target, 'target-humidity').catch(() => {});
+    });
+  }
+  // The selection commits before its command leaves, so a lost confirmation or
+  // restart cannot forget it. A failed save sends nothing.
+  function saveTargetHumidity(device, targetHumidity) {
+    const saved = { identity: device.dehumidifierReport.identity, signature: signature(device.id), targetHumidity };
+    const previous = savedTargetHumidity(device);
+    if (previous !== targetHumidity) {
+      store.setState(caravanTargetHumidityKey(device.id), saved);
+      store.event('caravan-target-humidity-changed', { input: engine.config?.input ?? null, targetHumidity, previous }, engine.clock());
+    }
+    reception.afterCommit(() => {
+      device.targetHumidityControl = { saved, reached: false, drift: null, attempts: 0, lastAttemptAt: engine.clock() };
+    });
+  }
   function confirmDoor(device, now) {
     if (device.kind !== 'door' || !healthy(device, now)) return;
     for (const definition of definitions(device)) {
@@ -890,6 +943,8 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
     device.temperatureGuard.settings = { ...saved.settings };
     device.temperatureGuard.boundIdentity = saved.identity;
   }
+  for (const device of devices.filter(row => row.kind === 'dehumidifier'))
+    device.targetHumidityControl.saved = validateCaravanTargetHumidity(store.getState?.(caravanTargetHumidityKey(device.id)));
   function loadRestoration(device, identity) {
     const saved = store.getState?.(restorationKey(device, identity));
     if (!saved) return null;
@@ -1116,6 +1171,7 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
       energy.get(device.id)?.receive(input.energy, at);
     for (const check of device.checks) if (receivedAt >= check.at) for (const signal of reported) check.reported.add(signal);
     completeChecks(device, evaluatedAt);
+    if (device.kind === 'dehumidifier') keepTargetHumidity(device, engine.clock());
   }
   function completeChecks(device, now) {
     confirmDoor(device, now);
@@ -1226,6 +1282,8 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
       if (origin === 'manual' && (probeBusy(device) || caravanStopping
         || setting === 'power' && device.temperatureControl && state.settings.enabled))
         throw fail('dehumidifier control choice changed before dispatch');
+      if (origin === 'target-humidity' && (probeBusy(device) || caravanStopping || savedTargetHumidity(device) !== value))
+        throw fail('dehumidifier target humidity changed before dispatch');
       if (origin === 'location-test' && (caravanStopping || state.probe !== probe || probe?.status !== 'testing'
         || state.restoration !== restoration
         || !caravanPower(device, now) || qualificationSignature(device, caravanPower(device, now).signature) !== probe.qualificationSignature
@@ -1256,7 +1314,14 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
       operation.dispatchedAt = now;
       operation.dispatchedMonotonicAt = monotonicClock();
     };
+    const selectsTarget = origin === 'manual' && setting === 'targetHumidity';
     const preparePublish = async () => {
+      const admission = { priority: 'control', signal: cancellation.signal,
+        isCurrent: () => !closed && canControl() && !cancellation.signal.aborted };
+      if (selectsTarget) {
+        await write(() => reception.run(() => { validateDispatch(); saveTargetHumidity(device, value); }), admission);
+        return;
+      }
       if (!['location-test', 'location-restoration'].includes(origin) || !restoration) return;
       await write(() => {
         const now = validateDispatch();
@@ -1270,14 +1335,13 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
             device.temperatureGuard.restoration = obligation; restoration = obligation;
           }
         });
-      }, { priority: 'control', signal: cancellation.signal,
-        isCurrent: () => !closed && canControl() && !cancellation.signal.aborted });
+      }, admission);
     };
     try {
       await publish(device.mqtt.commandTopic, JSON.stringify({ [setting]: value,
         identity: operation.identity, requestedAt: operation.requestedAt, expiresAt }),
       { qos: 1, retain: false, noReplay: true, beforePublish, beforeWrite: () => { beforePublish(); return true; }, onFirstWrite,
-        ...(['location-test', 'location-restoration'].includes(origin) && restoration ? { preparePublish } : {}),
+        ...(selectsTarget || ['location-test', 'location-restoration'].includes(origin) && restoration ? { preparePublish } : {}),
         recordingContext: 'caravan-command', recordingKind: 'mutation', recordingDeadlineExpired: () => recordingDeadlineExpired,
         signal: cancellation.signal }, device.broker);
       operation.acknowledgedAt = engine.clock();
@@ -1524,7 +1588,7 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
       }
       reception.run(() => {
         for (const device of devices.filter(row => row.kind === 'dehumidifier')) {
-          confirmDehumidifier(device, now); controlTemperature(device, now);
+          confirmDehumidifier(device, now); controlTemperature(device, now); keepTargetHumidity(device, now);
         }
       });
     },
@@ -1800,7 +1864,7 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
           state: Object.fromEntries(Object.entries(device.dehumidifierState).map(([field, value]) => [field, fieldFresh(device, field, now) ? value : null])),
           capabilities: structuredClone(device.dehumidifierReport?.capabilities ?? {}),
           measurements: Object.fromEntries(['temperature', 'humidity'].map(field => [field, fieldFresh(device, field, now) ? device.dehumidifierReport?.[field] ?? null : null])),
-          temperatureControl: temperatureGuardStatus(device, now),
+          temperatureControl: temperatureGuardStatus(device, now), savedTargetHumidity: savedTargetHumidity(device),
           runningState: healthy(device, now) ? device.dehumidifierState.power : null,
           observedAt: device.dehumidifierReport?.observedAt ?? null,
           operation: device.dehumidifierOperation ? { ...device.dehumidifierOperation } : null } } : {}),
