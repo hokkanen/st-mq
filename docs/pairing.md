@@ -419,6 +419,15 @@ bundled address helper runs directly inside the app.
 On paired app startup, ST-MQ creates the root-owned policy from the validated
 local virtual-IP settings.
 
+The operating system removes the address when the LAN link drops and does not add
+it back. The controlling master checks about every two seconds that the address
+is still assigned, reports it as lost while it is missing, and reacquires it after
+the link returns. It first asks the peer for its current status. A competing master
+claim is settled by the normal authority rules, and a reachable peer must confirm
+that it released the address; an unreachable slave does not block the master. Demotion,
+handover and shutdown end this check. Devices then reconnect on their own retry
+schedules. The check never promotes a computer or restores revoked control.
+
 Do not run an independent automatic VIP failover configuration alongside
 ST-MQ's manual role management. The slave must not acquire the address merely
 because the master is unreachable.
@@ -933,7 +942,7 @@ does not clear protection or promote the computer automatically.
 | Address helper permission denied | Give the application user access to the helper socket's configured group, then start a fresh login/session. |
 | Address policy invalid | Check `/etc/st-mq-vip/policy.json`, root ownership and permissions using the setup instructions above. |
 | Address policy mismatch | Match its interface, address and prefix to this computer's pairing settings. |
-| Network interface missing | Use the actual LAN interface on this computer; the other computer can use a different interface name. A starting slave or protected computer first waits up to two minutes for the interface, as after a power cut, and stays protected only if it is still missing. |
+| Network interface missing | On a running master, the LAN connection is down; check the cable, switch and router, and the address returns with the connection. During setup, use the actual LAN interface on this computer; the other computer can use a different interface name. A starting slave or protected computer first waits up to two minutes for the interface, as after a power cut, and stays protected only if it is still missing. |
 | Address assignment or announcement failed | Check the helper's network capabilities and the installed `iproute2` / `iputils-arping` tools. |
 | Address release failed | Keep this computer protected. Check the helper and address ownership before promoting either computer. |
 | MQTT broker must be local | Point this controller at its local broker, such as `mqtt://127.0.0.1`, with credentials in the separate MQTT fields. Devices use the virtual IP. |

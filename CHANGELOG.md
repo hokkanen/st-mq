@@ -361,6 +361,9 @@ below describe the complete transition from 0.7.5 to 0.9.5.
 - Pairing provides verified synchronization, explicit handover, protected-history
   recovery and archived reset choices. Native device readiness and MQTT/OCPP
   continuity remain separate from a completed role transfer.
+- The master detects when a LAN outage removes the shared address, reports it and
+  takes it back when the connection returns. Previously devices could stay
+  disconnected until a handover or restart.
 - The CSV chart page becomes a dashboard with Home, Garage and charging controls,
   equipment setup, history recovery and role-aware actions. It retains date
   selection and light/dark themes alongside keyboard navigation and layouts for

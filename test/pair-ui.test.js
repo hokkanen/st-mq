@@ -1037,6 +1037,14 @@ test('missing interface recovery uses the local platform configuration workflow'
 });
 
 
+test('a running master explains a lost LAN connection instead of suggesting new interface settings', () => {
+  for (const platform of ['hassio', 'ubuntu']) {
+    const help = pairIssueHelp(primary({ platform, vip: { owned: false, ready: false, error: 'vip_interface_missing' } }));
+    assert.match(help, /LAN connection is down.*restored automatically/);
+    assert.doesNotMatch(help, /pair\.vip_interface|ip route show default/);
+  }
+});
+
 test('a failed protected VIP release explains uncertain ownership before retrying promotion', () => {
   const view = standby({ role: 'protected', reason: 'vip_release_failed', error: 'vip_release_failed' });
   const display = pairDisplay(view, { now });

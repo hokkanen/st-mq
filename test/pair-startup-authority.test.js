@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { Store } from '../src/storage/store.js';
 import { PairManager } from '../src/pairing/manager.js';
 import { testCompletionLimit } from '../scripts/lib/offline-test-profile.js';
@@ -237,4 +238,106 @@ test('a peer with an unfinished initial address release does not yet acknowledge
   assert.equal((await peer.pair.handlePeer('status', {})).controlReleased, false);
   resume.resolve(); await starting;
   assert.equal((await peer.pair.handlePeer('status', {})).controlReleased, true);
+});
+
+/** Model the address on the LAN interface separately from the helper's last result. */
+function watchAddress(node) {
+  const { pair } = node, address = '192.0.2.50', lan = { link: true, assigned: true, acquires: 0, releases: 0, failure: null };
+  pair.config.vip = { interface: 'eth0', address, prefixLength: 24 };
+  pair.interfaces = () => lan.link
+    ? { eth0: [{ address: '192.0.2.10' }, ...(lan.assigned ? [{ address }] : [])] } : { lo: [{ address: '127.0.0.1' }] };
+  const { acquire, release } = pair.vip;
+  let error = null;
+  pair.vip.acquire = async () => {
+    lan.acquires++; error = lan.link ? lan.failure : 'vip_interface_missing';
+    if (error) throw failure(error);
+    await acquire(); lan.assigned = true;
+  };
+  pair.vip.release = async () => { lan.releases++; await release(); lan.assigned = false; };
+  pair.vip.status = () => ({ owned: node.owned, ready: node.owned && !error, error });
+  return lan;
+}
+const addressStatus = node => node.pair.status().vip;
+
+test('a master reports and restores an address removed by a LAN outage', async t => {
+  const f = await fixture(t), master = await f.create('master', 'ubuntu'); await master.start();
+  const lan = watchAddress(master);
+  await master.pair.keepAddress();
+  assert.equal(lan.acquires, 0, 'an assigned address is left alone');
+  assert.deepEqual(addressStatus(master), { owned: true, ready: true, error: null });
+
+  lan.link = false; lan.assigned = false;
+  await master.pair.keepAddress(); await master.pair.keepAddress();
+  assert.equal(lan.acquires, 0, 'nothing is assigned while the link is down');
+  assert.deepEqual(addressStatus(master), { owned: false, ready: false, error: 'vip_interface_missing' });
+  assert.equal(master.pair.canControl(), true);
+
+  lan.link = true;
+  await master.pair.keepAddress();
+  assert.equal(lan.acquires, 1);
+  assert.deepEqual(addressStatus(master), { owned: true, ready: true, error: null });
+  assert.equal(master.starts, 1, 'restoring the address does not restart control');
+});
+
+test('a failed restoration stays visible and is retried, even after the link drops during it', async t => {
+  const f = await fixture(t), master = await f.create('master', 'ubuntu'); await master.start();
+  const lan = watchAddress(master); lan.assigned = false; lan.failure = 'vip_command_failed';
+  await master.pair.keepAddress();
+  assert.deepEqual(addressStatus(master), { owned: false, ready: false, error: 'vip_command_failed' });
+  lan.failure = 'vip_interface_missing';
+  await master.pair.keepAddress();
+  lan.failure = null;
+  await master.pair.keepAddress();
+  assert.equal(lan.acquires, 3);
+  assert.deepEqual(addressStatus(master), { owned: true, ready: true, error: null });
+});
+
+test('a peer promoted during the outage keeps the address when the former master returns', async t => {
+  const f = await fixture(t), former = await f.create('former', 'ubuntu'); await former.start();
+  const lan = watchAddress(former); lan.assigned = false; former.owned = false;
+  const promoted = await f.create('promoted', 'hassio'); await promoted.start();
+  former.owned = true; former.follow(promoted);
+  former.pair.vip.acquire = async () => assert.fail('the returning computer must not claim the address');
+  await former.pair.keepAddress(); await former.pair.demoting;
+  assert.equal(former.pair.canControl(), false);
+  assert.equal(former.pair.state.value.role, 'protected');
+  assert.equal(lan.releases, 1);
+  assert.equal(promoted.pair.canControl(), true);
+});
+
+test('a preferred master waits for the reachable peer to confirm release before taking the address back', async t => {
+  const f = await fixture(t), master = await f.create('master', 'hassio'); await master.start();
+  const lan = watchAddress(master); lan.assigned = false;
+  const slave = await f.create('slave', 'ubuntu', { role: 'slave' }); await slave.start(); master.follow(slave);
+  slave.pair.controlReleased = false;
+  await master.pair.keepAddress();
+  assert.equal(lan.acquires, 0);
+  assert.equal(addressStatus(master).ready, false);
+  slave.pair.controlReleased = true;
+  await master.pair.keepAddress();
+  assert.equal(lan.acquires, 1);
+  assert.equal(addressStatus(master).ready, true);
+});
+
+test('slaves and computers releasing control never take the address back', async t => {
+  const f = await fixture(t), slave = await f.create('slave', 'ubuntu', { role: 'slave' }); await slave.start();
+  const idle = watchAddress(slave); idle.assigned = false; slave.owned = true;
+  await slave.pair.keepAddress();
+  assert.equal(idle.acquires, 0);
+  slave.owned = false;
+
+  const master = await f.create('master', 'hassio'); await master.start();
+  const lan = watchAddress(master); lan.assigned = false;
+  master.pair.state.value.transition = { kind: 'handover', phase: 'stopping', token: randomUUID(), peerNodeId: slave.pair.state.value.nodeId };
+  await master.pair.keepAddress();
+  assert.equal(lan.acquires, 0, 'a handover owns the release');
+  master.pair.state.value.transition = null;
+
+  const asked = deferred(), answer = deferred();
+  master.pair.peer.request = async () => { asked.resolve(); await answer.promise; throw failure('peer_unavailable'); };
+  const restoring = master.pair.keepAddress(); await asked.promise;
+  const demoted = master.pair.demote('competing_master'); answer.resolve();
+  await Promise.all([restoring, demoted]);
+  assert.equal(lan.acquires, 0, 'a demotion during the peer check wins');
+  assert.equal(master.owned, false);
 });

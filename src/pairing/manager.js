@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { basename, dirname, join, resolve } from 'node:path';
 import { lstat, open, realpath, rm, stat } from 'node:fs/promises';
+import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { acceptsLineage, compareAuthority, NODE_PATTERN, PairState, pairError, validClaim } from './state.js';
@@ -100,6 +101,7 @@ export function operationFailureDiagnostics(error) {
 /** Node-local authority is deliberately never part of the mirrored application DB. */
 export class PairManager {
   constructor({ config, hooks = {}, clock = Date.now, vip, peer, state, snapshots, announcements,
+    interfaces = networkInterfaces,
     startupInterfaceWait = { timeoutMs: 120_000, retryMs: 2_000 },
     reportStartupFailure = diagnostic => runtimeLog.error(diagnostic),
     reportPeerFailure = diagnostic => runtimeLog.error(diagnostic),
@@ -114,6 +116,8 @@ export class PairManager {
     this.clock = clock;
     this.state = state ?? new PairState({ ...config, clock });
     this.vip = vip ?? new VirtualIP(config.vip);
+    this.interfaces = interfaces;
+    this.addressProblem = null;
     this.peer = peer ?? new PairPeer({ ...config, clock, timeoutMs: Math.min(config.timeoutMs ?? 10000, 10000),
       reportHandlerFailure: (error, operation) => reportPeerFailure(peerFailureDiagnostic(error, operation)),
       handler: (operation, body) => this.handlePeer(operation, body) });
@@ -129,6 +133,7 @@ export class PairManager {
     this.error = null;
     this.peerState = { reachable: false, lastSeenAt: null };
     this.peerObservation = 0;
+    this.peerReleased = null;
     this.peerPollError = null;
     this.sync = { state: 'waiting', sourceAt: null, verifiedAt: null, lastSuccessAt: null, error: null };
     this.lock = Promise.resolve();
@@ -446,7 +451,7 @@ export class PairManager {
     const protectedDonor = recovery.donorRole === 'protected' && (!this.peerState.reachable
       || this.peerState.role === 'protected' && this.peerState.nodeId === checked?.nodeId && this.peerState.epoch === checked?.epoch);
     return { ...this.state.claim(), pairId: this.config.pairId, canControl: this.canControl(), busy: this.busy, bootstrapPending,
-      phase: this.phase, error: this.error, vip: this.vip.status(), peer: { ...this.peerState },
+      phase: this.phase, error: this.error, vip: this.vipStatus(), peer: { ...this.peerState },
       sync: { ...this.sync, error: this.sync.error ?? this.peerPollError },
       recovery, recentActions: local.actions.map(({ requestId, name, state, error, startedAt, finishedAt }) =>
         ({ requestId, name, state, error, startedAt, finishedAt })),
@@ -465,7 +470,7 @@ export class PairManager {
   schedule(delay) {
     if (this.closed || this.stopping) return;
     this.timer = setTimeout(() => {
-      this.polling = this.poll().finally(() => this.schedule(2000));
+      this.polling = this.poll().then(() => this.keepAddress()).finally(() => this.schedule(2000));
     }, delay);
     this.timer.unref();
   }
@@ -477,6 +482,7 @@ export class PairManager {
       const result = await this.peer.request('status', { claim: this.state.claim(), sync: publicSync(this.sync) }, { signal: this.abort.signal });
       if (observation !== this.observationGeneration() || this.closed || this.stopping) return;
       if (!validClaim(result.claim)) throw pairError('invalid_claim');
+      this.peerReleased = result.controlReleased === true;
       if (peerObservation === this.peerObservation) this.recordPeerStatus(result.claim, result.sync);
       if (this.peerState.reachable && validClaim(this.peerState)) await this.observeClaim(this.peerState);
     } catch (error) {
@@ -494,6 +500,46 @@ export class PairManager {
           && (!this.nextSyncAt || this.nextSyncAt <= this.clock()))
         this.syncTask = this.synchronize(this.peerState).finally(() => { this.syncTask = null; });
     }
+  }
+
+  /** The operating system removes the address when the LAN link drops and does
+   * not restore it. Only the authorized master takes it back, never a slave
+   * and never while a reachable peer has not confirmed its own release. */
+  async keepAddress() {
+    const { interface: name, address } = this.config.vip;
+    const responsible = () => this.canControl() && !this.stopping && !this.state.value.transition
+      && this.vip.status().owned === true;
+    const problem = () => {
+      let addresses;
+      try { addresses = this.interfaces()[name]; } catch { return this.addressProblem; }
+      // An interface without a working link and an address is not listed.
+      if (!addresses) return 'vip_interface_missing';
+      const { error } = this.vip.status();
+      if (addresses.some(value => value.address === address) && !error) return null;
+      return error && error !== 'vip_interface_missing' ? error : 'vip_failed';
+    };
+    const report = code => {
+      if (code && !this.addressProblem) runtimeLog.warn({ event: 'paired-address-lost', reason: code });
+      if (!code && this.addressProblem) runtimeLog.info({ event: 'paired-address-restored' });
+      this.addressProblem = code;
+    };
+    if (!address || !responsible()) { this.addressProblem = null; return; }
+    report(problem());
+    if (!this.addressProblem || this.addressProblem === 'vip_interface_missing') return;
+    // The peer may have been promoted during the outage. Ask again now that
+    // the link is back, so a competing claim is settled before acquisition.
+    await this.poll();
+    if (responsible() && (!this.peerState.reachable || this.peerState.role !== 'master' && this.peerReleased)) {
+      try { await this.vip.acquire(); } catch { /* The helper error is reported below and retried. */ }
+    }
+    if (responsible()) report(problem());
+    else this.addressProblem = null;
+  }
+
+  /** Acquisition alone does not prove that the address is still assigned. */
+  vipStatus() {
+    const status = this.vip.status();
+    return this.addressProblem ? { ...status, owned: false, ready: false, error: this.addressProblem } : status;
   }
 
   recordPeerStatus(claim, sync) {
