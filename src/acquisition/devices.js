@@ -261,7 +261,7 @@ export function createDeviceProviders({ connections = {}, http, tokenStore, cloc
   let closed = false, stream = null, streaming = false, electricityEpoch = 0, nativeStopped = false, restoringOcpp = false;
   let nativeStartPermission = null;
   let nativeStartPermissionStatus = null;
-  let nativeStartAdmission = null, nativeStartPermissionChange = null;
+  let nativeStartAdmission = null, nativeStartPermissionChange = null, nativeLocalApproval = false;
   const nativeSourcePending = () => stream?.pending?.(easee.charger_id, [31, 48, 96, 100, 109, 250]) === true;
   const streamedElectricity = new Set(), streamedVoltage = new Set(), transports = new Map(), reconcileAt = new Map();
   const cloudVoltage = new Map();
@@ -293,6 +293,14 @@ export function createDeviceProviders({ connections = {}, http, tokenStore, cloc
         && permission.until > clock() && current?.connectionId === permission.connectionId
         && ['Preparing', 'Charging', 'SuspendedEV', 'SuspendedEVSE'].includes(current.connectorStatus)
         && instructionRevision === permission.instructionRevision);
+      // A snapshot withheld only while evidence already received becomes current
+      // is unknown. Refuse this use, but keep the lease and its original expiry.
+      if (permission && !current && !closed && controlBackend === 'native' && canControl()
+        && permission.until > clock() && instructionRevision === permission.instructionRevision
+        && local.controlEvidencePending?.() === true) {
+        nativeStartPermissionStatus = { checkedAt: clock(), allowed: false, reason: 'native-evidence-pending' };
+        return false;
+      }
       if (!valid) {
         if (permission) nativeStartPermissionChange = { checkedAt: clock(), action: 'revoked',
           reason: permission.until <= clock() ? 'permission-expired'
@@ -323,7 +331,7 @@ export function createDeviceProviders({ connections = {}, http, tokenStore, cloc
     onDisconnect: () => {
       nativeStartPermission = null;
       nativeStartPermissionStatus = null;
-      nativeStartAdmission = nativeStartPermissionChange = null;
+      nativeStartAdmission = nativeStartPermissionChange = null; nativeLocalApproval = false;
       if (!closed && supplied(easee.charger_id)) {
         electricityEpoch++; onStreamDisconnect([easee.charger_id], { transport: 'ocpp' });
       }
@@ -713,12 +721,17 @@ export function createDeviceProviders({ connections = {}, http, tokenStore, cloc
     }
     const schedule = nativeCloudSchedule && now - nativeCloudSchedule.readAt <= 60_000 ? nativeCloudSchedule.schedule : null;
     if (!cloud && !schedule) return null;
+    // While evidence already received becomes current, the connector state is
+    // unknown. Keep the last known one: its absence is not a new restriction.
+    const connector = local.controlSnapshot?.();
+    if (connector || local.controlEvidencePending?.() !== true) nativeLocalApproval =
+      ['Preparing', 'Charging', 'SuspendedEV', 'SuspendedEVSE'].includes(connector?.connectorStatus);
     // In native plug-and-charge, pending authentication is the approval this
     // controller supplies. Treating it as an external refusal prevents the
     // permission needed to send RemoteStartTransaction. De-authentication and
     // other restrictions retain their independent authority.
     const pendingLocalApproval = controlBackend === 'native' && localConfig?.authorization_mode === 'plug-and-charge'
-      && ['Preparing', 'Charging', 'SuspendedEV', 'SuspendedEVSE'].includes(local.controlSnapshot?.()?.connectorStatus)
+      && nativeLocalApproval
       && cloud?.mode !== 8 && (cloud?.mode === 7 || cloud?.reason === 55);
     const app = { readAt: Math.max(cloud?.readAt ?? 0, schedule ? nativeCloudSchedule.readAt : 0),
       enabled: cloud?.enabled ?? null, enabledAt: cloud?.observations?.[31]?.at ?? null,

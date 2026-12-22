@@ -1055,6 +1055,17 @@ and its guard is checked in its own admitted turn. A request already waiting to
 be sent joins the admission once, unsent, then checks its original connection,
 received-frame order, guards and deadline again. Genuine changes still revoke it.
 
+An automatic Start saves its only attempt before it is sent, so it cannot be
+requested again. Charger messages received during that save, a report that becomes
+due or a status slightly ahead of our clock do not withdraw it. The unsent Start
+waits for them to be processed, within its original 15-second call budget and
+unchanged permission expiry, then rechecks every condition. A changed connector
+status, new transaction evidence, external instruction, lost authority, expiry or
+disconnect still cancels it, and the saved attempt stays consumed. Recovery steps
+that belong to that Start follow the same rule. While such evidence is pending, the
+last known connector state decides whether Easee's pending authentication is our
+own approval; a briefly unknown state is not a new external restriction.
+
 Some existing transactions reconnect without a `StartTransaction` exchange.
 The ledger can retain these separately as observed transactions after two
 distinct, advancing, fresh power `MeterValues` reports, at least one second apart,

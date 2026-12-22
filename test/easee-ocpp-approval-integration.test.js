@@ -2,16 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
 import { createDeviceProviders } from '../src/acquisition/devices.js';
 import { createHttp } from '../src/acquisition/http.js';
 import { ocppInstallation } from '../src/acquisition/easee-ocpp-setup.js';
 import { CHARGING_OBSERVATION_IDS } from '../src/charging/easee.js';
+import { Store } from '../src/storage/store.js';
 
 const START = Date.parse('2026-01-15T12:00:00Z'), MINUTE = 60_000;
 const CHARGER = 'synthetic-approval-charger', PASSWORD = 'synthetic-ocpp-pass';
 
-async function fixture(t, { transactionState, controllerState, beforeTransactionSave, beforeTransactionWrite, getIdentification, getStartRecoveryContext, getDeadlineRequest, getPlan, holdRemoteStart = false, homeFreeCharging = false, homeTagReadError = false, homeTagValue, homeStartBeforeModeReply = false, authorizationTags = [] } = {}) {
+async function fixture(t, { transactionState, controllerState, beforeTransactionSave, beforeTransactionWrite, getIdentification, getStartRecoveryContext, getDeadlineRequest, getPlan, holdRemoteStart = false, homeFreeCharging = false, homeTagReadError = false, homeTagValue, homeStartBeforeModeReply = false, authorizationTags = [], transactionStore } = {}) {
   const reservation = createServer(); reservation.listen(0, '127.0.0.1'); await once(reservation, 'listening');
   const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
   let now = START, remote = null, sequence = 0, admitted = true, authority = true;
@@ -59,7 +64,7 @@ async function fixture(t, { transactionState, controllerState, beforeTransaction
   let homeCompleted = 0;
   let homeReplyGate = null;
   const provider = createDeviceProviders({ connections, http, clock: () => now, canControl: () => true,
-    streamFactory: null, ocppInstallation: installation, ocppState: stateFor('transactions'),
+    streamFactory: null, ocppInstallation: installation, ocppState: transactionStore ?? stateFor('transactions'),
     ocppSetupState: stateFor('setup'), onOcppControlTransition: async () => {} });
   let ws, controller;
   t.after(async () => { await controller?.close(); ws?.terminate(); await provider.close(); http.close(); });
@@ -130,7 +135,7 @@ async function fixture(t, { transactionState, controllerState, beforeTransaction
   await call('BootNotification', { chargePointVendor: 'Synthetic vendor', chargePointModel: 'Synthetic charger' });
   await status('Preparing'); await meter(0);
   await adapter.read({ forceAppRefresh: true });
-  return { provider, adapter, controller, calls, requests, installation, states, call, status, meter, observe,
+  return { ws, provider, adapter, controller, calls, requests, installation, states, call, status, meter, observe,
     homeSettings, homeReadOnly, homeRejected, homeIgnored, homeTransactions, get homeCompleted() { return homeCompleted; }, homeGate(value) { homeReplyGate = value; },
     answerStart(status = 'Accepted') { const frame = pendingStarts.shift(); assert(frame); ws.send(JSON.stringify([3, frame[1], { status }])); },
     admission(value) { admitted = value; }, authority(value) { authority = value; },
@@ -630,6 +635,67 @@ test('refused-start recovery cannot dispatch before its durable attempt is saved
   assert.equal(starts(f).length, 0);
   assert.equal(f.provider.localOcppStatus().error, 'transaction-state-unavailable');
 });
+
+// The real writer commits the start's only attempt before anything is sent.
+async function heldStart(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'stmq-start-dispatch-'));
+  const store = new Store(join(directory, 'fixture.sqlite')); await store.startWriter();
+  let reserving = false, enter, release;
+  const entered = new Promise(resolve => { enter = resolve; }), gate = new Promise(resolve => { release = resolve; });
+  const request = store.writer.request.bind(store.writer);
+  store.writer.request = async (operation, ...args) => {
+    if (operation === 'commit' && reserving) { reserving = false; enter(); await gate; }
+    return request(operation, ...args);
+  };
+  const saved = () => store.getState('fixture:ocpp');
+  const f = await fixture(t, { transactionStore: { get: saved,
+    set: value => { if (value.automaticStartRecoveries?.attempts.length && !saved()?.automaticStartRecoveries) reserving = true;
+      return store.setState('fixture:ocpp', value); },
+    runWrite: (action, options) => store.runWrite(action, options),
+    afterCommit: effect => store.afterCommit(effect), afterRollback: effect => store.afterRollback(effect) } });
+  t.after(async () => { release(); await store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const settle = async () => { for (let quiet = 0; quiet < 4; await delay(10)) quiet = store.writeQueueStatus().pending ? 0 : quiet + 1; };
+  const plan = { id: 'open', startAt: START, feasible: true, periods: [{ startAt: START, endAt: null }] };
+  return { f, release, settle, attempts: () => saved().automaticStartRecoveries?.attempts.length ?? 0,
+    starts: () => f.calls.filter(call => call.action === 'RemoteStartTransaction').length,
+    async reserve() { await settle(); await f.controller.update({ enabled: true, plan }); void f.status('Preparing').catch(() => {}); await entered; } };
+}
+const reportedAt = (f, at) => f.call('MeterValues', { connectorId: 1, meterValue: [{ timestamp: new Date(at).toISOString(),
+  sampledValue: [{ measurand: 'Power.Active.Import', unit: 'W', value: '0' }] }] });
+const statusAt = (f, status, at) => f.call('StatusNotification', { connectorId: 1, status, errorCode: 'NoError', timestamp: new Date(at).toISOString() });
+
+for (const arrival of ['none', 'heartbeat', 'meter', 'due-reading', 'status-ahead', 'two-frames'])
+  test(`a reserved automatic Start survives unrelated evidence during its save: ${arrival}`, async t => {
+    const h = await heldStart(t), { f } = h, frames = [];
+    if (arrival === 'due-reading') await reportedAt(f, START + 500);
+    await h.reserve(); assert.equal(h.starts(), 0, 'Nothing is sent before the attempt is durable');
+    if (['heartbeat', 'two-frames'].includes(arrival)) frames.push(f.call('Heartbeat', {}));
+    if (['meter', 'two-frames'].includes(arrival)) frames.push(reportedAt(f, START));
+    if (arrival === 'status-ahead') frames.push(statusAt(f, 'Preparing', START + 200));
+    await delay(30); if (arrival === 'due-reading') f.advance(500);
+    h.release(); await delay(30); if (arrival === 'status-ahead') f.advance(200);
+    await Promise.all(frames);
+    for (const end = Date.now() + 2000; !h.starts() && Date.now() < end;) await delay(20);
+    await h.settle();
+    assert.equal(h.starts(), 1); assert.equal(h.attempts(), 1);
+    await f.status('Preparing'); await h.settle();
+    assert.equal(h.starts(), 1, 'The attempt is never replayed');
+  });
+
+for (const boundary of ['suspended', 'transaction', 'invalidate', 'authority', 'expiry', 'disconnect'])
+  test(`a reserved automatic Start stays unsent when its permission really ends: ${boundary}`, async t => {
+    const h = await heldStart(t), { f } = h; await h.reserve();
+    const frame = boundary === 'suspended' ? f.status('SuspendedEVSE')
+      : boundary === 'transaction' ? f.call('StartTransaction', { connectorId: 1, idTag: 'synthetic-foreign', timestamp: new Date(START).toISOString(), meterStart: 0 })
+        : f.call('Heartbeat', {});
+    frame.catch(() => {}); await delay(30);
+    if (boundary === 'invalidate') f.controller.invalidate();
+    if (boundary === 'authority') f.authority(false);
+    if (boundary === 'expiry') f.advance(MINUTE);
+    if (boundary === 'disconnect') { f.ws.terminate(); await delay(30); }
+    h.release(); await delay(250); await h.settle();
+    assert.equal(h.starts(), 0); assert.equal(h.attempts(), 1, 'The reserved attempt stays consumed');
+  });
 
 test('actual controller authority loss permanently revokes a retained Start lease', async t => {
   const f = await fixture(t), plan = { id: 'open', startAt: START, feasible: true, periods: [{ startAt: START, endAt: null }] };

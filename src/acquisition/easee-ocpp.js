@@ -166,7 +166,7 @@ export function createEaseeOcpp({ config: input, chargerId, clock = Date.now, ca
   let currentSupplyBoundaryAt = null;
   let phaseWeightBoundaryAt = null;
   const instanceId = randomUUID(); let connectionSequence = 0;
-  let receivedFrameSequence = 0;
+  let receivedFrameSequence = 0, receiptTurn = null;
   let statusTransition = 0;
   const values = new Map(), replies = new Map(), pendingCalls = new Map();
   const previousPhaseValues = new Map();
@@ -449,6 +449,18 @@ export function createEaseeOcpp({ config: input, chargerId, clock = Date.now, ca
     if (!matches && row.readonly !== false) { noteHomeRecovery(call, 'unavailable', 'native-tag-read-only'); return; }
     queueHomeRecovery(call, matches ? 'mode-enable' : 'tag-write');
   }
+  // Frames received, a reading that becomes due or a status slightly ahead of
+  // our clock leave a dispatch fence unknown rather than refused. Resolves once
+  // those already here are settled; null when nothing is outstanding.
+  function unsettledIngress(sequence) {
+    const remaining = connectorStatusAt === null ? 0 : connectorStatusAt - clock();
+    const waits = [...(sequence !== receivedFrameSequence ? [receiptTurn] : []),
+      ...(maintenance.has('future-readings') ? [maintenance.get('future-readings')] : []),
+      ...(remaining > 0 && remaining <= MAX_FUTURE_MS ? [new Promise(resolve => { setTimeout(resolve, remaining).unref(); })] : [])];
+    return waits.length ? Promise.all(waits) : null;
+  }
+  const startEvidence = () => JSON.stringify([ledger?.activeId, ledger?.recovered?.activeId,
+    ledger?.transactions.at(-1)?.id, recoveryConflict, transactionEvidence]);
   function sendNextCall(skipHomeRecovery = false) {
     if (state?.runWrite && !admitted) { scheduleState('send', sendNextCall); return; }
     // Background reads have no physical effect. A missing acknowledgement
@@ -469,7 +481,7 @@ export function createEaseeOcpp({ config: input, chargerId, clock = Date.now, ca
     if (index < 0) return;
     const call = callQueue.splice(index, 1)[0];
     const { action, payload, transition } = call, id = `stmq-${++callId}`;
-    const dispatchReceiptSequence = receivedFrameSequence;
+    let dispatchReceiptSequence = receivedFrameSequence;
     if (call.homeRecovery) {
       if (!homeRecoveryCurrent(call, false)) { noteHomeRecovery(call, 'cancelled', 'start-context-changed'); finishRequest(call); sendNextCall(); return; }
       if (call.homeRecovery.step === 'tag-write' && (config.authorization_tags.length !== 0
@@ -514,7 +526,11 @@ export function createEaseeOcpp({ config: input, chargerId, clock = Date.now, ca
     }
     Object.assign(call, { key: payload.key });
     pendingCalls.set(id, call);
-    let joinedAdmission = false;
+    let joinedAdmission = false, settledIngress = false;
+    // A start reserves its only attempt before dispatch, so nothing can ask for
+    // it again. Its recovery steps depend on that same attempt.
+    const onceOnly = action === 'RemoteStartTransaction' || Boolean(call.homeRecovery);
+    const evidence = startEvidence(), settleBy = monotonicClock() + CALL_TIMEOUT_MS;
     const dispatch = () => send([2, id, action, payload], () => {
       // Worker durability can take longer than a native command's original
       // deadline. Revalidate at actual dispatch, after the intent committed.
@@ -528,13 +544,30 @@ export function createEaseeOcpp({ config: input, chargerId, clock = Date.now, ca
         || call.connection !== socket || !transportFresh() || !permittedBy(call.guard)
         || !permittedBy(call.beforeSend))
         || action === 'RemoteStartTransaction' && (!stateReady || !authorizationReady || !permittedBy(canStart) || !currentStartContext(call)
-          || !remoteStartStateReady(call) || transition !== statusTransition || !transportFresh())
+          || !remoteStartStateReady(call) || transition !== statusTransition || !transportFresh()
+          || startEvidence() !== evidence)
+        || settledIngress && deferredTransactions.size > 0
         || call.homeRecovery && !homeRecoveryCurrent(call);
       // A due reading can enter its durable turn between this call's admission
       // and dispatch. Its guard is then unknown, not refused. Join that turn
       // once, still unsent, and check every fence again on the same deadline.
       const admission = revoked && call.resolve && !joinedAdmission ? maintenance.get('future-readings') : null;
       if (admission) { joinedAdmission = true; void admission.then(dispatch); return false; }
+      // Keep a once-only start unsent until what already arrived is processed,
+      // within its original call budget. Every fence then decides on that state.
+      const settling = revoked && onceOnly && pendingCalls.get(id) === call && call.connection === socket
+        && monotonicClock() < settleBy ? unsettledIngress(dispatchReceiptSequence) : null;
+      if (settling) {
+        const through = receivedFrameSequence;
+        // Its own admitted turn keeps the send independent of another owner's
+        // transaction; a failed turn closes this connection like any other.
+        void settling.then(() => runState(() => {
+          settledIngress = true; dispatchReceiptSequence = through; dispatch();
+        }, { connection: call.connection })).catch(failure => {
+          if (!['STORAGE_WRITE_STALE', 'STORAGE_WRITE_CANCELLED', 'ocpp-request-revoked'].includes(failure?.code)) storageFailed(call.connection);
+        });
+        return false;
+      }
       if (revoked) {
         if (pendingCalls.get(id) === call) pendingCalls.delete(id);
         if (action === 'RemoteStartTransaction') { remoteStartStatus = 'cancelled'; }
@@ -1146,7 +1179,7 @@ export function createEaseeOcpp({ config: input, chargerId, clock = Date.now, ca
               receivedFrameSequence++;
               const receivedAt = clock();
               const frame = diagnostics.received(connection, receivedAt);
-              void runState(() => {
+              receiptTurn = runState(() => {
                 diagnostics.entered(frame);
                 const prior = diagnosticFrame; diagnosticFrame = frame;
                 try { return receive(data, binary, null, receivedAt); } finally { diagnosticFrame = prior; }
@@ -1289,6 +1322,10 @@ export function createEaseeOcpp({ config: input, chargerId, clock = Date.now, ca
       // Control reads stay synchronous and strict. An asynchronous caller may
       // first join an admission that is already due, on the same connection.
       await readAdmittedSnapshot(releaseFutureReadings, socket, connectionId, signal);
+    },
+    /** A null control snapshot is waiting for evidence that already arrived. */
+    controlEvidencePending() {
+      return transportFresh() && (maintenance.has('future-readings') || this.controlClockDelayMs() > 0);
     },
     controlPending() {
       return [...pendingCalls.values(), ...callQueue].some(call =>
