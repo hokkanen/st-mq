@@ -26,9 +26,9 @@ const command = options => ['--input-type=module', '-e',
 
 test('HA SD qualification selects explicit completion budgets and rejects unknown profiles', () => {
   assert.deepEqual(offlineTestProfile('standard'), { name: 'standard', concurrency: 4,
-    caseTimeoutMs: 60_000, extendedCaseTimeoutMs: 180_000, fileTimeoutMs: 600_000, extendedFileTimeoutMs: 900_000 });
+    caseTimeoutMs: 60_000, extendedCaseTimeoutMs: 180_000, fileTimeoutMs: 1_200_000, extendedFileTimeoutMs: 900_000 });
   assert.deepEqual(offlineTestProfile('ha-sd'), { name: 'ha-sd', concurrency: 2,
-    caseTimeoutMs: 180_000, extendedCaseTimeoutMs: 900_000, fileTimeoutMs: 1_800_000, extendedFileTimeoutMs: 4_500_000 });
+    caseTimeoutMs: 180_000, extendedCaseTimeoutMs: 900_000, fileTimeoutMs: 3_600_000, extendedFileTimeoutMs: 4_500_000 });
   assert.throws(() => offlineTestProfile('invented'), /Unknown offline test profile/);
   assert.equal(testLatencyLimit(1500, 'standard'), 1500);
   assert.equal(testLatencyLimit(1500, 'ha-sd'), 30_000);

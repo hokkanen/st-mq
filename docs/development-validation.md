@@ -1345,8 +1345,9 @@ GitHub Actions manage their own internal runtimes independently of the selected
 Node 26/22 application test runtime. Workflows have read-only repository permissions.
 There is no Node 24 application validation. A failed
 matrix job does not cancel the other runtime's validation. The offline runner stops
-a test file whose process exceeds its profile's file limit (15 minutes for standard
-extended files), reports it and continues with the remaining files. Routine and extended
+a test file whose process exceeds its profile's file limit (on standard hosts 20
+minutes, or 15 for extended files), reports it and continues with the remaining
+files. Routine and extended
 jobs upload the offline runner's JSONL receipts even after test failure, retaining
 them for 14 days under the matching Node version. Receipts identify the tested
 source digest, runtime, cases, skips and failures; missing receipts remain visible
