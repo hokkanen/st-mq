@@ -4,7 +4,8 @@
   "version": "0.9.5",
   "stage": "stable",
   "breaking_versions": [
-    "0.9.5"
+    "0.9.5",
+    "1.0.0"
   ],
   "url": "https://github.com/hokkanen/st-mq",
   "slug": "st-mq",

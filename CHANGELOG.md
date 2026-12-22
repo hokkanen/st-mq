@@ -157,6 +157,9 @@ changes from published 0.9.5.
   unconfirmed, the dashboard keeps the last accepted schedule with an explanation.
   One-day allowance details identify each charger's cost effect and retain the
   previous estimate when refresh fails.
+- An automatic Easee start is no longer lost when the charger sends a message, or a
+  meter report becomes current, while the start is being saved. Previously the car
+  could stay uncharged until Charge now, Identify or a replug.
 - Easee local OCPP uses scoped automatic Start authorization and preserves an
   independent Start while economic scheduling updates. Bounded startup and
   session diagnostics show where connection and authorization are waiting.
@@ -258,6 +261,27 @@ changes from published 0.9.5.
   learning algorithm. Review the [installation transition](docs/startup.md#moving-from-an-earlier-version)
   before replacing a controller. Keep original backups and select a fresh
   database only if needed. The supported 0.7.5 CSV import remains available.
+- Home Assistant marks 1.0.0 as a breaking update; automatic updates do not cross
+  the incompatible 0.9.5 database boundary.
+- The Mosquitto guide covers the AppArmor allowance that Ubuntu 26.04 needs for the
+  Garage opener's broker files.
+
+### Known limits
+
+These depend on native equipment or storage and remain open in the issue tracker.
+
+- A Stop sent to a Shelly charger outside ST-MQ while it is already paused can leave
+  no native trace, so a later scheduled period can start charging. Use **Pause
+  charging** in ST-MQ instead ([#2](https://github.com/hokkanen/st-mq/issues/2)).
+- A Shelly charger can switch its own charging permission off after a Start, briefly
+  ([#1](https://github.com/hokkanen/st-mq/issues/1)) or until another Start
+  ([#12](https://github.com/hokkanen/st-mq/issues/12)). ST-MQ reconciles the first
+  and retries the second a limited number of times; the native cause is unknown.
+- Database saves on SD-card storage can occasionally take several seconds and delay
+  later saves and commands ([#11](https://github.com/hokkanen/st-mq/issues/11)).
+- The Caravan dehumidifier can stay On after an accepted Off request. ST-MQ keeps the
+  request unconfirmed and does not repeat it automatically
+  ([#18](https://github.com/hokkanen/st-mq/issues/18)).
 
 ## 0.9.5 — 2026-10-29
 

@@ -113,15 +113,20 @@ class SupervisorOptions(unittest.IsolatedAsyncioTestCase):
 
     def test_breaking_release_blocks_automatic_update_from_older_installation(self):
         self.assertEqual(self.config['stage'], 'stable')
-        self.assertEqual([str(value) for value in self.app.breaking_versions], ['0.9.5'])
-        candidate = SimpleNamespace(need_update=True, auto_update=True,
-                                   version=AwesomeVersion('0.7.5'),
-                                   latest_version=AwesomeVersion(self.config['version']),
-                                   breaking_versions=self.app.breaking_versions)
-        self.assertFalse(App.auto_update_available.fget(candidate))
-        candidate.breaking_versions = []
-        self.assertTrue(App.auto_update_available.fget(candidate),
-                        'The actual upstream guard must reject because of the shipped boundary')
+        self.assertEqual([str(value) for value in self.app.breaking_versions], ['0.9.5', '1.0.0'])
+        for installed, latest in [('0.7.5', self.config['version']), ('0.7.5', '1.0.0'), ('0.9.5', '1.0.0')]:
+            with self.subTest(installed=installed, latest=latest):
+                candidate = SimpleNamespace(need_update=True, auto_update=True,
+                                            version=AwesomeVersion(installed),
+                                            latest_version=AwesomeVersion(latest),
+                                            breaking_versions=self.app.breaking_versions)
+                self.assertFalse(App.auto_update_available.fget(candidate))
+                candidate.breaking_versions = []
+                self.assertTrue(App.auto_update_available.fget(candidate),
+                                'The actual upstream guard must reject because of the shipped boundary')
+        later = SimpleNamespace(need_update=True, auto_update=True, version=AwesomeVersion('1.0.0'),
+                                latest_version=AwesomeVersion('1.0.1'), breaking_versions=self.app.breaking_versions)
+        self.assertTrue(App.auto_update_available.fget(later), 'Compatible later releases keep automatic updates')
 
     async def test_repository_discovers_only_the_root_app_manifest(self):
         # Recreate the public config.* filenames only, without mounting source

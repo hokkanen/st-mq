@@ -81,6 +81,21 @@ Install the generated state as
 as a private file under `/etc/mosquitto/conf.d/`. Check the installed plugin path
 for the machine architecture; `dpkg -L mosquitto` lists packaged files.
 
+Ubuntu 26.04 confines the packaged broker with AppArmor and does not permit
+subdirectories such as `stmq-meross`. If `/etc/apparmor.d/mosquitto` exists, allow
+this directory before restarting the broker:
+
+```sh
+sudo tee -a /etc/apparmor.d/local/mosquitto >/dev/null <<'RULES'
+file /etc/mosquitto/stmq-meross/ r,
+file /etc/mosquitto/stmq-meross/* rwk,
+RULES
+sudo apparmor_parser --replace /etc/apparmor.d/mosquitto
+```
+
+Without it the broker exits at startup because it cannot read the certificate or
+the generated state. Dynamic Security also saves later changes in this directory.
+
 The native role permits the device to publish only its appliance reports and
 application replies, and to subscribe only to its own command topic. Verify a
 normal application subscription as well as device authentication; successful
