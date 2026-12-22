@@ -60,7 +60,7 @@ jobs:
           retention-days: 14
   containers:
     name: HA ${{ matrix.arch }} Node ${{ matrix.node }} (${{ matrix.status }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -68,13 +68,17 @@ jobs:
         arch: [amd64, arm64]
         node: [26.13.0, 22.23.4]
         include:
+          - arch: amd64
+            runner: ubuntu-latest
+          # Emulated arm64 intermittently kills Node with an illegal instruction.
+          - arch: arm64
+            runner: ubuntu-24.04-arm
           - node: 26.13.0
             status: primary
           - node: 22.23.4
             status: deprecated
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         with:

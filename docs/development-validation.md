@@ -2086,7 +2086,7 @@ The container suite uses temporary mounts and disables container networking.
 It checks the shipped startup command, authentication, assets, restart,
 backup/export/restore, shared files, provider fixtures and slave viewer.
 The weekly/manual extended workflow builds and runs both amd64 and arm64
-images. Running arm64 locally requires an arm64 host or working emulation and
+images, each on a GitHub runner of that architecture. Running arm64 locally requires an arm64 host or working emulation and
 a matching image.
 
 ## Home Assistant Supervisor contract
