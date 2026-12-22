@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
 import mqtt from 'mqtt';
+import { startFixtureBroker, stopFixtureBroker } from '../helpers/mosquitto.js';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(predicate) {
@@ -28,7 +29,7 @@ test('HA garage bridge routes once and drops commands issued while the remote br
   const children = new Set(), clients = [];
   t.after(async () => {
     await Promise.all(clients.map(c => c.endAsync(true)));
-    await Promise.all([...children].map(async child => { const closed = once(child, 'close'); child.kill(); await closed; }));
+    await Promise.all([...children].map(stopFixtureBroker));
     await rm(directory, { recursive: true, force: true });
   });
   const haPort = await port(), linuxPort = await port();
@@ -39,14 +40,8 @@ test('HA garage bridge routes once and drops commands issued while the remote br
     await writeFile(path, `listener ${listenPort} 127.0.0.1\nallow_anonymous true\npersistence false\n${extra}`);
     let child;
     return {
-      async start() {
-        child = spawn('mosquitto', ['-c', path], { stdio: ['ignore', 'ignore', 'pipe'] }); children.add(child);
-        await new Promise((resolve, reject) => {
-          child.once('error', reject); child.once('exit', code => reject(Error(`Fixture broker exited (${code})`)));
-          child.stderr.on('data', b => { if (b.toString().includes('running')) resolve(); });
-        });
-      },
-      async stop() { const closed = once(child, 'close'); child.kill(); await closed; children.delete(child); },
+      start: () => startFixtureBroker(path, value => { child = value; children.add(child); }),
+      async stop() { await stopFixtureBroker(child); children.delete(child); },
     };
   }
   async function client(listenPort, topics) {

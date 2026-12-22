@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,7 @@ import mqtt from 'mqtt';
 import { Store } from '../../src/storage/store.js';
 import { startMqtt } from '../../src/acquisition/mqtt.js';
 import { equipmentConfiguration } from '../../src/acquisition/equipment-config.js';
+import { startFixtureBroker, stopFixtureBroker } from '../helpers/mosquitto.js';
 
 const waitFor = async (predicate, message) => {
   const deadline = Date.now() + 8000;
@@ -31,9 +32,7 @@ test('two real local brokers preserve primary telemetry across HA outage and req
   t.after(async () => {
     await reader?.close({ restore: false });
     await Promise.all(publishers.map(client => client.endAsync(true)));
-    for (const broker of processes) if (broker.exitCode === null && broker.signalCode === null) {
-      const closed = once(broker, 'close'); broker.kill('SIGTERM'); await closed;
-    }
+    await Promise.all(processes.map(stopFixtureBroker));
     store.close(); rmSync(directory, { recursive: true, force: true });
   });
   const startBroker = async name => {
@@ -41,14 +40,7 @@ test('two real local brokers preserve primary telemetry across HA outage and req
     const port = reservation.address().port; await new Promise(resolve => reservation.close(resolve));
     const path = join(directory, `${name}.conf`);
     writeFileSync(path, `listener ${port} 127.0.0.1\nallow_anonymous true\npersistence false\n`);
-    const start = async () => {
-      const process = spawn('mosquitto', ['-c', path], { stdio: ['ignore', 'ignore', 'pipe'] }); processes.push(process);
-      await new Promise((resolve, reject) => {
-        process.once('error', reject); process.once('exit', () => reject(new Error('Synthetic broker startup failed')));
-        process.stderr.on('data', bytes => { if (bytes.toString().includes('running')) resolve(); });
-      });
-      return process;
-    };
+    const start = () => startFixtureBroker(path, process => processes.push(process));
     return { address: `mqtt://127.0.0.1:${port}`, process: await start(), restart: start };
   };
   const primary = await startBroker('primary'), ha = await startBroker('ha');
@@ -81,7 +73,7 @@ test('two real local brokers preserve primary telemetry across HA outage and req
   await reader.equipment.setCover({ deviceId: 'garage_door1', action: 'open' });
   await waitFor(() => commands.length === 1, 'Door command did not reach the selected HA broker');
   assert.equal(commands[0].payload, 'open');
-  const closed = once(ha.process, 'close'); ha.process.kill('SIGTERM'); await closed;
+  await stopFixtureBroker(ha.process);
   await waitFor(() => !reader.status().brokers.ha.connected, 'HA outage not detected');
   now += 1000;
   await direct.publishAsync('fixture/room', JSON.stringify({ value: 21, timestamp: now }), { qos: 1 });

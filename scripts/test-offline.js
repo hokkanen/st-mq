@@ -14,12 +14,13 @@ const script = fileURLToPath(import.meta.url), root = dirname(dirname(script));
  * Node 22's CLI otherwise adds a file timeout and owns application signals. */
 export async function runOfflineTests({ extended = false, files, args = [],
   profile = process.env.STMQ_TEST_PROFILE ?? 'standard', report,
-  timeout, concurrency } = {}) {
+  timeout, fileTimeout, concurrency } = {}) {
   const settings = offlineTestProfile(profile);
   timeout ??= extended ? settings.extendedCaseTimeoutMs : settings.caseTimeoutMs;
+  fileTimeout ??= extended ? settings.extendedFileTimeoutMs : settings.fileTimeoutMs;
   concurrency ??= extended ? 1 : settings.concurrency;
-  if (!Number.isSafeInteger(timeout) || timeout < 1 || !Number.isSafeInteger(concurrency) || concurrency < 1)
-    throw new Error('Offline test timeout and concurrency must be positive integers.');
+  if (![timeout, fileTimeout, concurrency].every(value => Number.isSafeInteger(value) && value > 0))
+    throw new Error('Offline test timeouts and concurrency must be positive integers.');
   const directory = join(root, 'test', ...(extended ? ['extended'] : []));
   files ??= (await readdir(directory)).filter(name => name.endsWith('.test.js')).sort().map(name => join(directory, name));
   const queue = [...files], children = new Set();
@@ -41,7 +42,7 @@ export async function runOfflineTests({ extended = false, files, args = [],
       cpuLimit: limit('/sys/fs/cgroup/cpu.max'), memoryLimit: limit('/sys/fs/cgroup/memory.max'),
       revision: git(['rev-parse', 'HEAD']), sourceDigest: paths.status === 0 ? digest.digest('hex') : null,
       sourceDirty: Boolean(git(['status', '--porcelain', '--untracked-files=normal'])),
-      files: files.length, concurrency, timeoutMs: timeout });
+      files: files.length, concurrency, timeoutMs: timeout, fileTimeoutMs: fileTimeout });
   }
   let result = 0, stopped = false, killTimer;
   const stop = signal => {
@@ -67,11 +68,16 @@ export async function runOfflineTests({ extended = false, files, args = [],
           { cwd: root, env, stdio: ['inherit', 'inherit', 'inherit', 'ipc'] });
         child.on('message', value => receipt({ event: 'case-result', file, ...value }));
         children.add(child);
+        const limit = setTimeout(() => {
+          receipt({ event: 'file-timeout', file, timeoutMs: fileTimeout });
+          console.error(`Offline test file exceeded ${fileTimeout} ms and was stopped: ${file}`);
+          child.kill('SIGKILL');
+        }, fileTimeout);
         const { code, signal } = await new Promise(resolveCode => {
           child.once('error', () => resolveCode({ code: 1, signal: null }));
           child.once('exit', (code, signal) => resolveCode({ code: code ?? 1, signal }));
         });
-        children.delete(child);
+        clearTimeout(limit); children.delete(child);
         completed++; if (code !== 0) failed++;
         receipt({ event: 'file-end', file, code, signal, durationMs: performance.now() - startedAt });
         if (code !== 0) { if (!stopped) result = 1; console.error(`Offline test file failed: ${file}`); }

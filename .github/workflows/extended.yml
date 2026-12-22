@@ -41,6 +41,9 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends openssh-server mosquitto
           sudo install -d -m 0755 /run/sshd
+          # Ubuntu 26.04 confines the packaged broker to its service files. These
+          # fixtures use temporary configurations on this disposable runner.
+          if [ -f /etc/apparmor.d/mosquitto ]; then sudo apparmor_parser --remove /etc/apparmor.d/mosquitto; fi
       - run: npm run test:extended -- --report=${{ runner.temp }}/extended.jsonl
         env:
           STMQ_REQUIRE_RSYNC_TESTS: '1'

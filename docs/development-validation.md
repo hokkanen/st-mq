@@ -1280,7 +1280,10 @@ full persisted-learning replay across a restart, and real SQLite mirroring
 through SSH. Sensor duplicate delivery, independent broker routing and paired
 MQTT handover regressions run the installed MQTT.js client against isolated
 Mosquitto brokers and transport proxies. Install `mosquitto` to run them; set
-`STMQ_REQUIRE_MQTT_TESTS=1` to make a missing broker fail instead of skip. Cheap
+`STMQ_REQUIRE_MQTT_TESTS=1` to make a missing broker fail instead of skip. On
+Ubuntu 26.04 the packaged AppArmor profile denies the fixtures' temporary broker
+files; the extended workflow removes it on its disposable runner. A failed broker
+start reports the broker's own message. Cheap
 mocked transport validation stays in the routine suite. These tests use synthetic
 data and local processes; they make no paid model or provider API calls.
 
@@ -1341,7 +1344,9 @@ report missing tools as skips unless their corresponding requirement is enabled.
 GitHub Actions manage their own internal runtimes independently of the selected
 Node 26/22 application test runtime. Workflows have read-only repository permissions.
 There is no Node 24 application validation. A failed
-matrix job does not cancel the other runtime's validation. Routine and extended
+matrix job does not cancel the other runtime's validation. The offline runner stops
+a test file whose process exceeds its profile's file limit (15 minutes for standard
+extended files), reports it and continues with the remaining files. Routine and extended
 jobs upload the offline runner's JSONL receipts even after test failure, retaining
 them for 14 days under the matching Node version. Receipts identify the tested
 source digest, runtime, cases, skips and failures; missing receipts remain visible

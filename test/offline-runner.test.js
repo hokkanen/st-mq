@@ -26,9 +26,9 @@ const command = options => ['--input-type=module', '-e',
 
 test('HA SD qualification selects explicit completion budgets and rejects unknown profiles', () => {
   assert.deepEqual(offlineTestProfile('standard'), { name: 'standard', concurrency: 4,
-    caseTimeoutMs: 60_000, extendedCaseTimeoutMs: 180_000 });
+    caseTimeoutMs: 60_000, extendedCaseTimeoutMs: 180_000, fileTimeoutMs: 600_000, extendedFileTimeoutMs: 900_000 });
   assert.deepEqual(offlineTestProfile('ha-sd'), { name: 'ha-sd', concurrency: 2,
-    caseTimeoutMs: 180_000, extendedCaseTimeoutMs: 900_000 });
+    caseTimeoutMs: 180_000, extendedCaseTimeoutMs: 900_000, fileTimeoutMs: 1_800_000, extendedFileTimeoutMs: 4_500_000 });
   assert.throws(() => offlineTestProfile('invented'), /Unknown offline test profile/);
   assert.equal(testLatencyLimit(1500, 'standard'), 1500);
   assert.equal(testLatencyLimit(1500, 'ha-sd'), 30_000);
@@ -112,6 +112,24 @@ test('offline runner fails an over-budget case and still runs remaining files', 
     assert.match(error.stdout, /remaining file ran/);
     return true;
   });
+});
+
+test('offline runner stops a file whose process cannot finish and still runs remaining files', async t => {
+  const f = await fixture(t, {
+    stuck: `import test from 'node:test'; test('finished synthetic case', () => {}); setInterval(() => {}, 1000);
+      test('never settling synthetic case', { timeout: 60000 }, () => new Promise(() => {}));`,
+    next: `import test from 'node:test'; test('file after the stuck one ran', () => {});`,
+  });
+  const report = join(f.directory, 'receipt.jsonl');
+  await assert.rejects(execute(process.execPath, command({ files: f.paths, fileTimeout: 1500, concurrency: 1, report }), { timeout: 20000 }), error => {
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /exceeded 1500 ms and was stopped/);
+    assert.match(error.stdout, /file after the stuck one ran/);
+    return true;
+  });
+  const rows = (await readFile(report, 'utf8')).trim().split('\n').map(row => JSON.parse(row));
+  assert.equal(rows.find(row => row.event === 'file-timeout').file, f.paths[0]);
+  assert.equal(rows.at(-1).completed, 2);
 });
 
 test('offline runner preserves synthetic signals owned by the test application', async t => {

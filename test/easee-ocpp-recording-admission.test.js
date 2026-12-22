@@ -85,6 +85,15 @@ async function fixture(t) {
   return f;
 }
 
+// Connection setup owns its own configuration calls and writer turns.
+async function setupComplete(f) {
+  const deadline = AbortSignal.timeout(testLatencyLimit(2000));
+  for (let idle = 0; idle < 3;) {
+    idle = f.local.status().pendingConfiguration.length || f.store.writeQueueStatus().pending ? 0 : idle + 1;
+    await delay(5, undefined, { signal: deadline });
+  }
+}
+
 for (const power of [0, 6900]) for (const context of ['Sample.Periodic', 'Sample.Clock']) {
   test(`recording stays on OCPP through admitted ${context} at ${power} W`, async t => {
     const f = await fixture(t), accumulator = new ElectricityAccumulator(), recorder = new Recorder(f.store, { clock: () => f.now });
@@ -129,7 +138,7 @@ for (const power of [0, 6900]) for (const context of ['Sample.Periodic', 'Sample
 }
 
 test('ordinary acquisition reads add no writer turns and preserve source/receipt clocks', async t => {
-  const f = await fixture(t); await f.client.call('MeterValues', meter(START));
+  const f = await fixture(t); await f.client.call('MeterValues', meter(START)); await setupComplete(f);
   const before = f.turns;
   for (let i = 0; i < 200; i++) {
     const rows = await f.local.readSnapshot();
@@ -142,7 +151,7 @@ test('ordinary acquisition reads add no writer turns and preserve source/receipt
 test('concurrent readers join one admission through COMMIT without loosening synchronous control reads', async t => {
   const f = await fixture(t);
   await f.client.call('StatusNotification', { connectorId: 1, status: 'Charging', errorCode: 'NoError', timestamp: new Date(START).toISOString() });
-  await f.client.call('MeterValues', meter(START));
+  await f.client.call('MeterValues', meter(START)); await setupComplete(f);
   f.now += 29_880; await f.client.call('MeterValues', meter(START + 30_000)); f.now = START + 31_000;
   const gate = f.holdCommit(), before = f.turns;
   const first = f.local.readSnapshot();
@@ -161,13 +170,7 @@ async function dueReading(t) {
   const f = await fixture(t), sent = [];
   await f.client.call('StatusNotification', { connectorId: 1, status: 'Charging', errorCode: 'NoError', timestamp: new Date(START).toISOString() });
   await f.client.call('MeterValues', meter(START));
-  // Connection setup owns its own configuration calls; let them finish first.
-  const deadline = AbortSignal.timeout(testLatencyLimit(2000));
-  let idle = 0;
-  while (idle < 3) {
-    idle = f.local.status().pendingConfiguration.length || f.store.writeQueueStatus().pending ? 0 : idle + 1;
-    await delay(5, undefined, { signal: deadline });
-  }
+  await setupComplete(f);
   f.client.ws.on('message', raw => { const frame = JSON.parse(raw); if (frame[0] === 2) sent.push(frame[2]); });
   const connectionId = f.local.controlSnapshot().connectionId;
   f.now += 29_880; await f.client.call('MeterValues', meter(START + 30_000));
@@ -269,7 +272,7 @@ for (const boundary of ['abort', 'close', 'authority', 'reconnect', 'boot', 'exp
 
 test('a stalled admission has one bounded wait and cancellation does not cancel another reader', async t => {
   const f = await fixture(t);
-  await f.client.call('MeterValues', meter(START));
+  await f.client.call('MeterValues', meter(START)); await setupComplete(f);
   f.now += 29_880; await f.client.call('MeterValues', meter(START + 30_000)); f.now = START + 31_000;
   const gate = f.holdCommit(), abort = new AbortController();
   const cancelled = f.local.readSnapshot({ signal: abort.signal }).catch(error => error);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createConnection, createServer } from 'node:net';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -13,6 +13,7 @@ import { createEquipmentCapture } from '../../src/acquisition/equipment.js';
 import { equipmentConfiguration } from '../../src/acquisition/equipment-config.js';
 import { merossMessage } from '../../src/acquisition/meross.js';
 import { createHash } from 'node:crypto';
+import { startFixtureBroker, stopFixtureBroker } from '../helpers/mosquitto.js';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function until(predicate) {
@@ -29,17 +30,13 @@ test('native QoS 0 keeps polling when firmware leaves QoS 1 deliveries unacknowl
   const port = server.address().port; await new Promise(resolve => server.close(resolve));
   const path = join(directory, 'broker.conf');
   await writeFile(path, `listener ${port} 127.0.0.1\nallow_anonymous true\npersistence false\nmax_inflight_messages 2\n`);
-  const broker = spawn('mosquitto', ['-c', path], { stdio: ['ignore', 'ignore', 'pipe'] });
-  let app, device, capture, store;
+  let broker, app, device, capture, store;
   t.after(async () => {
     capture?.close(); store?.close(); device?.destroy(); await app?.endAsync(true);
-    if (broker.exitCode === null) { const closed = once(broker, 'close'); broker.kill(); await closed; }
+    await stopFixtureBroker(broker);
     await rm(directory, { recursive: true, force: true });
   });
-  await new Promise((resolve, reject) => {
-    broker.once('error', reject); broker.once('exit', code => reject(Error(`Fixture broker exited (${code})`)));
-    broker.stderr.on('data', b => { if (b.toString().includes('running')) resolve(); });
-  });
+  await startFixtureBroker(path, value => { broker = value; });
   const uuid = '0123456789abcdef0123456789abcdef', key = 'abcdef0123456789abcdef0123456789';
   const commandTopic = `/appliance/${uuid}/subscribe`, deviceTopic = `/appliance/${uuid}/publish`;
   const packets = [], responses = new Set(), parser = mqttPacket.parser(); let subscribed = false, droppedRead = false;

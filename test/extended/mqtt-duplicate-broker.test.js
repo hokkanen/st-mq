@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import mqtt from 'mqtt';
 import mqttPacket from 'mqtt-packet';
 import net from 'node:net';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEquipmentCapture } from '../../src/acquisition/equipment.js';
 import { equipmentConfiguration } from '../../src/acquisition/equipment-config.js';
+import { startFixtureBroker, stopFixtureBroker } from '../helpers/mosquitto.js';
 
 // A real local broker and MQTT.js are used; the proxy changes only the transport
 // DUP bit and redelivers one frame to exercise receiver-local admission.
@@ -24,11 +25,7 @@ test('MQTT.js plus isolated broker admits first DUP once with original sensor cl
   const directory = mkdtempSync(join(tmpdir(), 'stmq-mqtt-dup-'));
   const configPath = join(directory, 'mosquitto.conf');
   writeFileSync(configPath, `listener ${port} 127.0.0.1\nallow_anonymous true\npersistence false\n`);
-  const broker = spawn('mosquitto', ['-c', configPath], { stdio: ['ignore', 'ignore', 'pipe'] });
-  await new Promise((resolve, reject) => {
-    broker.once('error', reject); broker.once('exit', code => reject(new Error(`Isolated broker exited: ${code}`)));
-    broker.stderr.on('data', chunk => { if (chunk.toString().includes('running')) resolve(); });
-  });
+  const broker = await startFixtureBroker(configPath);
   const sockets = new Set();
   const proxy = net.createServer(client => {
     const upstream = net.connect(port, '127.0.0.1'); sockets.add(client); sockets.add(upstream);
@@ -55,7 +52,7 @@ test('MQTT.js plus isolated broker admits first DUP once with original sensor cl
     capture.close(); subscriber.end(true); publisher.end(true);
     for (const socket of sockets) socket.destroy();
     await new Promise(resolve => proxy.close(resolve));
-    broker.kill('SIGTERM'); await once(broker, 'close'); rmSync(directory, { recursive: true, force: true });
+    await stopFixtureBroker(broker); rmSync(directory, { recursive: true, force: true });
   });
   await Promise.all([once(subscriber, 'connect'), once(publisher, 'connect')]); capture.setConnected(true);
   const delivered = new Promise(resolve => subscriber.on('message', (topic, payload, packet) => {

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mqtt from 'mqtt';
+import { startFixtureBroker, stopFixtureBroker } from '../helpers/mosquitto.js';
 
 test('prepared Mosquitto 2.0 account authenticates a MAC username and retains password-file account access', { timeout: 15000 }, async t => {
   const broker = spawnSync('mosquitto', ['-h'], { encoding: 'utf8' });
@@ -28,7 +29,7 @@ test('prepared Mosquitto 2.0 account authenticates a MAC username and retains pa
   let child;
   t.after(async () => {
     await Promise.all(clients.map(c => c.endAsync(true)));
-    if (child?.exitCode === null) { const done = once(child, 'close'); child.kill(); await done; }
+    await stopFixtureBroker(child);
     await rm(directory, { recursive: true, force: true });
   });
   const device = { uuid: '0123456789abcdef0123001122334455', key: 'abcdef0123456789abcdef0123456789', user_id: 17 };
@@ -45,11 +46,7 @@ test('prepared Mosquitto 2.0 account authenticates a MAC username and retains pa
     '-keyout', key, '-out', certificate, '-subj', '/CN=fixture-broker', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'ignore' });
   const config = join(directory, 'mosquitto.conf');
   await writeFile(config, `listener ${port} 127.0.0.1\ncertfile ${certificate}\nkeyfile ${key}\nallow_anonymous false\npassword_file ${passwords}\nplugin ${plugin}\nplugin_opt_config_file ${join(output, 'dynamic-security.json')}\n`);
-  child = spawn('mosquitto', ['-c', config], { stdio: ['ignore', 'ignore', 'pipe'] });
-  await new Promise((resolve, reject) => {
-    child.once('error', reject); child.once('exit', code => reject(Error(`Fixture broker exited (${code})`)));
-    child.stderr.on('data', b => { if (b.toString().includes('running')) resolve(); });
-  });
+  await startFixtureBroker(config, value => { child = value; });
   async function connect(username, password) {
     const c = mqtt.connect(`mqtts://127.0.0.1:${port}`, { ca: await readFile(certificate), username, password, clean: true, reconnectPeriod: 0 }); clients.push(c);
     await new Promise((resolve, reject) => { c.once('connect', resolve); c.once('error', reject); }); return c;

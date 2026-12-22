@@ -4,7 +4,10 @@ export function offlineTestProfile(name = process.env.STMQ_TEST_PROFILE ?? 'stan
   if (!['standard', 'ha-sd'].includes(name)) throw new Error('Unknown offline test profile; use standard or ha-sd.');
   return { name, concurrency: name === 'ha-sd' ? 2 : 4,
     caseTimeoutMs: name === 'ha-sd' ? 180_000 : 60_000,
-    extendedCaseTimeoutMs: name === 'ha-sd' ? 900_000 : 180_000 };
+    extendedCaseTimeoutMs: name === 'ha-sd' ? 900_000 : 180_000,
+    // A file whose cases ended but whose process cannot must not hide the rest.
+    fileTimeoutMs: name === 'ha-sd' ? 1_800_000 : 600_000,
+    extendedFileTimeoutMs: name === 'ha-sd' ? 4_500_000 : 900_000 };
 }
 
 // A single SD-card/internal storage stall may take several seconds. Keep exact

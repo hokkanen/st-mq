@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:net';
 import mqtt from 'mqtt';
 import { MqttFrontend } from '../../src/pairing/mqtt-frontend.js';
+import { startFixtureBroker, stopFixtureBroker } from '../helpers/mosquitto.js';
 
 const until = async (predicate, message) => {
   const end = Date.now() + 6000;
@@ -37,10 +38,7 @@ test('VIP MQTT handovers preserve fixed HA sessions and independent operation du
   t.after(async () => {
     await Promise.all(frontends.map(frontend => frontend.stop()));
     await Promise.all(clients.map(client => client.endAsync(true)));
-    await Promise.all([...children].map(child => new Promise(resolve => {
-      if (child.exitCode !== null) return resolve();
-      child.once('close', resolve); child.kill('SIGTERM');
-    })));
+    await Promise.all([...children].map(stopFixtureBroker));
     await rm(directory, { recursive: true, force: true });
   });
   async function broker(name) {
@@ -48,16 +46,8 @@ test('VIP MQTT handovers preserve fixed HA sessions and independent operation du
     await writeFile(path, `listener ${port} 127.0.0.1\nallow_anonymous true\npersistence false\n`);
     let child;
     return { port, address: `mqtt://127.0.0.1:${port}`,
-      async start() {
-        child = spawn('mosquitto', ['-c', path], { stdio: ['ignore', 'ignore', 'pipe'] });
-        children.add(child);
-        await new Promise((resolve, reject) => {
-          child.once('error', reject);
-          child.once('exit', code => reject(Error(`Fixture broker exited (${code})`)));
-          child.stderr.on('data', chunk => { if (chunk.toString().includes('running')) resolve(); });
-        });
-      },
-      async stop() { const stopped = once(child, 'close'); child.kill('SIGTERM'); await stopped; children.delete(child); },
+      start: () => startFixtureBroker(path, value => { child = value; children.add(child); }),
+      async stop() { await stopFixtureBroker(child); children.delete(child); },
     };
   }
   async function client(address, topics = []) {
