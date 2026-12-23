@@ -615,7 +615,7 @@ recovery or savings. The recorded evidence and original forecast remain intact.
 | No accepted schedule and insufficient inputs | No new economic action; ordinary service and owned restoration remain available. |
 | Search/worker/provider/model input unavailable | Retain the accepted schedule and its original deadlines. |
 | Complete search finds a better time for a savings cycle that has not started | Move the whole cycle and record the change. |
-| Complete search finds no worthwhile cycle before the start | Withdraw the planned cycle and heat normally. |
+| Complete search before the start expects the planned cycle to lose at least one cent, and finds no better one | Withdraw the planned cycle and heat normally. |
 | Complete comparison finds a better end for a running savings reduction | Move the end within the configured length; the start stays. |
 | Full remaining preheat would exceed its allowance | Search a shorter or differently placed remaining window; retain reduction. |
 | Heat already delivered predicts exceeding the upper limit after removing preheat now | End the boost, retain reduction and use Normal during any scheduled gap. |
@@ -643,8 +643,9 @@ keeps competing with the alternatives. Until its first action, each search cover
 every candidate time with the accepted one among them, and the best result by the
 ordinary selection rule replaces it when it is at least one cent better. Smaller
 differences are forecast and measurement noise and would only move the plan back and
-forth. A cycle that would start after the accepted one has recovered does not
-replace it, because both can run. Once reduction has started, its end can move
+forth. For the same reason a planned cycle is withdrawn only when its cautious
+estimate is at least one cent below what a new cycle needs. A cycle that would start
+after the accepted one has recovered does not replace it, because both can run. Once reduction has started, its end can move
 earlier or later between price changes, up to the configured maximum length. An
 earlier end is at least 30 minutes ahead, so that a later comparison can still
 restore it, needs the same one-cent advantage, and an extension must respect the

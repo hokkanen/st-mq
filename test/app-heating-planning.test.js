@@ -344,3 +344,15 @@ test('a planned cycle ignores noise-sized gains and a later cycle that does not 
   price(1, 300);
   assert.ok(chooseCycle(minute).plan.schedule.reductionStart > accepted.schedule.reductionEnd);
 });
+
+test('a planned cycle near break-even is not cancelled and planned again', () => {
+  const input = heatingExplorerFixture({ hours: 24 });
+  input.prices.forEach((row, i) => { row.allInCentsPerKWh = i >= 8 && i < 12 ? 100 : 1; });
+  const accepted = chooseCycle(input).plan, net = accepted.economics.netBenefitCents;
+  // An invented minimum moves this cycle to a chosen distance from break-even.
+  const at = distance => ({ ...input, config: { ...input.config, minimumHomeBenefitCents: net - distance } });
+  assert.equal(chooseCycle(at(-.5)).plan, null, 'A new cycle must still pay for itself');
+  const kept = chooseCycle({ ...at(-.5), incumbentPlan: accepted });
+  assert.deepEqual(kept.plan?.schedule, accepted.schedule);
+  assert.equal(chooseCycle({ ...at(-1.5), incumbentPlan: accepted }).plan, null, 'A real expected loss still cancels it');
+});

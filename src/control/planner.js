@@ -579,7 +579,9 @@ function excessDiscomfort(prediction, referencePrediction) {
 
 /** Shared selection, pending-plan and continuation comparison. Scenarios use
  * the same physical error on both independently simulated action paths. */
-export function economicAdmission({ prediction, referencePrediction, args, schedule, reference = null, settings = {}, continuing = false }) {
+/** `accepted` keeps a planned cycle until it is expected to lose at least the
+ * change margin, so noise around break-even cannot cancel and replan it. */
+export function economicAdmission({ prediction, referencePrediction, args, schedule, reference = null, settings = {}, continuing = false, accepted = false }) {
   heatingStrategy(settings.savingsStrategy);
   const policy = heatingEconomics(args.config);
   const benefitCents = referencePrediction.costCents - prediction.costCents;
@@ -613,7 +615,7 @@ export function economicAdmission({ prediction, referencePrediction, args, sched
   // Conservative saving net of the comfort and burden preferences. Selection
   // maximises it, so deeper deviation is chosen only where it still pays.
   const netBenefitCents = lowerBenefitCents - discomfortCents - burdenCents;
-  return { admitted: !unsafe && lowerBenefitCents > hurdleCents, benefitCents, lowerBenefitCents, netBenefitCents,
+  return { admitted: !unsafe && lowerBenefitCents > hurdleCents - (accepted ? SCHEDULE_CHANGE_MARGIN_CENTS : 0), benefitCents, lowerBenefitCents, netBenefitCents,
     uncertaintyCents, minimumCents, discomfortCents, burdenCents, hurdleCents, unsafe,
     basis: 'Paired physical stress scenarios; estimated space-heating costs, not measured whole-house savings.' };
 }
@@ -823,7 +825,7 @@ export function trialCostExposure(args) {
 
 /** Recheck the exact promised schedule using current evidence before commanding it. */
 export function revalidatePlan({ plan, now, observations, prices, forecast, checkpoint, settings,
-  config = {}, thermalState, equipment = {}, trialBudgetRemainingCents = 0 }) {
+  config = {}, thermalState, equipment = {}, trialBudgetRemainingCents = 0, accepted = false }) {
   const c = { ...CONTROL_DEFAULTS, ...config }, model = checkpoint?.model;
   const rejected = reason => ({ valid:false, reason });
   const trialBlock = automaticTrialBlock(c, equipment);
@@ -864,7 +866,7 @@ export function revalidatePlan({ plan, now, observations, prices, forecast, chec
     maxDropC:settings.comfort.maxDropC, maxRiseC:settings.comfort.maxRiseC ?? COMFORT_DEFAULTS.maxRiseC, config:c, equipment };
   const { prediction, referencePrediction } = evaluateCyclePair({ ...args, schedule: plan.schedule }, plan.reference);
   const benefit = referencePrediction.costCents-prediction.costCents;
-  const economics = economicAdmission({ prediction, referencePrediction, args, schedule: plan.schedule, reference: plan.reference, settings });
+  const economics = economicAdmission({ prediction, referencePrediction, args, schedule: plan.schedule, reference: plan.reference, settings, accepted });
   const risk = economics.uncertaintyCents;
   const trialSafety=plan.trial?trialEnvelope({...args,schedule:plan.schedule}):null;
   if(plan.trial&&plan.trialOpportunityCostCents!=null&&(!number(plan.trialOpportunityCostCents)||plan.trialOpportunityCostCents<0))
@@ -984,7 +986,7 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
   if (incumbentPlan && !incumbentPlan.trial && !incumbentPlan.userTrial
     && Math.min(incumbentPlan.schedule?.preheatStart, incumbentPlan.schedule?.reductionStart) > now) {
     const checked = revalidatePlan({ plan: incumbentPlan, now, observations, prices, forecast,
-      checkpoint, settings, config: c, thermalState, equipment, trialBudgetRemainingCents });
+      checkpoint, settings, config: c, thermalState, equipment, trialBudgetRemainingCents, accepted: true });
     if (checked.valid) incumbent = addCandidate(checked.plan.schedule,
       (checked.plan.schedule.reductionEnd-checked.plan.schedule.reductionStart)/HOUR);
   }
@@ -1035,7 +1037,7 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
     && (readiness.initialReady || actionEvidenceReady(model, 'reduction', o.duration, o.schedule.treatmentKey))
     && (readiness.initialReady || o.schedule.preheatEnd === o.schedule.preheatStart || preheatEvidenceReady(model, o.schedule)))
     .sort((a,b) => b.nominalNet - a.nominalNet);
-  const assess = option => option.economics ??= economicAdmission({ prediction: option.result, referencePrediction: option.referencePrediction, args, schedule: option.schedule, settings });
+  const assess = option => option.economics ??= economicAdmission({ prediction: option.result, referencePrediction: option.referencePrediction, args, schedule: option.schedule, settings, accepted: option === incumbent });
   // A cycle that starts after the accepted one has recovered does not replace
   // it: both can run, and the later one is planned once the first has ended.
   const kept = incumbent && qualified.includes(incumbent) && assess(incumbent).admitted ? incumbent : null;

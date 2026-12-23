@@ -133,9 +133,10 @@ export class HeatingPlanning {
       this.lastNormal = { scope: this.scope(input, false), sources: this.sources(input), reason };
       return { outcome: 'withdraw', reason };
     }
-    const checked = revalidatePlan({ ...input, plan: result.plan });
+    const same = sameSchedule(result.plan.schedule, schedule);
+    const checked = revalidatePlan({ ...input, plan: result.plan, accepted: same });
     if (!checked.valid) return keep;
-    return { outcome: sameSchedule(checked.plan.schedule, schedule) ? 'refresh' : 'replace', plan: checked.plan };
+    return { outcome: same ? 'refresh' : 'replace', plan: checked.plan };
   }
   choose(input) {
     if (this.closed || this.engine.suspended || !this.engine.canControl()
