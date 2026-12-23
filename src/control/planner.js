@@ -187,7 +187,9 @@ export function evaluateCycle(args) {
 
 /** Price alternatives on the same integration tape. Otherwise a phase boundary
  * can change Normal's numerical trajectory and masquerade as heat savings.
- * The reference may carry a different observed state for full-cycle exposure. */
+ * The reference may carry a different observed state for full-cycle exposure.
+ * `normalRuns` shares Normal forecasts between alternatives that differ only in
+ * their schedule: the forecast then depends on nothing but the tape's cuts. */
 /** Phase hours covered by a learned response's training episodes. */
 const evidencedHours = estimate => Math.max(0, number(estimate?.maxDurationHours) ? estimate.maxDurationHours : 0,
   number(estimate?.minDurationHours) ? estimate.minDurationHours : 0);
@@ -224,7 +226,7 @@ function reductionCoastShare(model, treatmentKey) {
 const hoursWithin = (from, to, start, end) => number(start) ? Math.max(0, Math.min(to, end) - Math.max(from, start)) / HOUR : 0;
 
 export function evaluateCyclePair(args, reference = null,
-  { initialState = args.initialState, captureTrajectory = args.captureTrajectory } = {}) {
+  { initialState = args.initialState, captureTrajectory = args.captureTrajectory, normalRuns = null } = {}) {
   const holdMinutes = args.config?.recoveryHoldMinutes ?? CONTROL_DEFAULTS.recoveryHoldMinutes;
   const boundaries = [...new Set([args.schedule, reference].filter(Boolean).flatMap(schedule =>
     [schedule.preheatStart, schedule.preheatEnd, schedule.reductionStart, schedule.reductionEnd,
@@ -233,8 +235,20 @@ export function evaluateCyclePair(args, reference = null,
     const cuts = [interval.start, ...boundaries.filter(at => at > interval.start && at < interval.end), interval.end];
     return cuts.slice(0, -1).map((start, index) => ({ ...interval, start, end: cuts[index + 1] }));
   });
-  return { prediction: evaluateCycle({ ...args, intervals }),
-    referencePrediction: evaluateCycle({ ...args, intervals, schedule: reference, initialState, captureTrajectory }) };
+  // Without a reference schedule or a separate starting state, the reference is
+  // the same Normal forecast that the action's own evaluation compares against.
+  if (reference || !args.schedule || initialState !== args.initialState || args.referenceInitialState !== undefined)
+    return { prediction: evaluateCycle({ ...args, intervals }),
+      referencePrediction: evaluateCycle({ ...args, intervals, schedule: reference, initialState, captureTrajectory }) };
+  const key = intervals.length === args.intervals.length ? ''
+    : boundaries.filter(at => args.intervals.some(interval => at > interval.start && at < interval.end)).join();
+  let normal = normalRuns?.get(key);
+  if (!normal) {
+    const normalSteps = [];
+    normal = { normalSteps, result: evaluateCycle({ ...args, intervals, schedule: null, captureTrajectory, normalSteps }) };
+    normalRuns?.set(key, normal);
+  }
+  return { prediction: evaluateCycle({ ...args, intervals, normalSteps: normal.normalSteps }), referencePrediction: normal.result };
 }
 
 /** Advance contiguous partitions of the same interval tape under fixed inputs.
@@ -265,7 +279,7 @@ export function storedHeatGap(model, reference, state) {
 function evaluateCyclePartition({ schedule = null, intervals, model, initialState, referenceInitialState, targetC,
   recoveryHeater = null, initialWithheldHeatKwh = 0,
   occupancy = { mode: 'occupied' }, maxDropC = COMFORT_DEFAULTS.maxDropC, maxRiseC = COMFORT_DEFAULTS.maxRiseC, config = {}, equipment = {}, includeTail = true,
-  captureTrajectory = true }, continuation, resumable) {
+  captureTrajectory = true, normalSteps = null }, continuation, resumable) {
   const c = { ...CONTROL_DEFAULTS, ...config };
   model ??= initialAdaptiveModel(c);
   const stepThermal = thermalStepper(model);
@@ -311,6 +325,13 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     &&normalHistory.observedThrough<=(continuation?origin:intervals[0].start)&&origin-normalHistory.observedThrough<=2*HOUR
     ?Math.max(0,normalHistory.normalAuxiliaryKw):0;
   const trajectory = [];
+  // Water and brine are planning constants, so few operating points occur.
+  const sources = new Map();
+  const sourceAt = supplyC => {
+    if (!sources.has(supplyC)) sources.set(supplyC, estimateHeatPumpPerformance({ ...model.performance, supplyC, brineC: equipment.brineC }));
+    return sources.get(supplyC);
+  };
+  let step = 0;
   const coastShare = schedule ? reductionCoastShare(model, schedule.treatmentKey ?? 'reduction-only-v1') : 0;
 
   // A local native derivative supports at most its own observed span beyond
@@ -410,9 +431,9 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     const auxCapacityKw = auxiliaryCapacityKw(c.auxRatedKw, c.auxStageKw);
     const auxKw = Math.min(auxCapacityKw, Math.max(observedNormalAuxKw,
       auxCapacityKw*risk*(model.energy?.auxiliaryRiskScale??1))*(c.scenarioAuxScale??1));
-    return { ...stepThermal(before, { ...inputs, auxKw }, dt), auxKw,
+    return { ...(auxKw === 0 ? preliminary : stepThermal(before, { ...inputs, auxKw }, dt)), auxKw,
       nativeProjection, auxiliaryRisk:Math.max(risk,observedNormalAuxKw/auxCapacityKw),
-      source: estimateHeatPumpPerformance({ ...model.performance, supplyC: inputs.supplyC, brineC: inputs.brineC }),
+      source: sourceAt(inputs.supplyC),
       equipmentBasis: duty.basis, uncertaintyDuty: duty.uncertaintyDuty, recoveryCompressorOnly: compressorRecovery,
       recoveryHoldActive:policy?.recoveryHoldActive ?? false, recoveryHoldUntil:policy?.recoveryHoldUntil ?? null };
   };
@@ -435,8 +456,10 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
       const phase = requestedPhase === 'recovery' && recoveredAt !== null && holdEnded ? 'normal' : requestedPhase;
       const roomBoostC = phase === 'preheat' ? schedule.roomBoostC : 0;
       const projected = projection(elapsed + dt);
-      const native = predict(nativeState, 'normal', 0, interval, dt,
+      // The Normal run of this tape records its steps; the action run reads them.
+      const native = schedule && normalSteps ? normalSteps[step++] : predict(nativeState, 'normal', 0, interval, dt,
         referenceInitialState === undefined ? projected : projection(elapsed + dt, true), true);
+      if (!schedule) normalSteps?.push(native);
       nativeState = { indoorC: native.indoorC, reserveC: native.reserveC, slabC: native.slabC ?? null };
       // After its evidenced start, recovery runs at least as hard as Normal
       // would from the same, colder state. Its learned extra response only
@@ -471,7 +494,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
         heatHours: Math.max(0, elapsed - coastHours), coastHours,
         unprovenHours: unproven ? Math.max(0, hoursWithin(origin, end, schedule.preheatStart, Infinity) - coastHours) : 0,
         indoorC: state.indoorC, outdoorC: interval.outdoorC,
-        supplyC: prediction.source?.supplyC, brineC: equipment.brineC, solarRadiationWm2: interval.solarRadiationWm2,
+        source: prediction.source, solarRadiationWm2: interval.solarRadiationWm2,
         fireplaceKgPerHour: fireplaceRate(equipment.fireplaceEvents ?? [], origin, end) });
       if (uncertaintyC !== null && number(previousUncertaintyC)) uncertaintyC = Math.max(uncertaintyC, previousUncertaintyC);
       const duty = prediction.compressorDuty, auxKw = prediction.auxKw;
@@ -959,13 +982,13 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
   }
   const starts = [...new Set([now,...(preheatTrialReady?trialPreheatDurations.map(d=>now+d*HOUR):[]),
     ...highestPrice,...diverseStarts])].sort((a,b)=>a-b);
-  const preheatOptions=[];
+  const preheatOptions=[], normalRuns=new Map();
   let evaluatedCandidates=0, forecastRejected=0, comfortRejected=0;
   const rejectedExamples = new Map();
   const addCandidate=(schedule,duration)=>{
-    // Keep one trajectory per grid candidate, as before. Only shortlisted trial
-    // opportunities and the chosen plan need a full Normal trajectory.
-    const { prediction: result, referencePrediction } = evaluateCyclePair({ ...args, schedule }, null, { captureTrajectory: false });evaluatedCandidates++;
+    // The search compares totals. Only trial opportunities and the chosen plan
+    // need trajectories; hundreds of retained ones exhausted a worker's memory.
+    const { prediction: result, referencePrediction } = evaluateCyclePair({ ...args, schedule, captureTrajectory: false }, null, { normalRuns });evaluatedCandidates++;
     const trialSafety=trialEnvelope({schedule,initialState,targetC,intervals,model,config:c,
       occupancy:settings.occupancy,maxDropC,maxRiseC:settings.comfort.maxRiseC ?? COMFORT_DEFAULTS.maxRiseC,equipment,assessCost:false});
     const option={schedule,result,referencePrediction,duration,trialSafety,firstActionAt:schedule.preheatStart};
@@ -1077,9 +1100,9 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
       && (!o.schedule.roomBoostC || o.schedule.preheatEnd-o.schedule.preheatStart<=trialPreheat*HOUR)
       && o.trialSafety.comfortSafe && !o.result.severe);
     for (const option of small) {
-      const pairedBaseline = evaluateCyclePair({ ...args, schedule: option.schedule }).referencePrediction;
+      const { prediction, referencePrediction: pairedBaseline } = evaluateCyclePair({ ...args, schedule: option.schedule });
       option.opportunity = trialOpportunity({ schedule: option.schedule,baseline:pairedBaseline, equipment, initialState, intervals });
-      option.information=trialInformation({schedule:option.schedule,prediction:option.result,baseline:pairedBaseline,opportunity:option.opportunity,
+      option.information=trialInformation({schedule:option.schedule,prediction,baseline:pairedBaseline,opportunity:option.opportunity,
         noiseC:thermalUncertaintyC(model,6)});
       const phase=option.schedule.roomBoostC>0?'preheat':'reduction';
       option.responseEpisodes=equipmentResponseEstimate(model,phase,option.schedule.treatmentKey)?.trainingEpisodes??0;
@@ -1116,7 +1139,7 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
   }
   if (!chosen) return { ...normal(trialBlock ?? diagnostics.trialBlockedReason ?? 'normal-operation-preferred'), readiness,
     diagnostics, evaluation: { baselineCostCents: baseline.costCents, candidates: candidates.length, search } };
-  const reference = null, referenceResult = evaluateCyclePair({ ...args, schedule: chosen.schedule }).referencePrediction;
+  const reference = null, { prediction, referencePrediction: referenceResult } = evaluateCyclePair({ ...args, schedule: chosen.schedule });
   const phase = phaseAt(chosen.schedule, now);
   return { action: phase === 'reduction' ? 'reduction' : 'normal', phase,
     reasons: [trial ? 'bounded-learning-trial' : chosen.economics.lowerBenefitCents<0?'reviewed-experimental-cycle':'predicted-full-cycle-benefit'],
@@ -1132,7 +1155,7 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
       trialSafety: trial ? chosen.trialSafety : null, readiness:selectedReadiness(readiness,model,chosen.schedule),
       search, diagnostics, economics: chosen.economics ?? null,
       trialOpportunity: trial ? chosen.opportunity : null,
-      prediction: chosen.result, referencePrediction: referenceResult,
-      estimatedBenefitCents: referenceResult.costCents - chosen.result.costCents,
+      prediction, referencePrediction: referenceResult,
+      estimatedBenefitCents: referenceResult.costCents - prediction.costCents,
       uncertaintyCents: chosen.risk, evidence: 'Estimated complete-cycle comparison; unexecuted reference is modelled.' } };
 }

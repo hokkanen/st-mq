@@ -43,6 +43,8 @@ changes from published 0.9.5.
   can also move within the configured maximum length. Planning uses every
   published price; it no longer stops at midnight. Learning trials and approved
   cycles keep their window.
+- The Plan & possibilities window opens several times faster and no longer times
+  out when prices for the next day are known. The estimates are unchanged.
 - An assumed electric heater during recovery no longer ends a reduction early,
   and heat still missing when recovery ends is priced when it is bought. Savings
   already recorded for finished cycles are not recalculated.

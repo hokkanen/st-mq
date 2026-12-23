@@ -161,7 +161,7 @@ export function predictEquipmentDuty(model, state, inputs = {}, dtHours = 0.25) 
   const targetC = finite(inputs.targetC) ? inputs.targetC : 21;
   const indoorC = finite(state?.indoorC) ? state.indoorC : targetC;
   const outdoorC = finite(inputs.outdoorC) ? inputs.outdoorC : indoorC;
-  const sourceKw = p.hydronicCPerKwh * estimateHeatPumpPerformance({ ...model?.performance, ...inputs }).heatKw;
+  const sourceKw = p.hydronicCPerKwh * heatPumpHeatKw(Object.hasOwn(inputs, 'supplyC') ? inputs.supplyC : model?.performance?.supplyC);
   const initial = model.initialModel;
   const thermalDuty = (p.lossPerHour * (indoorC - outdoorC) - (initial?.internalCPerHour ?? 0)
     - p.solarCPerHourPerKwM2 * Math.max(0, inputs.solarRadiationWm2 ?? 0) / 1000) / sourceKw;
@@ -201,8 +201,9 @@ const START_READING_C = 0.15;
  * probability. Beyond checked horizons, uncertainty grows rather than saturates.
  * The trajectory envelope and each separately sourced allowance are combined
  * in quadrature: they describe independent error sources, and a linear sum
- * would assume every source reaches its own worst case in the same direction. */
-export function thermalUncertaintyC(model, hours, inputs = {}) {
+ * would assume every source reaches its own worst case in the same direction.
+ * `source` is the heat pump estimate for these inputs, when already known. */
+export function thermalUncertaintyC(model, hours, inputs = {}, source = estimateHeatPumpPerformance({ ...model?.performance, ...inputs })) {
   const duration = Math.max(0, finite(hours) ? hours : 0);
   const points = model?.uncertainty?.points ?? [];
   let base;
@@ -223,7 +224,6 @@ export function thermalUncertaintyC(model, hours, inputs = {}) {
   const missingSolar = !finite(inputs.solarRadiationWm2);
   const fireplace = finite(inputs.fireplaceKgPerHour) ? Math.max(0, inputs.fireplaceKgPerHour) : 0;
   const fireAllowance = fireplace * duration * fireplaceGainUncertainty(model);
-  const source = estimateHeatPumpPerformance({ ...model?.performance, ...inputs });
   const sourceAllowance = (model?.parameters?.hydronicCPerKwh ?? DEFAULTS.hydronicCPerKwh)
     * source.heatKw * source.relativeUncertainty * Math.sqrt(duration) * 0.25;
   // Stored heat and its uncertainty persist when the valve override ends.
@@ -242,10 +242,11 @@ export function thermalUncertaintyC(model, hours, inputs = {}) {
  * loss and stored heat can differ, by the same amounts as in the economic
  * stress scenarios. Solar and fireplace errors accrue in both. */
 export function forecastUncertaintyC(model, { heatHours, coastHours = 0, unprovenHours = 0, indoorC, outdoorC,
-  solarRadiationWm2, fireplaceKgPerHour, ...source }) {
+  solarRadiationWm2, fireplaceKgPerHour, source, supplyC, brineC }) {
   const p = model?.parameters ?? DEFAULTS, hours = heatHours + coastHours;
-  const running = { ...source, phase: 'normal', solarRadiationWm2: 0 };
-  const start = thermalUncertaintyC(model, 0, running), end = thermalUncertaintyC(model, heatHours, running);
+  const running = { phase: 'normal', solarRadiationWm2: 0 };
+  source ??= estimateHeatPumpPerformance({ ...model?.performance, supplyC, brineC });
+  const start = thermalUncertaintyC(model, 0, running, source), end = thermalUncertaintyC(model, heatHours, running, source);
   return Math.hypot(START_READING_C, Math.sqrt(Math.max(0, end * end - start * start)),
     0.1 * Math.sqrt(unprovenHours),
     HOUSE_STRESS.storedHeatC * -Math.expm1(-p.memoryExchangePerHour * coastHours),
@@ -263,7 +264,9 @@ export function predictThermalStep(model, state, inputs, dtHours) {
 
 /** predictThermalStep for repeated steps of one model that its caller does not
  * mutate meanwhile, such as one plan simulation. The model is checked on the
- * first step, exactly as predictThermalStep checks it, instead of on every step. */
+ * first step, exactly as predictThermalStep checks it, instead of on every step.
+ * Only the propagated state and runtime are returned: a simulation derives its
+ * own uncertainty over the whole horizon and reads no per-step evidence. */
 export function thermalStepper(model) {
   let checked = false;
   return (state, inputs, dtHours) => {
@@ -271,7 +274,9 @@ export function thermalStepper(model) {
       if (!validModel(model)) throw new TypeError('Valid thermal model, temperatures and a bounded positive duration required');
       checked = true;
     }
-    return thermalStepResult(model, inputs, dtHours, integrateThermalCore(model, state, inputs, dtHours, null));
+    const core = integrateThermalCore(model, state, inputs, dtHours, null);
+    return { indoorC: core.indoorC, reserveC: core.reserveC, ...(core.floor ? { slabC: core.slabC } : {}),
+      compressorDuty: core.dutyHours / dtHours };
   };
 }
 

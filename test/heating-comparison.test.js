@@ -29,6 +29,28 @@ function fixture() {
   return { args, schedule, input };
 }
 
+test('sharing Normal forecasts between alternatives leaves every result unchanged', () => {
+  const { args } = fixture(), normalRuns = new Map();
+  args.equipment = { ...args.equipment, nativeAuxAllowed: true,
+    heatingDemand: { normalAuxiliaryKw: 1.2, observedThrough: now } };
+  const cycle = (start, minutes) => ({ preheatStart: now + start * 60_000, preheatEnd: now + start * 60_000,
+    reductionStart: now + start * 60_000, reductionEnd: now + (start + minutes) * 60_000,
+    roomBoostC: 0, treatmentKey: 'reduction-only-v1' });
+  // On and off the interval grid, and two alternatives sharing one tape.
+  for (const schedule of [cycle(0, 17), cycle(60, 60), cycle(90, 120), cycle(7, 30), cycle(0, 17)]) {
+    const holdUntil = schedule.reductionEnd + HOUR;
+    const cuts = [schedule.reductionStart, schedule.reductionEnd, holdUntil];
+    const intervals = args.intervals.flatMap(row => {
+      const at = [row.start, ...cuts.filter(cut => cut > row.start && cut < row.end), row.end];
+      return at.slice(0, -1).map((start, index) => ({ ...row, start, end: at[index + 1] }));
+    });
+    const shared = evaluateCyclePair({ ...args, schedule }, null, { normalRuns });
+    assert.deepEqual(shared.prediction, evaluateCycle({ ...args, intervals, schedule }));
+    assert.deepEqual(shared.referencePrediction, evaluateCycle({ ...args, intervals }));
+  }
+  assert.equal(normalRuns.size, 3, 'One Normal forecast per distinct tape');
+});
+
 test('an idle reduction has exactly zero benefit on shared integration boundaries', () => {
   for (const price of [5, -5]) {
     const { args, schedule } = fixture();
