@@ -333,6 +333,14 @@ configuration:
       home geofence name. namespace is its optional TeslaMate MQTT namespace.
       maxAgeMs limits evidence freshness. This feed does not grant authority
       to start charging or assign a vehicle without fresh connection evidence.
+  tuya:
+    name: Caravan dehumidifier connection
+    description: >-
+      Connect directly to the Tuya-based Caravan dehumidifier on the local
+      network. Enter its fixed IP address, device ID and local key; leave all
+      three empty to disable the connection. In a pair, enter them on both
+      computers. Only the master connects. The local key changes when the
+      appliance is paired again in the Tuya app.
   equipment:
     name: Equipment inventory and MQTT connections
     description: >-

@@ -15,7 +15,7 @@ const sensor = { id: 'air', area: 'garage', kind: 'temperature', connection: 'mq
   mqtt: { state_path: 'temperature', timestamp_path: 'timestamp', bridge_availability_topic: 'homeassistant/status' } };
 const dryer = { id: 'caravan_dehumidifier', area: 'garage', kind: 'dehumidifier', connection: 'mqtt:fixture/dryer/state',
   dehumidifier_control: true, mqtt: { timestamp_path: 'timestamp', command_topic: 'fixture/dryer/set',
-    availability_topic: 'fixture/dryer/online', bridge_availability_topic: 'homeassistant/status' } };
+    availability_topic: 'fixture/dryer/online' } };
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 async function fixture(t, { separate = true, deferred = false, temperatureControl = false, h66 = false } = {}) {
@@ -57,7 +57,7 @@ async function fixture(t, { separate = true, deferred = false, temperatureContro
 test('one optional HA broker selects exactly the supported integration groups', () => {
   const routing = mqttRouting({ connections: { mqtt: { address: 'mqtt://primary.invalid', ha: { address: 'mqtt://ha.invalid' } } } });
   for (const row of equipmentConfiguration({ devices: [door, sensor, dryer] }).devices)
-    assert.equal(routing.equipmentBroker(row), row.id === 'air' ? 'primary' : 'ha');
+    assert.equal(routing.equipmentBroker(row), row.id === 'garage_door1' ? 'ha' : 'primary');
   assert.equal(routing.vehicleBroker({ provider: 'bmw-cardata' }), 'ha');
   assert.equal(routing.vehicleBroker({ provider: 'other' }), 'primary');
   assert.equal(routing.equipmentBroker({ protocol: 'shelly', area: 'garage', kind: 'switch' }), 'primary');
@@ -98,7 +98,7 @@ test('shared-client charger traffic bypasses general recording and heating rollb
 test('primary readiness and independent observations do not wait for an unavailable HA broker', async t => {
   const f = await fixture(t); f.clients.get('primary').emit('connect'); await f.reader.ready();
   assert.deepEqual(f.reader.status().brokers, { primary: { connected: true, ready: true }, ha: { connected: false, ready: false } });
-  assert.deepEqual(f.clients.get('primary').subscriptions.sort(), ['fixture/air/state', 'homeassistant/status']);
+  assert.deepEqual(f.clients.get('primary').subscriptions.sort(), ['fixture/air/state', 'fixture/dryer/online', 'fixture/dryer/state', 'homeassistant/status']);
   f.send('primary', 'fixture/air/state', { temperature: 7, timestamp: initial });
   f.doorReport('primary'); f.send('primary', 'teslamate/cars/1/battery_level', '85'); f.send('primary', 'fixture/bmw', { soc: 90 });
   assert.equal(f.view('air').available, true); assert.equal(f.view('garage_door1').available, false);
@@ -205,19 +205,24 @@ test('HA disconnect cancels pending door publication without replay and primary 
   assert.equal(f.view('garage_door1').cover.operation.status, 'unconfirmed');
 });
 
-test('Tuya temperature dependency remains on primary while its native commands use HA', async t => {
+test('the dehumidifier and its temperature source use primary independently of the HA broker', async t => {
   const f = await fixture(t, { temperatureControl: true }); for (const client of f.clients.values()) client.emit('connect');
   f.send('primary', 'fixture/air/state', { temperature: 8, timestamp: initial });
   f.send('ha', 'fixture/dryer/online', 'online');
-  f.send('ha', 'fixture/dryer/state', { identity: 'a'.repeat(64), power: 'off', fanSpeed: 'low', timestamp: initial,
+  f.send('ha', 'fixture/dryer/state', { identity: 'a'.repeat(64), power: 'on', timestamp: initial, fieldTimestamps: { power: initial } });
+  assert.equal(f.view('caravan_dehumidifier').available, false);
+  f.send('primary', 'fixture/dryer/online', 'online');
+  f.send('primary', 'fixture/dryer/state', { identity: 'a'.repeat(64), power: 'off', fanSpeed: 'low', timestamp: initial,
     fieldTimestamps: { power: initial, fanSpeed: initial },
     capabilities: { power: ['off', 'on'], fanSpeed: ['low', 'high'] } });
   assert.equal(f.view('caravan_dehumidifier').dehumidifier.temperatureControl.temperatureC, 8);
   await f.reader.equipment.setDehumidifier({ deviceId: 'caravan_dehumidifier', setting: 'fanSpeed', value: 'high' });
-  assert.equal(f.clients.get('ha').publications.at(-1).topic, 'fixture/dryer/set');
-  assert.equal(f.clients.get('primary').publications.length, 0);
-  f.clients.get('primary').emit('offline');
+  assert.equal(f.clients.get('primary').publications.at(-1).topic, 'fixture/dryer/set');
+  assert.equal(f.clients.get('ha').publications.length, 0);
+  f.clients.get('ha').emit('offline');
   assert.equal(f.view('caravan_dehumidifier').available, true);
+  f.clients.get('primary').emit('offline');
+  assert.equal(f.view('caravan_dehumidifier').available, false);
   assert.equal(f.view('caravan_dehumidifier').dehumidifier.temperatureControl.temperatureC, null);
 });
 

@@ -1,20 +1,17 @@
 # Caravan dehumidifier
 
 The **electriQ DESD8LW** appears below air and energy readings in
-**Garage → Sensors & More equipment → Caravan**. Its native Home Assistant
-entities connect through the [MQTT automation generator](../integrations/homeassistant/dehumidifier.js).
-Use **Tuya Local** entities for local-network operation. Install a Tuya Local
-version supported by the [observation adapter](../integrations/homeassistant/tuya-local-observation.md#apply-the-reviewed-patch).
-Add the appliance profile below before configuring and commissioning the device.
-Account-assisted setup retrieves the local key. Runtime device control uses the
-LAN. See the [Tuya Local configuration guide](https://github.com/make-all/tuya-local#configuration).
-This implementation uses the verified DESD8LW data points: 1 for power, 2 for target
-humidity, 4 for fan speed and 6 for measured relative humidity.
-The DESD9LW and Qlima profiles describe different data-point types or settings.
+**Garage → Sensors & More equipment → Caravan**. ST-MQ connects to it directly on
+the local network and carries its readings and commands over the
+[MQTT messages below](#mqtt-contract). No Home Assistant integration or cloud
+service takes part in operation. [Connecting the appliance](#connecting-the-appliance)
+describes the setup. The connection uses the verified DESD8LW data points: 1 for
+power, 2 for target humidity, 4 for fan speed and 6 for measured relative humidity.
+Other models, including the DESD9LW, use different data-point types or settings.
 
-The bridge currently maps native power, 30–80% target humidity in increments of
+The connection maps native power, 30–80% target humidity in increments of
 five, and Low/Medium/High fan settings. Unsupported modes, Auto fan and louvre
-settings are omitted. Controls use the bridge's advertised capabilities; missing
+settings are omitted. Controls use its advertised capabilities; missing
 or unsupported options cannot be requested through either the UI or HTTP API.
 Capabilities do not prove successful execution: confirmation requires a fresh
 matching device report. Never use the Caravan energy plug as the appliance power
@@ -59,73 +56,53 @@ Humidity readings remain optional live information. Native settings
 and policy edits are locked while the test or its restoration is active. Family
 and slave views keep their read-only restrictions.
 
-Installation entity IDs and credentials stay outside the repository. Set up the
-local integration and bridge in this order:
+## Connecting the appliance
 
-1. Install the [DESD8LW profile](../integrations/homeassistant/tuya-local-desd8lw.yaml)
-   into Home Assistant Core's configuration directory at
-   `custom_components/tuya_local/devices/electriq_desd8lw_dehumidifier.yaml`
-   and select that profile for the appliance. The current official Terminal &
-   SSH app exposes Core's folder at `/homeassistant`; some other file tools
-   expose `/config`. ST-MQ's own `/config` is a different app folder. It creates a native humidifier,
-   a **Fan speed** select and a measured-humidity sensor. The select writes only
-   fan speed, so changing it does not implicitly switch the appliance on.
-2. Apply the [received-observation adapter](../integrations/homeassistant/tuya-local-observation.md).
-   Its installer checks the reviewed Tuya Local 2026.10.0 source hashes and
-   preserves private backups before changing Python files. Keep the installer
-   bundle outside HACS and install its optional update guard to restore compatible
-   updates and a removed custom profile before the normal HA restart. A separately reviewed
-   Home Assistant restart loads the patch. The adapter exposes confirmed raw
-   device replies in the humidifier's `local_observations` attribute.
-   A bounded current-source refresh can request an earlier native status read
-   after socket replacement withdraws those fields. Unknown fields stay unknown
-   until genuinely received; this does not change the recording grace, physical
-   association, native commands or five-minute restart protection.
-3. Generate the two automations using `dehumidifierAutomations({ id, label,
-   prefix, humidifierEntity, fanSpeedEntity, deviceIdentity })`, with prefix
-   `stmq/garage/caravan_dehumidifier`. `humidifierEntity` must be the native
-   `humidifier` entity and `fanSpeedEntity` its same-device `select` entity.
-   Review and install each generated object as a separate automation using
-   Home Assistant's **Edit in YAML** editor, as described in
-   [installing the automations](homeassistant-mqtt.md#installing-the-automations).
-   Its MQTT integration stays on HA's fixed broker and uses the standard
-   `homeassistant/status` birth/will topic. ST-MQ routes this bridge through
-   `mqtt.ha` when configured, otherwise primary; see
-   [broker routing](configuration.md#primary-mqtt-and-ha-hosted-integrations).
-   ST-MQ app installation does not
-   install the profile, source patch or these Core automations.
+1. Pair the appliance with the Tuya or Smart Life app. Reserve its IP address in
+   the router and let every ST-MQ computer reach it on TCP port 6668.
+2. Obtain its device ID and local key. A Tuya developer account linked to the
+   app shows both; an existing local Home Assistant integration for the appliance
+   also stores them.
+3. Enter all three in the private `tuya` section of each computer: `secrets.json`
+   on Linux, the saved app options on Home Assistant.
 
-`deviceIdentity` is the lowercase SHA-256 digest of the UTF-8 Tuya Local native
-`unique_id`; for this appliance without a child device ID, that is the configured
-Tuya device ID. It is not the Home Assistant entity ID or device-registry ID.
-The observation adapter computes this digest from the actual configured native
-device. The bridge requires it to match the privately selected digest before
-publishing usable observations or accepting a command. Replacing the appliance
-invalidates the earlier saved policy and location-test evidence.
+```json
+{"tuya":{"address":"192.0.2.10","device_id":"inventeddevice000001","local_key":"invented-key-001"}}
+```
 
-Normal Tuya Local entity values may temporarily include pending command values.
-The bridge reads all actual values and clocks from `local_observations`, while
-native entity metadata establishes the supported controls. Missing adapter data,
-restored states or a different physical identity leave the bridge unavailable.
-Home Assistant's `last_reported` and a successful `update_entity` call cannot
-substitute for received device evidence.
-The adapter distinguishes positively identified unsolicited partial status
-packets from the delayed matched complete query reply; the latter still removes
-omitted power evidence. Unqualified or overlapping query correlation remains
-conservative. This changes neither the independent recording/qualification gate
-nor restoration timing. See the [adapter contract](../integrations/homeassistant/tuya-local-observation.md).
+Leave all three empty to disable the connection. The section requires exactly one
+enabled dehumidifier in `equipment.devices`, with its standard topics and without
+`bridge_availability_topic`. The key changes when the appliance is paired again in
+the app. A changed address or key keeps the saved choices; a different device ID is
+a different appliance and invalidates its earlier saved policy and location test.
+Home Assistant's own local Tuya integration must not use this appliance at the
+same time, because it accepts one local connection.
+
+Only the controlling computer connects. A handover closes its connection before
+the receiving computer opens one, so a slave shows replicated readings and never
+contacts the appliance. ST-MQ asks for a complete reply every 30 seconds and
+accepts the appliance's own change reports in between. A connection counts as
+working only after a complete reply, because the appliance accepts and then closes
+a second connection. A failed or silent connection withdraws every value and is
+retried after one second, extending to 30 seconds.
+
+`identity` in the messages below is the lowercase SHA-256 digest of the device ID.
+The device ID, address and key never appear in messages, logs or the dashboard.
 
 ## MQTT contract
 
 The prefix is `stmq/garage/caravan_dehumidifier`, separate from the native
-Caravan energy plug prefix `stmq/garage/caravan`.
+Caravan energy plug prefix `stmq/garage/caravan`. ST-MQ sends and receives these
+messages through its [primary broker](configuration.md#primary-mqtt-and-ha-hosted-integrations).
+Other clients may read them. Changes belong in ST-MQ, which otherwise sets a
+different target humidity back and may replace a power setting.
 
 | Suffix | Direction | Payload |
 | --- | --- | --- |
-| `/state` | Bridge → ST-MQ | Full JSON snapshot shown below |
-| `/availability` | Bridge → ST-MQ | `online` or `offline` |
-| `/get` | ST-MQ → bridge | `{}` requesting a read-only status snapshot |
-| `/set` | ST-MQ → bridge | One setting, physical identity and request deadline |
+| `/state` | Connection → controller | Full JSON snapshot shown below |
+| `/availability` | Connection → controller | `online` or `offline` |
+| `/get` | Controller → connection | `{}` requesting a read-only status snapshot |
+| `/set` | Controller → connection | One setting, physical identity and request deadline |
 
 Example full snapshot, with an illustrative timestamp:
 
@@ -153,21 +130,21 @@ Example full snapshot, with an illustrative timestamp:
 }
 ```
 
-Each `fieldTimestamps` value is the original UTC epoch millisecond at which Tuya
-Local received that datapoint from the appliance. This is a native-report receipt
-clock, not the sensor's internal sampling clock or an HA entity-update clock.
+Each `fieldTimestamps` value is the UTC epoch millisecond at which that datapoint
+arrived from the appliance. This is a native-report receipt clock, not the
+sensor's internal sampling clock or an MQTT publication time.
 Partial native replies advance only the datapoints they contain. The aggregate
 `timestamp` is their maximum and cannot renew an older field's evidence. This
 model has no appliance temperature datapoint, so its value and clock are null.
 
-The automation publishes on source changes, every 30 seconds, on startup and
-reconnection, and in response to `/get`. Queries and periodic publications
-preserve the original clocks. Snapshots use QoS 1 with retention disabled. The
-bridge publishes `offline` when its source is unusable and during Home Assistant
-shutdown; an `online` transport marker never extends measurement freshness.
-Every required field still expires after the configured 180 seconds. Retained
-data alone cannot establish availability, and connection loss clears the
-adapter's old device observations.
+Snapshots are published on every device report, every 30 seconds, on broker
+reconnection and in response to `/get`. Queries and periodic publications
+preserve the original clocks. Snapshots use QoS 1 with retention disabled and are
+not queued for an unavailable broker. `offline` is published when the appliance
+connection is unusable, and by the broker when ST-MQ disappears; an `online`
+marker never extends measurement freshness. Every required field still expires
+after the configured 180 seconds. Retained data alone cannot establish
+availability, and connection loss clears the earlier device observations.
 
 Advance a field's clock only when a new native reply contains that datapoint.
 Conflicting values at the same field clock are rejected. Each snapshot replaces
@@ -187,16 +164,15 @@ unknown. This changes no live command, qualification or native restart gate.
 | `fanSpeed` | `low`, `medium`, `high` |
 
 Only options listed in the current snapshot's `capabilities` can be sent.
-These are the verified controls exposed by this local DESD8LW profile.
+These are the verified controls of the DESD8LW.
 
 For example, a fan change sends
 `{"fanSpeed":"medium","identity":"<the current 64-character identity>","requestedAt":1789992000000,"expiresAt":1789992010000}`
-on `/set`. Commands are not retained and expire after ten seconds. The bridge
+on `/set`. Commands are not retained and expire after ten seconds. The connection
 rejects unknown or multiple setting fields, invalid values, future or expired
-requests, mismatched device identities and replayed request times. Its native actions target only the privately
-selected entities. Power uses the humidifier's native on/off services, humidity
-uses its humidity-setting service, and fan speed uses `select.select_option`.
-A successful publish or native service response is not confirmation: the controller
+requests, mismatched device identities, replayed request times and requests
+without live power evidence.
+A successful publish or device acknowledgement is not confirmation: the controller
 waits for a matching independently received datapoint clocked at or after the
 request. It does not record
 requested settings as actual observations or retry old commands after reconnect.
@@ -208,9 +184,8 @@ fresh feedback and the manual, automatic or test request again. Expired,
 superseded or disconnected requests cannot be sent after storage recovers.
 Only native reports received at or after actual dispatch can confirm a setting;
 reports queued before dispatch cannot do so. Failed saves still block commands.
-The request deadline fences bridge dispatch. Once a request reaches Tuya Local,
-that integration's native delivery and retry behavior applies; the deadline is
-not a device-local cancellation guarantee through a broken link.
+A request is sent once, on the current appliance connection. It is not repeated
+or carried to a later connection after an interruption.
 
 The action receipt distinguishes sending, sent but awaiting a device report, and
 a matching device report. If confirmation fails, it identifies the known cause:

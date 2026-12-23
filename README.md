@@ -25,7 +25,7 @@ paused. Live input and each feature's control permission are separate choices.
 - History: SQLite recording, source/quality information, chart exploration,
   backups, exports and read-only import of the two supported 0.7.5 CSV formats.
 - Integrations: MQTT equipment, H66, electricity prices, weather forecasts,
-  room sensors and an optional Home Assistant dehumidifier bridge.
+  room sensors and an optional directly connected dehumidifier.
 - Operation: standalone control, a read-only SSH mirror or a manually managed
   pair with explicit handover. Neither replicated topology automatically takes
   over equipment after a failure.

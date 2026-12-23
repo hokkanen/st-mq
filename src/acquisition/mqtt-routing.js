@@ -1,7 +1,7 @@
 // These integrations are hosted by Home Assistant in the supported installation
 // contract. Direct hardware and all other MQTT measurements stay on primary.
 export const haBackedEquipment = device => device.protocol === 'mqtt' && !device.meross
-  && (device.area === 'garage' && device.kind === 'door' || device.kind === 'dehumidifier');
+  && device.area === 'garage' && device.kind === 'door';
 
 export function mqttRouting(config) {
   const connection = config.connections.mqtt;

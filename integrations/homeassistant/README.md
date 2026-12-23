@@ -7,8 +7,6 @@ MQTT-connected household systems.
 | --- | --- |
 | Meross MSG200 and SmartThings | [Installation and operation](meross-msg200.md) |
 | BMW CarData MQTT feed | [Vehicle feed configuration](../../docs/charging/integrations/bmw.md) |
-| Caravan dehumidifier | [Device configuration](../../docs/caravan-dehumidifier.md) |
-| Tuya observation adapter | [Installation and updates](tuya-local-observation.md) |
 
 ## Installing automations
 

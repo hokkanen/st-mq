@@ -189,6 +189,15 @@ changes from published 0.9.5.
 
 ### Garage and operation
 
+- The Caravan dehumidifier connects directly to ST-MQ on the local network. It
+  no longer needs Home Assistant, Tuya Local or its patch, so Home Assistant
+  updates and restarts do not interrupt it. Enter its address, device ID and
+  local key in the private `tuya` section of each computer; only the master
+  connects. Its MQTT messages are unchanged but now use the primary broker.
+  Remove `bridge_availability_topic` from an overridden equipment list. The
+  first start repeats the power check and needs the target humidity and
+  Automatic power choices once more. See
+  [connecting the appliance](docs/caravan-dehumidifier.md#connecting-the-appliance).
 - Chart activity rows end together at an orderly restart. H66 and garage
   heat-pump readings and garage door contacts record the stop as unavailable
   instead of staying covered until their freshness deadline, and the requested controller phase ends at the

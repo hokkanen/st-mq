@@ -257,6 +257,14 @@ export async function start({ config = loadConfig(), readConfig = configurationR
       if (acquisition.equipment?.hasDhwr) commandTransport.setDhwrRelay(acquisition.equipment.publishDhwr,
         () => acquisition.equipment.signature('dhwr'));
       if (acquisition.h66) engine.setH66(acquisition);
+      if (config.connections.tuya) {
+        // Closed after the MQTT acquisition, whose restoration still needs it.
+        const { startTuyaDehumidifier } = await import('./acquisition/tuya-dehumidifier.js');
+        requireRunning();
+        acquisitions.push(startTuyaDehumidifier({ connectMqtt: mqttOptions.connect,
+          createDevice: mqttOptions.createDehumidifier, settings: config.connections.tuya,
+          equipment: config.connections.equipment, connection: config.connections.mqtt, clock, canControl }));
+      }
     }
     engine.equipmentTests = createEquipmentTests({ store, clock, getEquipment: () => engine.equipment,
       canControl: () => canControl() && config.input === 'providers' });

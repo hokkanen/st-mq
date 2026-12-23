@@ -7,6 +7,7 @@ import { durableJson } from '../replication/publication.js';
 import { pairError } from './state.js';
 
 export const MQTT_SOURCE_CONTEXT_KEY = 'pair:mqtt-source-context';
+// Saved pair contexts carry this label. It selects no route; mqttRouting does.
 const SOURCE_CONTRACT = 'primary-and-ha-teslamate-bmw-garage-doors-tuya-v1';
 const identities = new WeakMap();
 const digestPattern = /^[a-f0-9]{64}$/;

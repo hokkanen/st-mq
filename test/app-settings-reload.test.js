@@ -451,3 +451,34 @@ test('chart cache days and memory apply through the existing settings API withou
  write({charts:{cache_days:15,cache_memory_mib:1024}});
  assert.equal((await preview()).status,400);assert.equal(app.engine.config.charts.cacheDays,0);
 });
+
+test('the appliance connection starts with its settings, reconnects once on reload and closes with the application', async t => {
+  const mqtt = fakeMqtt(), devices = [], topic = 'invented/dryer';
+  const createDehumidifier = options => {
+    const device = Object.assign(new EventEmitter(), { options, up: false, connect: async () => { device.up = true; return true; },
+      isConnected: () => device.up, disconnect: () => { device.up = false; },
+      get: async () => { device.emit('data', { dps: { 1: true, 2: 60, 4: 'low', 6: 50 } }, 10); }, set: async () => {} });
+    assert.ok(devices.every(other => !other.up), 'The appliance accepts one connection');
+    devices.push(device); return device;
+  };
+  const options = { controller: { input: 'providers' }, mqtt: { address: 'mqtt://first.invalid' },
+    tuya: { address: '192.0.2.10', device_id: 'inventeddevice000001', local_key: 'invented-key-001' },
+    equipment: { devices: [{ id: 'dryer', area: 'garage', kind: 'dehumidifier', connection: `mqtt:${topic}/state`, dehumidifier_control: true,
+      mqtt: { command_topic: `${topic}/set`, timestamp_path: 'timestamp', request_topic: `${topic}/get`, request_payload: '{}',
+        availability_topic: `${topic}/availability` } }] } };
+  const { app, write, post, preview } = await setup(t, options, { mqttOptions: { connect: mqtt.connect, createDehumidifier } });
+  const reports = () => mqtt.packets.filter(packet => packet.topic === `${topic}/state`);
+  const until = async check => { for (let i = 0; i < 200 && !check(); i++) await new Promise(resolve => setTimeout(resolve, 5)); assert.ok(check()); };
+  await until(() => reports().length === 1);
+  assert.equal(devices[0].options.key, 'invented-key-001');
+  write({ ...options, tuya: { ...options.tuya, address: '192.0.2.11', local_key: 'invented-key-002' } });
+  const review = await (await preview()).text();
+  assert.match(review, /tuya\.local_key/);
+  assert.doesNotMatch(review, /invented-key|192\.0\.2|inventeddevice/, 'The settings review conceals private device details');
+  assert.equal((await post()).status, 200);
+  await until(() => reports().length === 2);
+  assert.deepEqual(devices.map(device => [device.options.ip, device.up]), [['192.0.2.10', false], ['192.0.2.11', true]]);
+  assert.equal(JSON.parse(reports()[0].payload).identity, JSON.parse(reports()[1].payload).identity);
+  await app.close();
+  assert.equal(devices[1].up, false);
+});

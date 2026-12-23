@@ -238,6 +238,25 @@ export function teslamateConfiguration(input = {}) {
   return { enabled, carId, homeGeofence, namespace, maxAgeMs };
 }
 
+/** Private device details stay outside the equipment inventory, so a changed
+ * address or key cannot look like different equipment. */
+export function tuyaConfiguration(input = {}, equipment = { devices: [] }) {
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['address', 'device_id', 'local_key'].includes(key)))
+    throw new Error('Unsupported Tuya configuration');
+  const { address = '', device_id: deviceId = '', local_key: localKey = '' } = input;
+  if ([address, deviceId, localKey].some(value => typeof value !== 'string')) throw new Error('Tuya settings must be text');
+  if (!address && !deviceId && !localKey) return null;
+  if (!isIP(address) || !/^[A-Za-z0-9]{8,64}$/.test(deviceId) || !/^[\x21-\x7e]{16}$/.test(localKey))
+    throw new Error('Tuya requires the device IP address, device ID and 16-character local key together');
+  const devices = equipment.devices.filter(device => device.enabled && device.kind === 'dehumidifier');
+  if (devices.length !== 1) throw new Error('Tuya requires exactly one enabled dehumidifier in the equipment list');
+  const { id, mqtt: mapping } = devices[0];
+  if (!mapping.commandTopic || !mapping.requestTopic || mapping.requestPayload !== '{}' || mapping.statePath || mapping.bridgeAvailabilityTopic
+    || mapping.timestampPath !== 'timestamp' || mapping.onlinePayload !== 'online' || mapping.offlinePayload !== 'offline')
+    throw new Error('The Tuya dehumidifier requires its standard MQTT mapping without a bridge availability topic');
+  return { equipmentId: id, address, deviceId, localKey };
+}
+
 export function controlConfiguration(input = {}) {
   if (Object.hasOwn(input, 'savings_aggressiveness')) throw new Error('Unknown controller setting: savings_aggressiveness. Use savings_strategy.');
   if (Object.hasOwn(input, 'savings_strategy')) heatingStrategy(input.savings_strategy);
@@ -365,9 +384,11 @@ function buildConfiguration(options, env, cwd, configuration, source, { bootstra
       'temperature_report_interval_minutes') * 60_000);
     mqtt.temperatureReportGraceMs = Math.round(interval(mqtt.temperature_report_grace_seconds, 300, 0, 900,
       'temperature_report_grace_seconds') * 1000);
-    const { mirror: _mirror, pair: _pair, charging: _charging, web: _web, ...providerOptions } = options;
+    const { mirror: _mirror, pair: _pair, charging: _charging, web: _web, tuya: tuyaInput, ...providerOptions } = options;
     connections = { ...providerOptions, mqtt, teslamate: teslamateConfiguration(options.teslamate),
       equipment };
+    const tuya = tuyaConfiguration(tuyaInput, equipment);
+    if (tuya) connections.tuya = tuya;
     if (options.easee) connections.easee = { ...options.easee, local_ocpp: localOcppConfiguration(options.easee.local_ocpp) };
     if (equipment.devices.some(device => device.enabled) && !mqtt.address) throw new Error('Equipment requires the existing MQTT broker connection');
     if (connections.teslamate.enabled && !mqtt.address) throw new Error('TeslaMate requires the existing MQTT broker connection');

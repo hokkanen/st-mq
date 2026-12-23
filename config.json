@@ -257,6 +257,11 @@
       "namespace": "",
       "maxAgeMs": 180000
     },
+    "tuya": {
+      "address": "",
+      "device_id": "",
+      "local_key": ""
+    },
     "equipment": {
       "poll_seconds": 30,
       "max_age_seconds": 120,
@@ -488,8 +493,7 @@
             "timestamp_path": "timestamp",
             "request_topic": "stmq/garage/caravan_dehumidifier/get",
             "request_payload": "{}",
-            "availability_topic": "stmq/garage/caravan_dehumidifier/availability",
-            "bridge_availability_topic": "homeassistant/status"
+            "availability_topic": "stmq/garage/caravan_dehumidifier/availability"
           },
           "readings": [],
           "meross": {}
@@ -787,6 +791,11 @@
       "homeGeofence": "str",
       "namespace": "str?",
       "maxAgeMs": "int(30000,600000)"
+    },
+    "tuya": {
+      "address": "str?",
+      "device_id": "str?",
+      "local_key": "password?"
     },
     "equipment": {
       "poll_seconds": "int(5,300)",

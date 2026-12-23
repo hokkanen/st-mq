@@ -12,7 +12,7 @@ function leaves(value, path = []) {
 
 test('public defaults leave credentials, household coordinates and installation identities empty', () => {
   // Failure output contains field names only, even if a private value is added.
-  const privateField = /^(?:web_token|web_family_token|token|pw|password|user|username|email|latitude|longitude|h66_device|h66_verification_file|deviceId|charger_id|equalizer_id|charge_point_id|pair_id|peer_url|ssh_host|ssh_config|ca_certificate|ca_certificate_domain|vin|mac|serial)$/i;
+  const privateField = /^(?:web_token|web_family_token|token|pw|password|user|username|email|latitude|longitude|h66_device|h66_verification_file|deviceId|device_id|local_key|charger_id|equalizer_id|charge_point_id|pair_id|peer_url|ssh_host|ssh_config|ca_certificate|ca_certificate_domain|vin|mac|serial)$/i;
   const fields = leaves(manifest.options);
   const populated = fields.filter(({ key, value }) => privateField.test(key) && value !== '').map(({ path }) => path);
   assert.deepEqual(populated, [], 'Private configuration fields must have empty public defaults');
@@ -33,7 +33,7 @@ test('public connection defaults use generic service names and MQTT topics', () 
   assert.ok(manifest.options.easee.local_ocpp.host === '0.0.0.0' && manifest.options.pair.listen_host === '0.0.0.0',
     'Public listeners must not contain installation addresses');
   assert.deepEqual(manifest.options.mqtt.ha, {}, 'No separate HA broker is selected in public defaults');
-  for (const path of ['easee.local_ocpp.server_url', 'pair.vip_address', 'mirror.remote_directory',
+  for (const path of ['tuya.address', 'easee.local_ocpp.server_url', 'pair.vip_address', 'mirror.remote_directory',
     'mirror.receiver_path', 'pair.directory', 'pair.snapshot_directory', 'mirror.directory']) {
     assert.ok(path.split('.').reduce((parent, key) => parent?.[key], manifest.options) === '',
       `Installation endpoint or path must have an empty public default: ${path}`);
