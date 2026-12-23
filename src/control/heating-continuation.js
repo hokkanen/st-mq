@@ -1,8 +1,16 @@
-import { evaluateCycle, evaluateCyclePair, cycleForecastCovered, forecastIntervals, phaseAt } from './planner.js';
+import { evaluateCycle, evaluateCyclePair, cycleForecastCovered, forecastIntervals, phaseAt, reductionDurationCeiling, RECOVERY_OUTLOOK_MS, SCHEDULE_CHANGE_MARGIN_CENTS } from './planner.js';
 import { homePlanningState } from '../domain/home-model.js';
 import { heatingEconomics } from '../domain/heating-strategy.js';
 
 const HOUR = 3_600_000;
+// A nearer end could take effect before a later comparison can restore it.
+const EARLIEST_REVISED_END_MS = HOUR / 2;
+/** Planning adds a precautionary heater allowance to every recovery. Ending now
+ * recovers from a house both sides share and would carry none of it, so the
+ * allowance alone could end a cycle. Compare without it, as the whole-cycle total
+ * does, unless recorded cycles used more heater than planned. Native readings
+ * that indicate heater demand still count. */
+const recoveryHeater = model => (model?.energy?.auxiliaryRiskScale ?? 1) > 1 ? 'caused' : 'none';
 const finite = Number.isFinite;
 const costsLess = (a, b) => a < b - 1e-8 * Math.max(1, Math.abs(a), Math.abs(b));
 
@@ -57,7 +65,7 @@ export function continuationInput(input, plan, schedule = plan.schedule) {
     config: input.config ?? plan.config, equipment, occupancy: input.settings?.occupancy ?? plan.occupancy,
     maxDropC: input.settings?.comfort?.maxDropC ?? plan.maxDropC,
     maxRiseC: input.settings?.comfort?.maxRiseC ?? plan.maxRiseC,
-    trial: plan.trial === true,
+    trial: plan.trial === true, approved: Boolean(plan.userTrial),
     approvedExtraCostCents: plan.trial
       ? plan.fundedTrialAllowanceCents ?? plan.trialAllowanceCents ?? null
       : Math.max(0, -(plan.config?.minimumHomeBenefitCents ?? 0)),
@@ -98,10 +106,26 @@ export function scheduledHeatingPhase(args, schedule) {
   return { phase: reason ? 'normal' : phase, reason };
 }
 
-/** Bounded remaining-window search. The reduction window and delivered prefix
- * are fixed. The existing worker owns this calculation; it has no authority. */
+/** Ends worth comparing with the accepted one: price changes and the longest
+ * reduction that the settings and the known prices and weather allow. An end
+ * nobody can assess or undo in time is left out. */
+function revisedEnds(args, schedule) {
+  const from = Math.max(args.now, schedule.reductionStart) + EARLIEST_REVISED_END_MS;
+  const longest = Math.min(args.intervals.at(-1).end - RECOVERY_OUTLOOK_MS,
+    schedule.reductionStart + reductionDurationCeiling(args.config, { occupancy: args.occupancy ?? {} }, args.equipment) * HOUR);
+  const changes = args.intervals.filter((row, i, rows) => i && row.price !== rows[i - 1].price).map(row => row.start)
+    .filter(at => at >= from && at < longest);
+  return [...new Set([longest, ...changes.filter((_, i) => i % Math.ceil(changes.length / 32) === 0)])]
+    .filter(at => at >= from && at !== schedule.reductionEnd
+      && cycleForecastCovered(args.intervals, { reductionEnd: at }, args.now));
+}
+
+/** Bounded remaining-window search. The start and the delivered prefix are fixed;
+ * a savings cycle may move its reduction's end, a trial or approved cycle may not.
+ * The existing worker owns this calculation; it has no authority. */
 export function reviseHeatingCycle({ args, schedule, preheatHours = 0 }) {
   if (!args.freshComparison || !cycleForecastCovered(args.intervals, schedule, args.now)) return null;
+  args = { ...args, recoveryHeater: recoveryHeater(args.model) };
   const evaluate = candidate => evaluateCycle({ ...args, schedule: candidate });
   const incumbent = evaluate(schedule);
   const roomBoostC = finite(args.equipment.roomSettingC)
@@ -151,12 +175,23 @@ export function reviseHeatingCycle({ args, schedule, preheatHours = 0 }) {
   }
   // No feasible repair is a reason to retain intent, not to invent an exit.
   best ??= { schedule, prediction: incumbent };
-  const { prediction: continued, referencePrediction: stopped } = evaluateCyclePair({ ...args, schedule: best.schedule, captureTrajectory: false },
-    endTreatmentNow(schedule, args.now));
   // The same comfort price that selected the cycle weighs its continuation:
   // both alternatives share one tape, so their squared deviations compare directly.
   const discomfortRate = heatingEconomics(args.config).homeDiscomfortCentsPerDegreeSquaredHour;
   const discomfortCents = prediction => discomfortRate * (prediction.discomfort.cold + prediction.discomfort.hot);
+  if (!args.trial && !args.approved && schedule.reductionEnd > Math.max(args.now, schedule.reductionStart)) {
+    const accepted = best.schedule;
+    let gain = SCHEDULE_CHANGE_MARGIN_CENTS;
+    for (const reductionEnd of revisedEnds(args, accepted)) {
+      const candidate = { ...accepted, reductionEnd };
+      const { prediction, referencePrediction } = evaluateCyclePair({ ...args, schedule: candidate }, accepted, { captureTrajectory: false });
+      if (reductionEnd > accepted.reductionEnd && prediction.severe) continue;
+      const advantage = referencePrediction.costCents + discomfortCents(referencePrediction) - prediction.costCents - discomfortCents(prediction);
+      if (advantage > gain) { gain = advantage; best = { schedule: candidate, prediction }; }
+    }
+  }
+  const { prediction: continued, referencePrediction: stopped } = evaluateCyclePair({ ...args, schedule: best.schedule, captureTrajectory: false },
+    endTreatmentNow(schedule, args.now));
   return { schedule: best.schedule, end: (!args.trial || finite(args.approvedExtraCostCents))
       && costsLess(stopped.costCents + discomfortCents(stopped) + (args.approvedExtraCostCents ?? 0),
         continued.costCents + discomfortCents(continued)),

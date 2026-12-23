@@ -16,7 +16,7 @@ const HOUR = 3600000, STEP = 900000, MODERATE_PREHEAT_BOOST_C = 2;
 const number = Number.isFinite;
 const at = value => typeof value === 'number' ? value : Date.parse(value);
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
-function reductionDurationCeiling(config, settings, equipment) {
+export function reductionDurationCeiling(config, settings, equipment) {
   const maximum = settings.occupancy.mode === 'away' ? config.maxAwayReductionHours : config.maxReductionHours;
   return (equipment.reductionTelemetryAvailable ?? equipment.h66Available)
     ? maximum : Math.min(maximum, config.maxUnobservedReductionHours);
@@ -124,25 +124,26 @@ export function preheatRoomOptions(equipment = {}, config = {}) {
     .map(roomBoostC => ({ roomSettingC: equipment.roomSettingC + roomBoostC, roomBoostC }));
 }
 
-export function forecastIntervals(prices = [], forecast = [], now, horizonHours = 48) {
+/** Known prices and weather a reduction's end needs after it, to price recovery. */
+export const RECOVERY_OUTLOOK_MS = 2 * HOUR;
+export function forecastIntervals(prices = [], forecast = [], now) {
   const result = [];
   let cursor = now;
-  const endLimit = now + horizonHours * HOUR;
   const ordered = prices.filter(p => at(p.end) > now).sort((a, b) => at(a.start) - at(b.start));
   for (const p of ordered) {
     if (at(p.start) > cursor || !number(p.allInCentsPerKWh)) break;
     if (at(p.end) <= cursor) continue;
-    while (cursor < Math.min(at(p.end), endLimit)) {
+    while (cursor < at(p.end)) {
       const w = forecast.find(w => at(w.start) <= cursor && at(w.end) > cursor);
       const issued = w?.issuedAt == null && w?.issuedAtBasis === 'fetched-snapshot' ? at(w?.fetchedAt) : at(w?.issuedAt);
       if (!w || !number(w.outdoorC) || !number(issued) || issued > now || now - issued > 6 * HOUR) return result;
-      const end = Math.min(at(p.end), at(w.end), cursor + STEP, endLimit);
+      const end = Math.min(at(p.end), at(w.end), cursor + STEP);
       if (end <= cursor) return result;
       result.push({ start: cursor, end, outdoorC: w.outdoorC,
         solarRadiationWm2: number(w.solarRadiationWm2) ? w.solarRadiationWm2 : null,
         price: p.allInCentsPerKWh, forecastIssuedAt: issued });
       cursor = end;
-      if (result.length >= 384 || cursor >= endLimit) return result;
+      if (result.length >= 384) return result;
     }
   }
   return result;
@@ -152,7 +153,7 @@ export function forecastIntervals(prices = [], forecast = [], now, horizonHours 
  * Two complete recovery hours are the minimum assessment window. */
 export function cycleForecastCovered(intervals, schedule, from = intervals?.[0]?.start) {
   if (!number(from) || !number(schedule?.reductionEnd)) return false;
-  const windowEnd = schedule.reductionEnd + 2 * HOUR;
+  const windowEnd = schedule.reductionEnd + RECOVERY_OUTLOOK_MS;
   // A long recovery can outlast the comparison window. The passed window is not
   // missing data: current feeds then need to cover only the present interval.
   const until = Math.max(windowEnd, from + 1);
@@ -256,7 +257,8 @@ export function storedHeatGap(model, reference, state) {
     slabKwh: (model.floor?.capacityKwhPerC ?? 0) * ((reference.slabC ?? 0) - (state.slabC ?? 0)) };
 }
 
-/** `recoveryHeater` and `initialWithheldHeatKwh` serve whole-cycle totals only.
+/** `recoveryHeater` and `initialWithheldHeatKwh` serve whole-cycle totals; the
+ * former also serves the comparison that revises an accepted cycle.
  * Planning keeps its precautionary recovery allowance, measured from the target.
  * A total can instead leave out heater use that has not been observed ('none'),
  * or scale it by the shortage the cycle itself caused ('caused'). */
@@ -883,8 +885,17 @@ export function revalidatePlan({ plan, now, observations, prices, forecast, chec
     estimatedBenefitCents:benefit,uncertaintyCents:risk,economics}};
 }
 
+/** Smallest advantage, in cents, that moves an accepted schedule. Smaller
+ * differences come from forecast and measurement noise: over thirteen recorded
+ * December days they moved plans back and forth without saving anything. */
+export const SCHEDULE_CHANGE_MARGIN_CENTS = 1;
+export const sameSchedule = (a, b) => ['preheatStart', 'preheatEnd', 'reductionStart', 'reductionEnd', 'roomBoostC'].every(key => (a[key] ?? 0) === (b[key] ?? 0))
+  && Boolean(a.floorOverride) === Boolean(b.floorOverride);
+
+/** `allowTrials: false` limits the search to savings cycles, as when an accepted
+ * savings cycle is only being compared with better timings. */
 export function chooseCycle({ now, observations, prices, forecast, checkpoint, settings, config = {}, thermalState,
-  equipment = {}, trialBudgetRemainingCents = 0, incumbentPlan = null }) {
+  equipment = {}, trialBudgetRemainingCents = 0, incumbentPlan = null, allowTrials = true }) {
   const c = { ...CONTROL_DEFAULTS, ...config }, model = checkpoint?.model ?? initialAdaptiveModel(c);
   const startupTarget = equipment.observedPhase === 'normal' && settings.occupancy.mode === 'occupied'
     && !(equipment.fireplaceRelevant ?? equipment.fireplaceActive) ? observations.indoor?.value : null;
@@ -909,8 +920,8 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
   const baseline = evaluation(null), candidates = [];
   const away = settings.occupancy.mode === 'away';
   const readiness = learningReadiness(checkpoint, c, equipment);
-  const trialBlock = automaticTrialBlock(c, equipment);
-  const canTrial = !trialBlock && readiness.trialReady && number(trialBudgetRemainingCents) && trialBudgetRemainingCents >= 0;
+  const trialBlock = allowTrials ? automaticTrialBlock(c, equipment) : null;
+  const canTrial = allowTrials && !trialBlock && readiness.trialReady && number(trialBudgetRemainingCents) && trialBudgetRemainingCents >= 0;
   const configuredMaximum = reductionDurationCeiling(c, settings, equipment);
   const testedMaximum = validatedReductionHours(model);
   const economicMaximum = readiness.initialReady ? configuredMaximum : readiness.actionValidated ? Math.min(configuredMaximum, testedMaximum) : 0;
@@ -925,7 +936,7 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
   const trialPreheat=c.maxPreheatHours;
   const trialPreheatDurations=[.25,.5,.75,1,1.5,2,3,4,6,c.maxPreheatHours].filter(d=>d<=c.maxPreheatHours);
   const changes = intervals.filter((row, i) => i && row.price !== intervals[i-1].price
-    && row.start <= now + 36 * HOUR && row.start < intervals.at(-1).end - 2 * HOUR);
+    && row.start < intervals.at(-1).end - RECOVERY_OUTLOOK_MS);
   const priceWindows=[...new Set([.25,.5,1,2,maxReduction])].filter(hours=>hours<=maxReduction);
   const priceAverage=(start,hours)=>intervals.reduce((sum,x)=>sum+x.price
     *Math.max(0,Math.min(x.end,start+hours*HOUR)-Math.max(x.start,start))/HOUR,0)/hours;
@@ -1024,14 +1035,19 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
     && (readiness.initialReady || actionEvidenceReady(model, 'reduction', o.duration, o.schedule.treatmentKey))
     && (readiness.initialReady || o.schedule.preheatEnd === o.schedule.preheatStart || preheatEvidenceReady(model, o.schedule)))
     .sort((a,b) => b.nominalNet - a.nominalNet);
+  const assess = option => option.economics ??= economicAdmission({ prediction: option.result, referencePrediction: option.referencePrediction, args, schedule: option.schedule, settings });
+  // A cycle that starts after the accepted one has recovered does not replace
+  // it: both can run, and the later one is planned once the first has ended.
+  const kept = incumbent && qualified.includes(incumbent) && assess(incumbent).admitted ? incumbent : null;
+  const rivals = kept && number(kept.result.recoveredAt) ? qualified.filter(o => o.firstActionAt < kept.result.recoveredAt) : qualified;
   // Each action family gets space: nominal reduction candidates must not crowd
   // out a preheat cycle with a better result under the paired physical stress.
   // The same bounded shortlist is used for every savings strategy.
-  const economicShortlist=[...qualified.filter(o=>o.schedule.roomBoostC===0).slice(0,16),
-    ...qualified.filter(o=>o.schedule.roomBoostC>0).slice(0,16)];
+  const economicShortlist=[...rivals.filter(o=>o.schedule.roomBoostC===0).slice(0,16),
+    ...rivals.filter(o=>o.schedule.roomBoostC>0).slice(0,16)];
   if (incumbent && qualified.includes(incumbent) && !economicShortlist.includes(incumbent)) economicShortlist.push(incumbent);
   const assessed = economicShortlist.map(option => {
-    option.economics = economicAdmission({ prediction: option.result, referencePrediction: option.referencePrediction, args, schedule: option.schedule, settings });
+    assess(option);
     option.risk = option.economics.uncertaintyCents;
     return option;
   }).filter(option => option.economics.admitted);
@@ -1046,6 +1062,8 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
     .sort((a,b) => a.economics.discomfortCents - b.economics.discomfortCents
       || (a.duration + (a.schedule.preheatEnd-a.schedule.preheatStart)/HOUR)
       - (b.duration + (b.schedule.preheatEnd-b.schedule.preheatStart)/HOUR))[0];
+  if (kept && chosen.economics.netBenefitCents - kept.economics.netBenefitCents < SCHEDULE_CHANGE_MARGIN_CENTS
+    && kept.economics.discomfortCents - chosen.economics.discomfortCents < SCHEDULE_CHANGE_MARGIN_CENTS) chosen = kept;
   let trial = false;
   if (canTrial) {
     const cheapLearning=intervals[0].price<=c.learningPriorityPriceCents;

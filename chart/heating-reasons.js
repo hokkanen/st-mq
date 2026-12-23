@@ -10,6 +10,7 @@ const labels = {
   'configured-reduction-limit-changed': 'The remaining reduction was shortened to match the changed duration limit.',
   'recovery-start-established': 'The executed reduction end follows the recorded start of recovery. Its original plan remains unchanged.',
   'remaining-preheat-rescheduled': 'The remaining preheat window was adjusted while preserving the reduction schedule.',
+  'reduction-end-rescheduled': 'The end of the reduction was moved after comparing current prices and conditions.',
   'ending-cycle-costs-less': 'Complete comparisons over at least 15 minutes found ending the treatment cheaper, including restoration and recovery.',
   'normal-operation-preferred': 'Normal heating is preferred among the evaluated alternatives.',
   'continuous-normal-preferred': 'Normal heating is preferred among the evaluated alternatives.',

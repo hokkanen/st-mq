@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createHeatingPlannerService } from '../control/planner-service.js';
-import { phaseAt, revalidatePlan } from '../control/planner.js';
+import { phaseAt, revalidatePlan, sameSchedule } from '../control/planner.js';
 
 const MAX_RESULT_AGE_MS = 120_000;
 const REFRESH_MS = 15 * 60_000;
@@ -116,17 +116,55 @@ export class HeatingPlanning {
     this.stopConfirmation = { binding, since, lastAt: at };
     return { ...result, end: false, schedule, stopPending: { since, at, confirmAfter: since + STOP_CONFIRMATION_MS } };
   }
-  choose(input, incumbentPlan = null) {
+  /** Compare an accepted savings cycle that has not started with every timing
+   * the current prices, weather and house state allow. The caller supplies only
+   * complete fresh inputs; anything unfinished or unusable keeps the plan.
+   * `outcome` is `keep`, `refresh` (same times, new estimates), `replace` or
+   * `withdraw` (a complete search found no cycle worth running). */
+  review(input, incumbentPlan) {
+    const keep = { outcome: 'keep' }, { schedule } = incumbentPlan;
+    if (this.closed || this.engine.suspended || !this.engine.canControl() || !this.engine.automationEnabled('home')) return keep;
+    const result = this.search({ ...input, incumbentPlan, allowTrials: false }, JSON.stringify(schedule)).result;
+    if (!result) return keep;
+    if (!result.plan) {
+      // Only an evaluation that reached its candidates can say none is worthwhile.
+      if (!result.evaluation) return keep;
+      const reason = result.reasons?.[0] ?? 'normal-operation-preferred';
+      this.lastNormal = { scope: this.scope(input, false), sources: this.sources(input), reason };
+      return { outcome: 'withdraw', reason };
+    }
+    const checked = revalidatePlan({ ...input, plan: result.plan });
+    if (!checked.valid) return keep;
+    return { outcome: sameSchedule(checked.plan.schedule, schedule) ? 'refresh' : 'replace', plan: checked.plan };
+  }
+  choose(input) {
     if (this.closed || this.engine.suspended || !this.engine.canControl()
       || !this.engine.automationEnabled('home')) {
       this.invalidate();
       return normal('heating-planning-unavailable');
     }
-    const scope = this.scope(input), saved = this.completed;
-    const refreshScope = this.scope(input, false);
+    const refreshScope = this.scope(input, false), sources = this.sources(input);
+    const waiting = () => !this.pending && this.lastNormal?.scope === refreshScope && this.lastNormal.sources === sources
+      ? normal(this.lastNormal.reason) : normal('heating-planning-in-progress');
+    const { result } = this.search(input);
+    if (!result) return waiting();
+    if (!result.plan) {
+      // Retain only an idle explanation. Old search costs, candidate counts
+      // and readiness must not be republished as a fresh evaluation.
+      this.lastNormal = { scope: refreshScope, sources, reason: result.reasons?.[0] ?? 'normal-operation-preferred' };
+      return structuredClone(result);
+    }
+    // Source freshness, prices, weather, current comfort, limits and trial
+    // allowance are rechecked after search, before a result can be dispatched.
+    const checked = revalidatePlan({ ...input, plan: result.plan });
+    if (!checked.valid) return waiting();
+    const phase = phaseAt(checked.plan.schedule, input.now);
+    return { ...result, plan: checked.plan, phase, action: phase === 'reduction' ? 'reduction' : 'normal' };
+  }
+  sources(input) {
     // Provider receipt/issue clocks and ordinary native water/counter updates
     // do not justify another full search. Numerical forecasts and tariffs do.
-    const sources = createHash('sha256').update(JSON.stringify({
+    return createHash('sha256').update(JSON.stringify({
       prices: input.prices.map(row => [row.start, row.end, row.allInCentsPerKWh]),
       forecast: input.forecast.map(row => {
         const raw = row.issuedAt == null && row.issuedAtBasis === 'fetched-snapshot' ? row.fetchedAt : row.issuedAt;
@@ -138,34 +176,16 @@ export class HeatingPlanning {
       capability: [input.equipment?.h66Available, input.equipment?.reductionTelemetryAvailable, input.equipment?.preheatAvailable,
         input.equipment?.floorOverrideAvailable, input.equipment?.nativeAuxAllowed],
     })).digest('hex');
-    const incumbentDue = incumbentPlan
-      && Math.min(incumbentPlan.schedule.preheatStart, incumbentPlan.schedule.reductionStart) <= input.now;
-    const waiting = () => {
-      if (incumbentPlan) {
-        const phase = phaseAt(incumbentPlan.schedule, input.now);
-        return { ...normal(phase === 'normal' ? 'waiting-for-scheduled-cycle' : 'revalidated-scheduled-cycle'),
-          phase, action: phase === 'reduction' ? 'reduction' : 'normal', plan: incumbentPlan };
-      }
-      return !this.pending && this.lastNormal?.scope === refreshScope && this.lastNormal.sources === sources
-        ? normal(this.lastNormal.reason) : normal('heating-planning-in-progress');
-    };
+  }
+  /** The latest finished search for these exact inputs, once. Starts the next
+   * one when due: every fifteen minutes, or a minute after inputs changed. */
+  search(input, accepted = '') {
+    const scope = this.scope(input) + accepted, refreshScope = this.scope(input, false) + accepted;
+    const sources = this.sources(input), saved = this.completed;
     if (saved && saved.scope === scope && saved.sources === sources && input.now >= saved.at
       && input.now - saved.at <= MAX_RESULT_AGE_MS) {
       this.completed = null;
-      if (!saved.result.plan) {
-        // Retain only an idle explanation. Old search costs, candidate counts
-        // and readiness must not be republished as a fresh evaluation.
-        this.lastNormal = { scope: refreshScope, sources, reason: saved.result.reasons?.[0] ?? 'normal-operation-preferred' };
-        return incumbentPlan ? waiting() : structuredClone(saved.result);
-      }
-      // Source freshness, prices, weather, current comfort, limits and trial
-      // allowance are rechecked after search, before a result can be dispatched.
-      const checked = revalidatePlan({ ...input, plan: saved.result.plan });
-      if (checked.valid) {
-        const phase = phaseAt(checked.plan.schedule, input.now);
-        return { ...saved.result, plan: checked.plan, phase,
-          action: phase === 'reduction' ? 'reduction' : 'normal' };
-      }
+      return { result: saved.result };
     }
     const previous = this.lastSearch, elapsed = previous ? input.now - previous.at : Infinity;
     const changed = previous && (previous.scope !== refreshScope || previous.sources !== sources
@@ -173,13 +193,13 @@ export class HeatingPlanning {
       || Math.abs(input.settings.comfort.targetC - previous.targetC) >= .25);
     const due = !previous || elapsed < 0 || elapsed >= REFRESH_MS
       || (changed || saved && input.now-saved.at > MAX_RESULT_AGE_MS) && elapsed >= MIN_SEARCH_INTERVAL_MS;
-    if (due && !this.pending && !incumbentDue) {
+    if (due && !this.pending) {
       const request = { scope, sources, at: input.now, generation: ++this.generation };
       this.pending = request;
       this.completed = null;
       this.lastSearch = { at: input.now, scope: refreshScope, sources, indoorC: input.observations.indoor.value,
         targetC: input.settings.comfort.targetC };
-      request.promise = this.service.request({ ...input, incumbentPlan }).then(result => {
+      request.promise = this.service.request(input).then(result => {
         if (this.closed || this.pending !== request || request.generation !== this.generation) return;
         this.pending = null;
         if (!result) return;
@@ -196,7 +216,7 @@ export class HeatingPlanning {
         if (this.lastSearch?.at === request.at) this.lastSearch.sources = null;
       });
     }
-    return waiting();
+    return { result: null };
   }
   async close() {
     this.closed = true;

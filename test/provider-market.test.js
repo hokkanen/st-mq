@@ -90,7 +90,7 @@ test('GET helper uses existing country/token, UTC bounds, injected HTTP and sani
     calls++;
     const parsed = new URL(url);
     assert.equal(parsed.searchParams.get('periodStart'), '202609052100');
-    assert.equal(parsed.searchParams.get('periodEnd'), '202609072100');
+    assert.equal(parsed.searchParams.get('periodEnd'), '202609122100');
     assert.equal(parsed.searchParams.get('in_Domain'), options.domain);
     assert.equal(parsed.searchParams.get('contract_MarketAgreement.type'), 'A01');
     assert.equal(opts.method, 'GET');
@@ -184,7 +184,7 @@ test('missing current, internal gaps, truncated today and HTTP failures automati
         assert.equal(url.origin, 'https://dashboard.elering.ee');
         assert.equal(url.pathname, '/api/nps/price');
         assert.equal(url.searchParams.get('start'), '2026-09-05T21:00:00.000Z');
-        assert.equal(url.searchParams.get('end'), '2026-09-07T20:59:59.999Z');
+        assert.equal(url.searchParams.get('end'), '2026-09-12T20:59:59.999Z');
         assert.equal(url.searchParams.has('securityToken'), false);
         assert.equal(options.method, 'GET');
         return eleringDay();
@@ -268,19 +268,20 @@ test('total failure retains per-source retry diagnostics without provider messag
   });
 });
 
-test('public query bounds include the complete selected Finnish days across DST and clip unsolicited rows', async () => {
-  for (const [now, start, end, count] of [
-    ['2026-03-29T10:00:00Z', '2026-03-28T22:00:00.000Z', '2026-03-30T20:59:59.999Z', 188],
-    ['2026-10-25T10:00:00Z', '2026-10-24T21:00:00.000Z', '2026-10-26T21:59:59.999Z', 196],
-  ]) {
+test('the last published price ends the horizon, whatever its clock time, and rows before today are clipped', async () => {
+  for (const [now, start, end] of [
+    ['2026-03-29T10:00:00Z', '2026-03-28T22:00:00.000Z', '2026-04-04T21:59:59.999Z'],
+    ['2026-10-25T10:00:00Z', '2026-10-24T21:00:00.000Z', '2026-10-31T20:59:59.999Z'],
+  ]) for (const count of [104, 200, 296]) {
     const result = await fetchElering({ connections: configured, now: Date.parse(now), http: { json: async input => {
       const url = new URL(input);
       assert.equal(url.searchParams.get('start'), start);
       assert.equal(url.searchParams.get('end'), end);
-      return eleringDay({ start: Date.parse(start) - 900_000, count: count + 2 });
+      return eleringDay({ start: Date.parse(start) - 900_000, count: count + 1 });
     } } });
     assert.equal(result.intervals.length, count);
     assert.equal(result.intervals[0].start, Date.parse(start));
-    assert.equal(result.intervals.at(-1).end, Date.parse(end) + 1);
+    assert.equal(result.intervals.at(-1).end, Date.parse(start) + count * 900_000);
+    assert.equal(result.coverage.knownUntil, result.intervals.at(-1).end);
   }
 });

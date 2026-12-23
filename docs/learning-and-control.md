@@ -575,7 +575,7 @@ or handover preserves Automatic permission and the accepted cycle. It does not
 grant permission to command an unavailable or replacement device. Missing live
 identity is neither a saved Pause nor a confirmed equipment change.
 
-The original forecast and cycle definition remain immutable. The execution
+The original forecast and cycle definition of a started cycle remain immutable. The execution
 schedule and up to sixteen recent adjustments describe the current remaining
 intent; committed execution intervals retain the complete actual phase history.
 Once recovery starts, a real reduction's executed end follows that committed
@@ -614,6 +614,9 @@ recovery or savings. The recorded evidence and original forecast remain intact.
 | --- | --- |
 | No accepted schedule and insufficient inputs | No new economic action; ordinary service and owned restoration remain available. |
 | Search/worker/provider/model input unavailable | Retain the accepted schedule and its original deadlines. |
+| Complete search finds a better time for a savings cycle that has not started | Move the whole cycle and record the change. |
+| Complete search finds no worthwhile cycle before the start | Withdraw the planned cycle and heat normally. |
+| Complete comparison finds a better end for a running savings reduction | Move the end within the configured length; the start stays. |
 | Full remaining preheat would exceed its allowance | Search a shorter or differently placed remaining window; retain reduction. |
 | Heat already delivered predicts exceeding the upper limit after removing preheat now | End the boost, retain reduction and use Normal during any scheduled gap. |
 | Warmth during reduction | No upper-temperature veto on reduction. |
@@ -633,8 +636,26 @@ preheat. The lower-limit stop similarly tests removal of reduction now. Unknown
 projection coverage cannot become a new temperature veto.
 
 The single background planning worker searches new cycles and compares remaining
-cycles; it has no command authority. Once accepted, the reduction window is
-retained. A bounded remaining-window search can stop optional preheat, shorten it,
+cycles; it has no command authority.
+
+Under the owner-approved 2026-12-23 amendment an accepted automatic savings cycle
+keeps competing with the alternatives. Until its first action, each search covers
+every candidate time with the accepted one among them, and the best result by the
+ordinary selection rule replaces it when it is at least one cent better. Smaller
+differences are forecast and measurement noise and would only move the plan back and
+forth. A cycle that would start after the accepted one has recovered does not
+replace it, because both can run. Once reduction has started, its end can move
+earlier or later between price changes, up to the configured maximum length. An
+earlier end is at least 30 minutes ahead, so that a later comparison can still
+restore it, needs the same one-cent advantage, and an extension must respect the
+comfort limits. The last known price
+and weather set how far ahead a cycle can be planned; there is no fixed clock limit.
+A reduction needs two hours of them after its end to price its recovery, so a plan
+made before the next day's prices are published can move later once they arrive.
+Learning trials and explicitly approved cycles keep the reduction window they were
+accepted with. Missing or incomplete inputs keep every accepted schedule.
+
+A bounded remaining-window search can stop optional preheat, shorten it,
 move it nearer reduction or choose an earlier cheaper window. It includes the
 incumbent, existing duration grid and bounded price-boundary endpoints; it is not
 a proof of a global optimum. Already executed preheat counts against the total
@@ -660,6 +681,10 @@ Economic cancellation compares the best remaining feasible cycle with ending
 now, from the same current state and future horizon, including auxiliary energy,
 restoration, recovery and remaining heat debt. Sunk costs are common to both paths.
 No new-cycle start penalty or positive minimum-saving hurdle is charged again.
+Planning adds a precautionary electric-heater allowance to each recovery. Ending
+now would carry none of it, so that allowance alone could end a cycle early. The
+comparison leaves it out unless recorded cycles have used more heater than planned;
+native readings that indicate heater demand still count on both sides.
 An explicitly authorized negative minimum and the originally accepted extra cost
 of a paid learning experiment retain their intended service value; a comparison
 must improve on that accepted tradeoff rather than repeatedly reject its known

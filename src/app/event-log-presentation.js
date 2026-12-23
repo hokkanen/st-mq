@@ -41,6 +41,9 @@ const reason = value => lookup({ 'automatic-control-disabled': 'Automatic heatin
   'configured-reduction-limit-changed': 'The permitted remaining reduction was shortened to the changed configured limit.',
   'recovery-start-established': 'The recorded recovery start established the executed reduction end.',
   'remaining-preheat-rescheduled': 'The remaining preheat window was adjusted while preserving the reduction window.',
+  'reduction-end-rescheduled': 'A complete comparison with current prices and conditions found a better end for the reduction.',
+  'better-timing-found': 'Current prices and conditions support a better timing for the planned cycle.',
+  'planned-cycle-withdrawn': 'Current prices and conditions no longer support the planned cycle. Normal heating continues.',
   'ending-cycle-costs-less': 'Complete comparisons over at least 15 minutes found ending treatment cheaper, including restoration and recovery.',
   'awaiting-normal-temperature-reference': 'The normal occupied temperature reference was not established.',
   'awaiting-fireplace-response-evidence': 'The model was waiting for firewood response evidence.',
@@ -149,6 +152,10 @@ export function presentGeneral(type, payload) {
     out.details.push(...detail('Earliest confirmation', new Date(p.confirmAfter).toISOString()));
   if (type === 'heating-stop-withdrawn' && validTime(p.since))
     out.details.push(...detail('Cheaper stop first found', new Date(p.since).toISOString()));
+  if (type === 'heating-plan-adjusted') for (const [label, schedule] of [['Reduction before', p.previous], ['Reduction now', p.schedule]])
+    if (['better-timing-found', 'planned-cycle-withdrawn', 'reduction-end-rescheduled'].includes(p.reason)
+      && validTime(schedule?.reductionStart) && validTime(schedule?.reductionEnd))
+      out.details.push(...detail(`${label}: start`, new Date(schedule.reductionStart).toISOString()), ...detail(`${label}: end`, new Date(schedule.reductionEnd).toISOString()));
   if (type === 'heating-plan-adjusted' && validTime(p.comparison?.stopConfirmedSince))
     out.details.push(...detail('Cheaper stop first found', new Date(p.comparison.stopConfirmedSince).toISOString()));
   if (['heating-plan-adjusted', 'heating-stop-pending'].includes(type) && p.comparison) out.details.push(

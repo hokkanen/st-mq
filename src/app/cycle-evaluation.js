@@ -371,6 +371,19 @@ export function assessCycle(store, { id, count, now, fireplaceEvents = [], store
 }
 
 const pick = state => ({ indoorC: state.indoorC, reserveC: state.reserveC, slabC: state.slabC ?? null });
+/** Known prices and weather from `from` onward: what was recorded, then the
+ * cycle's latest complete forecast, then its frozen one. Stops at a hole. */
+function tapeAfter(cycle, recorded, from) {
+  const latest = cycle.continuation, tape = [];
+  const sources = [recorded, (latest?.intervals ?? []).filter(row => row.end > latest.at), cycle.plan.intervals];
+  for (let cursor = from;;) {
+    const row = sources.map(rows => rows.find(item => item.start <= cursor && item.end > cursor)).find(Boolean);
+    if (!row || !number(row.price) || !number(row.outdoorC)) return tape;
+    tape.push({ start: cursor, end: row.end, price: row.price, outdoorC: row.outdoorC,
+      solarRadiationWm2: number(row.solarRadiationWm2) ? row.solarRadiationWm2 : null });
+    cursor = row.end;
+  }
+}
 const shifted = (measured, normal, executed) => ({ indoorC: measured.indoorC + normal.indoorC - executed.indoorC,
   reserveC: measured.reserveC + normal.reserveC - executed.reserveC,
   slabC: [measured, normal, executed].every(state => number(state.slabC)) ? measured.slabC + normal.slabC - executed.slabC : null });
@@ -410,7 +423,7 @@ export function recordCycleTotals(store, { id, count, fireplaceEvents = [], trac
   const simulated = scenarios.map(scenario => ({ direction: scenario.direction, scenario, reference: null, action: null }));
   const initial = pick(inputs.initialState);
   const central = { costCents: 0, kwh: 0, normalCostCents: 0, normalKwh: 0, reference: null, executed: initial };
-  const missing = { hours: 0, compressorCents: 0, priceHours: 0 }, after = { costCents: 0, kwh: 0 }, means = new Map();
+  const missing = { hours: 0, compressorCents: 0, priceHours: 0 }, after = { costCents: 0, kwh: 0 }, afterRows = [], means = new Map();
   if (cycle.actual?.missingHours > 0 || cycle.actual?.routeMissingHours > 0)
     for (const rows of evidencePages(store, id, count)) for (const row of rows) {
       if (missingCycleThermalInput(cycle, row)) continue;
@@ -457,7 +470,13 @@ export function recordCycleTotals(store, { id, count, fireplaceEvents = [], trac
       const hours = (row.end - row.start) / HOUR, kwh = power(row) * hours;
       present = observedState(cycle, present, row, fireplaceEvents);
       if (!present) return unavailable('missing-heat-input');
-      if (recovery) { after.kwh += kwh; after.costCents += kwh * row.price; mark(row, 0); continue; }
+      if (recovery) {
+        after.kwh += kwh; after.costCents += kwh * row.price; mark(row, 0);
+        const last = afterRows.at(-1);
+        if (last && last.end === row.start && ['price', 'outdoorC', 'solarRadiationWm2'].every(key => last[key] === (row[key] ?? null))) last.end = row.end;
+        else afterRows.push({ start: row.start, end: row.end, price: row.price, outdoorC: row.outdoorC, solarRadiationWm2: row.solarRadiationWm2 ?? null });
+        continue;
+      }
       central.kwh += kwh; central.costCents += kwh * row.price; priceCents = row.price;
       central.executed = observedState(cycle, central.executed, { ...row, indoorEndpoint: false }, fireplaceEvents);
       if (!central.executed) return unavailable('missing-heat-input');
@@ -507,14 +526,15 @@ export function recordCycleTotals(store, { id, count, fireplaceEvents = [], trac
       costCents: action?.totals.spaceHeatingCostCents ?? 0, kwh: action?.totals.spaceHeatingKwh ?? 0,
       normalCostCents: reference?.totals.spaceHeatingCostCents ?? 0, normalKwh: reference?.totals.spaceHeatingKwh ?? 0,
       measured: pick(action?.state ?? scenario.initialState), normal: pick(reference?.state ?? scenario.initialState) })),
-    present: pick(present), after, recovery, settledSince, startIndoorC, targetC: inputs.targetC, minimum, maximum,
+    present: pick(present), after, ahead: recovery ? tapeAfter(cycle, afterRows, recovery.at) : [], recovery, settledSince, startIndoorC, targetC: inputs.targetC, minimum, maximum,
     driftC: recovery ? null : present.indoorC - central.executed.indoorC, auxiliaryKwh, missingHours: missing.hours, gapCents,
     trace: trace ? [{ at: cycle.startedAt, indoorC: startIndoorC, normalC: startIndoorC }, ...points] : [] };
 }
 
 /** Saving of a finished cycle: the same calculation the plan window shows while
  * the cycle runs. Heat the recorded recovery left unpaid is followed through the
- * cycle's own frozen forecast, or priced at the last price where that has ended. */
+ * known prices after it, and what then remains is priced at the last of them.
+ * A cycle that ended without recovering uses its own frozen forecast. */
 function finalSaving(cycle, record) {
   if (record.unavailableReason) return null;
   const intervals = cycle.plan.intervals.filter(row => row.end > record.through)

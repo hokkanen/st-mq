@@ -1815,13 +1815,24 @@ export class Engine {
         if (scopedTrial) this.heatingExplorer.reject('scheduled-cycle-expired');
         this.pendingPlan = null;
       }
+      const search = { now, observations: controlView, ...outlook, checkpoint,
+        settings: baseSettings, config: this.control,
+        thermalState: this.fireplaceReserveOverride == null ? planningState : { ...planningState, reserveC: this.fireplaceReserveOverride },
+        equipment: this.plant ? { ...equipment, h66Available: true, reductionTelemetryAvailable: true, preheatAvailable: true } : equipment,
+        trialBudgetRemainingCents: planningBudget };
+      const inputFor = plan => continuationInput({ now, observations: controlView, ...outlook, checkpoint,
+        settings, config: planningConfig, thermalState: planningState, equipment }, plan, plan.executionSchedule ?? plan.schedule);
+      // Until its first action, a savings plan competes with every other timing.
+      // Trials and approved cycles keep the window they were accepted for.
+      const reviewable = this.pendingPlan && !admissionBlocked && !this.pendingPlan.trial && !this.pendingPlan.userTrial
+        && Math.min(...['preheatStart', 'reductionStart'].map(key => (this.pendingPlan.executionSchedule ?? this.pendingPlan.schedule)[key])) > now;
+      if (reviewable && inputFor(this.pendingPlan).freshComparison) decision = this.reviewPendingPlan(search, now, normal);
       if (this.pendingPlan && !admissionBlocked) {
         const pending = this.pendingPlan;
         let schedule = pending.executionSchedule ?? pending.schedule;
-        const args = continuationInput({ now, observations: controlView, ...outlook, checkpoint,
-          settings, config: planningConfig, thermalState: planningState, equipment }, pending, schedule);
+        const args = inputFor(pending);
         const owner = pending.executionOwner ?? `plan:${pending.generatedAt}`;
-        const comparison = this.heatingPlanning.continue(args, schedule, owner, 0);
+        const comparison = reviewable ? null : this.heatingPlanning.continue(args, schedule, owner, 0);
         this.recordStopConfirmation(comparison, owner, now);
         if (comparison?.end) {
           this.store.event('heating-plan-adjusted', { reason: 'ending-cycle-costs-less', comparison }, now);
@@ -1841,11 +1852,7 @@ export class Engine {
       if (!decision) {
         if (this.pendingPlan) decision = normal(admissionBlocked ?? 'waiting-for-scheduled-cycle');
         else {
-          decision = this.heatingPlanning.choose({ now, observations: controlView, ...outlook, checkpoint,
-            settings: baseSettings, config: this.control,
-            thermalState: this.fireplaceReserveOverride == null ? planningState : { ...planningState, reserveC: this.fireplaceReserveOverride },
-            equipment: this.plant ? { ...equipment, h66Available: true, reductionTelemetryAvailable: true, preheatAvailable: true } : equipment,
-            trialBudgetRemainingCents: planningBudget });
+          decision = this.heatingPlanning.choose(search);
           this.pendingPlan = decision.plan;
           if (this.pendingPlan) this.pendingPlan.executionOwner ??= `plan:${this.pendingPlan.generatedAt ?? now}`;
         }
@@ -2167,14 +2174,34 @@ export class Engine {
           this.cycles.revise(schedule, now, 'ending-cycle-costs-less', comparison);
           reasons = ['ending-cycle-costs-less'];
         } else if (JSON.stringify(schedule) !== JSON.stringify(comparison.schedule)) {
+          const reason = comparison.schedule.reductionEnd === schedule.reductionEnd ? 'remaining-preheat-rescheduled' : 'reduction-end-rescheduled';
           schedule = comparison.schedule;
-          this.cycles.revise(schedule, now, 'remaining-preheat-rescheduled', comparison);
-          reasons = ['remaining-preheat-rescheduled'];
+          this.cycles.revise(schedule, now, reason, comparison);
+          reasons = [reason];
         }
         phase = phaseAt(schedule, now);
       }
     }
     return { ...normal(reasons[0]), phase, action: phase === 'reduction' ? 'reduction' : 'normal', reasons, plan: cycle.plan };
+  }
+  /** Adopt a better timing for a savings plan that has not started, or drop it
+   * when current conditions no longer support any cycle. Returns a decision only
+   * when the plan was dropped. */
+  reviewPendingPlan(input, now, normal) {
+    const pending = this.pendingPlan, previous = pending.executionSchedule ?? pending.schedule;
+    const { executionSchedule, ...accepted } = pending;
+    const review = this.heatingPlanning.review(input, { ...accepted, schedule: previous });
+    if (review.outcome === 'keep') return undefined;
+    if (review.outcome === 'withdraw') {
+      this.pendingPlan = null;
+      this.store.event('heating-plan-adjusted', { reason: 'planned-cycle-withdrawn', previous }, now);
+      return normal(review.reason);
+    }
+    const replaced = review.outcome === 'replace';
+    this.pendingPlan = { ...review.plan, executionOwner: replaced ? `plan:${review.plan.generatedAt}`
+      : pending.executionOwner ?? `plan:${pending.generatedAt}` };
+    if (replaced) this.store.event('heating-plan-adjusted', { reason: 'better-timing-found', previous, schedule: review.plan.schedule }, now);
+    return undefined;
   }
   /** A cycle's recovery under the immediate-start policy is learned apart
    * from recoveries that waited for the native integral. */

@@ -331,13 +331,13 @@ test('a background heating search is adopted only by a later current controller 
   assert.equal(r.engine.cycles.active().plan.initialState.indoorC, 21.2);
 });
 
-test('the controller compares a retained future cycle without replacing its reduction window', async t => {
+test('the controller moves a planned savings cycle to a better time and records the change', async t => {
   const r = setup(t), plan = r.plan();
   // Isolate pending-plan lifecycle from this fixture's unobserved pump costs.
   r.engine.control.minimumHomeBenefitCents = -1000;
   for (const key of ['preheatStart','preheatEnd','reductionStart','reductionEnd']) plan.schedule[key] += HOUR;
-  const market = r.store.getState('provider:market');
-  market.intervals.forEach((row, i) => { row.spotCtPerKwh = i >= 4 && i < 8 ? 2000 : 1; });
+  const before = structuredClone(plan.schedule), market = r.store.getState('provider:market');
+  market.intervals.forEach((row, i) => { row.spotCtPerKwh = i >= 8 && i < 12 ? 2000 : 1; });
   r.store.setState('provider:market', market);
   const requests = [];
   r.engine.heatingPlanning.service = {
@@ -345,19 +345,53 @@ test('the controller compares a retained future cycle without replacing its redu
   };
   r.engine.tick(); await r.settle();
   assert.equal(requests.length, 1);
-  assert.deepEqual(requests[0].input.continuation.schedule, plan.schedule);
-  assert.deepEqual(r.engine.pendingPlan.schedule, plan.schedule);
+  assert.deepEqual(requests[0].input.incumbentPlan.schedule, before);
+  assert.deepEqual(r.engine.pendingPlan.schedule, before, 'The plan stands while the search runs');
   assert.equal(r.engine.status().decision.reasons[0], 'accepted-cycle-scheduled');
+  const better = chooseCycle(requests[0].input);
+  assert.ok(better.plan); assert.notDeepEqual(better.plan.schedule, before);
+  requests[0].resolve(better);
+  await r.engine.heatingPlanning.pending.promise;
+  r.engine.tick(); await r.settle();
+  assert.deepEqual(r.engine.pendingPlan.schedule, better.plan.schedule);
+  assert.equal(r.engine.pendingPlan.executionOwner, `plan:${better.plan.generatedAt}`);
   assert.equal(r.engine.cycles.active(), null);
-  requests[0].resolve({ continuation: reviseHeatingCycle(requests[0].input.continuation) });
-  await r.engine.heatingPlanning.continuation.promise;
-  r.engine.tick(); await r.settle();
-  assert.ok(r.engine.pendingPlan);
-  r.engine.tick(); await r.settle();
-  assert.equal(requests.length, 1);
+  const event = r.store.events().find(row => row.type === 'heating-plan-adjusted');
+  assert.equal(event.payload.reason, 'better-timing-found');
+  assert.deepEqual([event.payload.previous, event.payload.schedule], [before, better.plan.schedule]);
   r.advance(15 * 60_000); r.engine.tick(); await r.settle();
-  assert.equal(requests.length, 2);
-  assert.ok(r.engine.pendingPlan, 'The pending plan is retained during the next refresh');
+  assert.equal(requests.length, 2, 'The search repeats until the cycle starts');
+  assert.ok(r.engine.pendingPlan);
+});
+
+test('a planned cycle keeps its window without complete current inputs, and as a learning trial', async t => {
+  for (const kind of ['missing-prices', 'trial']) {
+    const r = setup(t), plan = r.plan();
+    for (const key of ['preheatStart','preheatEnd','reductionStart','reductionEnd']) plan.schedule[key] += HOUR;
+    const before = structuredClone(plan.schedule);
+    if (kind === 'trial') plan.trial = true;
+    else r.store.setState('provider:market', { ...r.store.getState('provider:market'), intervals: [] });
+    r.engine.heatingPlanning.review = () => assert.fail('No complete comparison is available for this plan');
+    r.engine.tick(); await r.settle();
+    assert.deepEqual(r.engine.pendingPlan.schedule, before, kind);
+  }
+});
+
+test('a moved reduction end reaches the running cycle and its command deadline', async t => {
+  const r = setup(t); r.plan();
+  r.engine.tick(); await r.settle();
+  const cycle = r.engine.cycles.active(), end = cycle.plan.schedule.reductionEnd, later = end + 30 * 60_000;
+  r.engine.heatingPlanning.continue = (args, schedule) => ({ schedule: { ...schedule, reductionEnd: later }, end: false,
+    continuedCostCents: 1, stoppedCostCents: 5, continuedDiscomfortCents: 0, stoppedDiscomfortCents: 0 });
+  r.advance(60_000); r.engine.tick(); await r.settle();
+  assert.equal(r.engine.cycles.active().executionSchedule.reductionEnd, later);
+  assert.equal(r.engine.cycles.active().plan.schedule.reductionEnd, end, 'The accepted plan stays on record');
+  assert.equal(r.engine.executor.status().expiresAt, later);
+  r.advance(16 * 60_000); r.engine.tick(); await r.settle();
+  assert.equal(r.engine.status().decision.phase, 'reduction', 'The old end no longer applies');
+  const event = r.store.events().find(row => row.type === 'heating-plan-adjusted');
+  assert.equal(event.payload.reason, 'reduction-end-rescheduled');
+  assert.equal(event.payload.previous.reductionEnd, end);
 });
 
 test('periodic optimization preserves the exact future manually approved schedule', async t => {

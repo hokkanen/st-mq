@@ -30,12 +30,26 @@ function spread(savings, gapCents = 0) {
 }
 const range = (savingCents, { below, above }) => ({ lowCents: savingCents - below, highCents: savingCents + above });
 
-/** Saving of the part of a cycle that has been recorded, with its range. */
+/** Recovery ends within a tolerance, so some heat can still be missing. Normal
+ * operation buys it over the following hours: follow both sides over the known
+ * prices instead of charging it all at the price of the moment recovery ended. */
+function repaidLater(scenario, part, intervals) {
+  if (!intervals?.length || !(heat(scenario.model, part) > 0)) return part;
+  const follow = initialState => evaluateCycle({ ...scenario, intervals, schedule: null, initialState, includeTail: false, captureTrajectory: false });
+  const action = follow(part.measured), reference = follow(part.normal);
+  return { costCents: part.costCents + action.spaceHeatingCostCents, kwh: part.kwh + action.spaceHeatingKwh,
+    normalCostCents: part.normalCostCents + reference.spaceHeatingCostCents, normalKwh: part.normalKwh + reference.spaceHeatingKwh,
+    measured: action.endState, normal: reference.endState };
+}
+/** Saving of the part of a cycle that has been recorded, with its range.
+ * `record.ahead` holds the known prices and weather after its recovery. */
 export function recordedCycleSaving(record) {
   if (!record?.central) return null;
-  const scenarios = trialCostScenarios(record.inputs);
-  const settled = settle(record.inputs, record.central, record.priceCents);
-  const allowance = spread(record.simulated.map((part, index) => settle(scenarios[index], part, record.priceCents)), record.gapCents);
+  const scenarios = trialCostScenarios(record.inputs), ahead = record.recovery ? record.ahead ?? [] : [];
+  const price = ahead.at(-1)?.price ?? record.priceCents;
+  const value = (scenario, part) => settle(scenario, repaidLater(scenario, part, ahead), heat(scenario.model, part) > 0 ? price : record.priceCents);
+  const settled = value(record.inputs, record.central);
+  const allowance = spread(record.simulated.map((part, index) => value(scenarios[index], part)), record.gapCents);
   return { ...settled, allowance, rangeCents: range(settled.savingCents, allowance) };
 }
 

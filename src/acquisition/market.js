@@ -138,10 +138,12 @@ export function marketLocation(connections = {}) {
   return { country, domain };
 }
 
+/** Ask past anything published and keep all of it: the last known price ends the
+ * horizon, never a clock time chosen here. */
 function windowFor(now) {
   const fetchedAt = instantMs(now), midnight = moment.tz(fetchedAt, 'Europe/Helsinki').startOf('day');
   return { fetchedAt, start: midnight.valueOf(), dayEnd: midnight.clone().add(1, 'day').valueOf(),
-    end: midnight.clone().add(2, 'days').valueOf() };
+    end: midnight.valueOf() + MAX_SPAN };
 }
 
 function coverage(intervals, now, dayEnd) {

@@ -38,8 +38,15 @@ changes from published 0.9.5.
   trials, with a default maximum of four. A further automatic trial requires
   one continuous observed Normal hour after the preceding cycle. Supported
   temperature-only gaps of up to 30 minutes can retain cycle evidence.
-- Accepted cycles retain their original window through restart, missing inputs
-  and model reconstruction. When already delivered heat reaches the predicted
+- Planned savings cycles are searched again as prices, weather and the house
+  change, and move to a better time until they start. A running reduction's end
+  can also move within the configured maximum length. Planning uses every
+  published price; it no longer stops at midnight. Learning trials and approved
+  cycles keep their window.
+- An assumed electric heater during recovery no longer ends a reduction early,
+  and heat still missing when recovery ends is priced when it is bought. Savings
+  already recorded for finished cycles are not recalculated.
+- Accepted cycles survive restart, missing inputs and model reconstruction. When already delivered heat reaches the predicted
   preheat limit, the planner can end preheat and retain the planned reduction.
   Cheaper continuation or early exit must account for settings restoration,
   recovery and remaining heat debt.

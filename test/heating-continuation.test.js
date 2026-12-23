@@ -103,6 +103,7 @@ test('delivered-heat test ignores remaining optional preheat and reports the cen
 
 test('remaining search keeps reduction fixed, respects cumulative preheat and never chooses a dearer exit', () => {
   const { args, schedule } = fixture();
+  args.approved = true; // An approved cycle keeps its reduction window.
   const result = reviseHeatingCycle({ args, schedule, preheatHours: 1.75 });
   assert.equal(result.schedule.reductionStart, schedule.reductionStart);
   assert.equal(result.schedule.reductionEnd, schedule.reductionEnd);
@@ -125,6 +126,7 @@ test('warmth during reduction does not erase the reduction when its delivered-he
 
 test('a shorter remaining boost moves to the cheaper late window instead of clipping its early end', () => {
   const { args, schedule } = fixture();
+  args.approved = true; // An approved cycle keeps its reduction window.
   args.config.maxPreheatHours = .25;
   args.intervals.forEach((row, i) => { row.price = i < 7 ? 20 : i === 7 ? -100 : 100; });
   const result = reviseHeatingCycle({ args, schedule });
@@ -237,4 +239,68 @@ test('a trial can move its full remaining preheat to a cheaper window directly b
   assert.equal(result.schedule.preheatEnd, schedule.reductionStart);
   assert.equal(result.schedule.preheatStart, schedule.reductionStart - HOUR);
   assert.equal(result.schedule.reductionEnd, schedule.reductionEnd);
+});
+
+/** A savings cycle one hour into a planned four-hour reduction, with an hourly
+ * price for each following hour. */
+function running(hourly, { plannedHours = 4, elapsed = 1, maxReductionHours = 8 } = {}) {
+  const { args } = fixture(), start = args.now - elapsed * HOUR;
+  args.config.maxReductionHours = maxReductionHours;
+  args.equipment = { ...args.equipment, observedPhase: 'reduction' };
+  args.intervals.forEach((row, i) => { row.price = hourly[Math.min(hourly.length - 1, Math.floor(i / 4))]; });
+  return { args, start, schedule: { preheatStart: start, preheatEnd: start, reductionStart: start,
+    reductionEnd: start + plannedHours * HOUR, roomBoostC: 0, treatmentKey: 'reduction-only-v1' } };
+}
+
+test('a running reduction extends to a newly known cheaper hour, within its configured length', () => {
+  const { args, start, schedule } = running([40, 40, 40, 40, 40, 1]);
+  const result = reviseHeatingCycle({ args, schedule });
+  assert.equal(result.end, false);
+  assert.ok(result.schedule.reductionEnd >= args.now + 5 * HOUR);
+  assert.ok(result.schedule.reductionEnd <= start + 8 * HOUR);
+  assert.equal(result.schedule.reductionStart, schedule.reductionStart, 'The delivered start is history');
+  args.config.maxReductionHours = 5;
+  assert.equal(reviseHeatingCycle({ args, schedule }).schedule.reductionEnd, start + 5 * HOUR);
+});
+
+test('a running reduction can end earlier when heating becomes cheapest before its planned end', () => {
+  const { args, schedule } = running([60, 1, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60], { plannedHours: 6 });
+  const result = reviseHeatingCycle({ args, schedule });
+  assert.equal(result.end, false);
+  assert.ok(result.schedule.reductionEnd < schedule.reductionEnd);
+  assert.ok(result.schedule.reductionEnd >= args.now + HOUR / 2, 'No end can take effect before a later comparison');
+});
+
+test('an extended reduction stays inside the known prices and the lower comfort limit', () => {
+  const short = running([40, 40, 40, 40, 40, 1]);
+  short.args.intervals = short.args.intervals.slice(0, 24);
+  const limited = reviseHeatingCycle({ args: short.args, schedule: short.schedule });
+  assert.ok(limited.schedule.reductionEnd <= short.args.intervals.at(-1).end - 2 * HOUR);
+  const cold = running([40, 40, 40, 40, 40, 1]);
+  cold.args.intervals.forEach(row => { row.outdoorC = -30; });
+  cold.args.maxDropC = .1;
+  assert.ok(reviseHeatingCycle({ args: cold.args, schedule: cold.schedule }).schedule.reductionEnd <= cold.schedule.reductionEnd);
+});
+
+test('trials and approved cycles keep the reduction end they were accepted with', () => {
+  for (const kind of ['trial', 'approved']) {
+    const { args, schedule } = running([40, 40, 40, 40, 40, 1]);
+    args[kind] = true;
+    assert.equal(reviseHeatingCycle({ args, schedule }).schedule.reductionEnd, schedule.reductionEnd, kind);
+  }
+});
+
+test('an assumed recovery heater alone cannot end a cycle; learned heater use counts', () => {
+  const { args, schedule } = running([40, 40, 40, 1]);
+  const heater = scale => {
+    const model = structuredClone(args.model);
+    model.energy = { ...model.energy, auxiliaryRiskScale: scale };
+    return reviseHeatingCycle({ args: { ...args, model, equipment: { ...args.equipment, nativeAuxAllowed: true } }, schedule });
+  };
+  const planned = heater(1), learned = heater(4);
+  assert.equal(planned.end, false);
+  assert.ok(learned.continuedCostCents - learned.stoppedCostCents >= planned.continuedCostCents - planned.stoppedCostCents);
+  const assumed = evaluateCycle({ ...args, equipment: { ...args.equipment, nativeAuxAllowed: true }, schedule: planned.schedule });
+  const unassumed = evaluateCycle({ ...args, equipment: { ...args.equipment, nativeAuxAllowed: true }, schedule: planned.schedule, recoveryHeater: 'none' });
+  assert.ok(Math.abs(planned.continuedCostCents - unassumed.costCents) <= Math.abs(planned.continuedCostCents - assumed.costCents));
 });

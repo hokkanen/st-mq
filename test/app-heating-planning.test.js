@@ -148,32 +148,47 @@ test('worker failure keeps Normal and cannot trigger an immediate retry loop', a
   assert.equal(r.requests.length, 1);
 });
 
-test('pending schedules remain available while periodic fresh searches replace them', async t => {
-  const r = rig(t);
-  r.input.prices.forEach((row, i) => { row.allInCentsPerKWh = i >= 8 && i < 12 ? 100 : 1; });
-  const first = chooseCycle(r.input);
-  assert.ok(first.plan.schedule.reductionStart > r.input.now);
-  r.planner.choose(r.input);
-  await r.complete(first);
-  let incumbent = r.planner.choose(r.input).plan;
-  for (let minute = 1; minute < 15; minute++) {
-    const current = { ...r.input, now: r.input.now + minute * 60_000 };
-    assert.equal(r.planner.choose(current, incumbent).plan, incumbent);
-  }
+/** One expensive hour from the given quarter, so the best reduction is known. */
+const peak = (input, from, cents = 100) => input.prices.forEach((row, i) => {
+  row.allInCentsPerKWh = i >= from && i < from + 4 ? cents : 1;
+});
+test('a planned cycle is searched again every fifteen minutes and moves when a better time appears', async t => {
+  const r = rig(t); peak(r.input, 8);
+  const accepted = chooseCycle(r.input).plan;
+  assert.ok(accepted.schedule.reductionStart > r.input.now);
+  assert.equal(r.planner.review(r.input, accepted).outcome, 'keep', 'The plan stays while the search runs');
+  assert.equal(r.requests[0].input.incumbentPlan, accepted);
+  assert.equal(r.requests[0].input.allowTrials, false, 'A review never turns a savings plan into a trial');
+  await r.complete(chooseCycle(r.requests[0].input));
+  const same = r.planner.review(r.input, accepted);
+  assert.equal(same.outcome, 'refresh');
+  assert.deepEqual(same.plan.schedule, accepted.schedule);
+  for (let minute = 1; minute < 15; minute++)
+    assert.equal(r.planner.review({ ...r.input, now: r.input.now + minute * 60_000 }, accepted).outcome, 'keep');
   assert.equal(r.requests.length, 1, 'Ordinary controller ticks do not repeat the search');
-  const fresh = structuredClone(r.input);
-  fresh.now += 15 * 60_000;
-  fresh.prices.forEach((row, i) => { if (i >= 16 && i < 20) row.allInCentsPerKWh = 300; });
-  assert.equal(r.planner.choose(fresh, incumbent).plan, incumbent);
+  const fresh = structuredClone(r.input); fresh.now += 15 * 60_000; peak(fresh, 20, 300);
+  assert.equal(r.planner.review(fresh, accepted).outcome, 'keep');
   assert.equal(r.requests.length, 2);
-  assert.equal(r.requests[1].input.incumbentPlan, incumbent);
-  const replacement = chooseCycle({ ...fresh, incumbentPlan: incumbent });
-  await r.complete(replacement);
-  const adopted = r.planner.choose(fresh, incumbent);
-  assert.ok(adopted.plan);
-  assert.notDeepEqual(adopted.plan.schedule, incumbent.schedule, 'A better new opportunity replaces the waiting schedule');
-  assert.equal(adopted.plan.generatedAt, fresh.now);
-  assert.equal(r.requests.length, 2);
+  await r.complete(chooseCycle(r.requests[1].input));
+  const better = r.planner.review(fresh, accepted);
+  assert.equal(better.outcome, 'replace');
+  assert.notDeepEqual(better.plan.schedule, accepted.schedule);
+  assert.equal(better.plan.generatedAt, fresh.now);
+});
+
+test('a planned cycle is withdrawn only when a complete search finds none worthwhile', async t => {
+  const r = rig(t); peak(r.input, 8);
+  const accepted = chooseCycle(r.input).plan;
+  r.planner.review(r.input, accepted);
+  await r.complete({ action: 'normal', phase: 'normal', reasons: ['awaiting-tariff-response-evidence'], plan: null });
+  assert.equal(r.planner.review(r.input, accepted).outcome, 'keep', 'A search without an evaluation decides nothing');
+  const flat = structuredClone(r.input); flat.now += 15 * 60_000;
+  flat.prices.forEach(row => { row.allInCentsPerKWh = -5; });
+  r.planner.review(flat, accepted);
+  const empty = chooseCycle(r.requests.at(-1).input);
+  assert.equal(empty.plan, null); assert.ok(empty.evaluation);
+  await r.complete(empty);
+  assert.equal(r.planner.review(flat, accepted).outcome, 'withdraw');
 });
 
 test('numerical source revisions refresh early with a bounded rate; receipt clocks and native chatter do not', async t => {
@@ -228,33 +243,16 @@ test('changed tariff snapshots fence completed results before adoption', async t
   assert.equal(r.planner.choose(current).plan, null);
 });
 
-test('a failed refresh preserves the still-valid pending schedule', async t => {
-  const r = rig(t);
-  r.input.prices.forEach((row, i) => { row.allInCentsPerKWh = i >= 8 && i < 12 ? 100 : 1; });
-  const incumbent = chooseCycle(r.input).plan;
-  assert.equal(r.planner.choose(r.input, incumbent).plan, incumbent);
+test('a failed or unauthorized review keeps the planned cycle', async t => {
+  const r = rig(t); peak(r.input, 8);
+  const accepted = chooseCycle(r.input).plan;
+  r.planner.review(r.input, accepted);
   r.requests[0].reject(new Error('Synthetic refresh failure')); await r.planner.pending.promise;
-  assert.equal(r.planner.choose(r.input, incumbent).plan, incumbent);
+  assert.equal(r.planner.review(r.input, accepted).outcome, 'keep');
+  r.engine.allowed = false;
+  assert.equal(r.planner.review(r.input, accepted).outcome, 'keep');
 });
 
-test('a due automatic cycle uses an already completed fresh result, but never waits for search', async t => {
-  const r = rig(t);
-  r.input.prices.forEach((row, i) => { row.allInCentsPerKWh = i >= 8 && i < 12 ? 100 : 1; });
-  const selected = chooseCycle(r.input);
-  const old = structuredClone(selected.plan);
-  // A synthetic due incumbent isolates the controller's ready-result ordering.
-  old.schedule.preheatStart = old.schedule.preheatEnd = old.schedule.reductionStart = r.input.now;
-  old.schedule.reductionEnd = r.input.now + 15 * 60_000;
-  r.planner.choose(r.input); await r.complete(selected);
-  const fresh = r.planner.choose(r.input, old);
-  assert.deepEqual(fresh.plan.schedule, selected.plan.schedule);
-  assert.equal(fresh.phase, 'normal', 'The completed better future choice is adopted before starting the old cycle');
-  r.planner.invalidate();
-  const due = r.planner.choose(r.input, old);
-  assert.equal(due.plan, old);
-  assert.equal(due.phase, 'reduction');
-  assert.equal(r.requests.length, 1, 'The due cycle starts without launching or waiting for another search');
-});
 
 test('small learned-reference drift in effective settings does not repeatedly search, while explicit edits do', async t => {
   const r = rig(t);
@@ -323,4 +321,26 @@ test('cheaper-stop verdicts separated by a long evidence gap restart their confi
   // A different cycle or schedule never inherits a pending stop.
   r.planner.continue({ ...base, now: t0 + 46 * 60_000 }, plan.schedule, 'other-owner');
   assert.equal(r.planner.stopConfirmation, null);
+});
+
+test('a planned cycle ignores noise-sized gains and a later cycle that does not compete with it', async () => {
+  const input = heatingExplorerFixture({ hours: 48 });
+  const price = (first, second) => input.prices.forEach((row, i) => {
+    row.allInCentsPerKWh = i >= 8 && i < 12 ? first : i >= 128 && i < 132 ? second : 1;
+  });
+  price(100, 1);
+  const accepted = chooseCycle(input).plan;
+  assert.ok(accepted.schedule.reductionEnd < input.prices[64].start);
+  // A minute later the immediate start time differs, but nothing of value does.
+  const minute = { ...input, now: input.now + 60_000, incumbentPlan: accepted };
+  assert.deepEqual(chooseCycle(minute).plan.schedule, accepted.schedule);
+  price(100, 100.2);
+  assert.deepEqual(chooseCycle(minute).plan.schedule, accepted.schedule);
+  // The later peak is worth more, but the house recovers from the first before it.
+  price(100, 300);
+  assert.ok(chooseCycle({ ...minute, incumbentPlan: null }).plan.schedule.reductionStart > accepted.schedule.reductionEnd);
+  assert.deepEqual(chooseCycle(minute).plan.schedule, accepted.schedule);
+  // Without anything to save today, the later one is free to take its place.
+  price(1, 300);
+  assert.ok(chooseCycle(minute).plan.schedule.reductionStart > accepted.schedule.reductionEnd);
 });

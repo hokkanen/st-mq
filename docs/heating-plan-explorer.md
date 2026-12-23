@@ -88,6 +88,9 @@ and prices. The same model is run with the recorded heat input, and the differen
 between the two runs is the cycle's effect. A house that cools or warms differently
 from the model changes both runs alike, so that drift is not counted as a cost or a
 saving. Heat the cycle still owes is priced as the electricity needed to return it.
+Recovery ends within a tolerance, so some heat can remain: Normal heating buys it
+over the following hours at their known prices, and the last known price covers
+what is left after them.
 Surplus heat never counts for more than the extra electricity that produced it.
 Once the difference has stayed within 0.15 °C for an hour, the heat counts as repaid
 and later use no longer changes the total. The final assessment uses the

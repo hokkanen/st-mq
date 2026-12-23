@@ -179,3 +179,14 @@ test('the recorded part is read by a worker without write access, once per evide
   assert.equal(await reader.read(null), null);
   assert.deepEqual(await reader.read({ ...request, count: count + 1 }), { id: cycle.id, unavailableReason: 'recorded-part-unavailable' });
 });
+
+test('heat still missing when recovery ends is priced when Normal operation buys it, not at that moment', t => {
+  const cycle = run(t, { hours: 24, roomError: -.1, duty: at => at < START + 4 * HOUR ? 0 : 1 }), record = cycle.read();
+  assert.ok(record.recovery, 'The fixture must recover');
+  assert.equal(record.ahead[0].start, record.recovery.at);
+  assert.ok(record.ahead.every((row, i, rows) => !i || row.start === rows[i - 1].end), 'Known prices follow without a hole');
+  const priced = (ahead, price = 40) => recordedCycleSaving({ ...record, ahead: ahead && record.ahead.map(row => ({ ...row, price: ahead })), priceCents: price }).savingCents;
+  assert.equal(priced(10), priced(10, 5), 'Once later prices are known, the price at recovery is irrelevant');
+  assert.ok(priced(10) >= priced(40), 'Missing heat bought cheaply later costs less');
+  assert.equal(recordedCycleSaving({ ...record, ahead: [] }).savingCents, recordedCycleSaving({ ...record, ahead: undefined }).savingCents);
+});

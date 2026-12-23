@@ -291,7 +291,7 @@ export class CycleTracker {
     cycle.adjustments.push({ at: now, reason, previous, schedule: { ...schedule }, ...(comparison ? { comparison } : {}) });
     cycle.adjustments = cycle.adjustments.slice(-16);
     this.save(cycle);
-    this.store.event('heating-plan-adjusted', { id: cycle.id, reason, schedule, comparison }, now);
+    this.store.event('heating-plan-adjusted', { id: cycle.id, reason, previous, schedule, comparison }, now);
   }
   recordFloorLeaseExpiry(expiry) {
     const cycle = this.active();

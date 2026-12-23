@@ -110,7 +110,10 @@ policy; native protection, equipment identity, independent manual holds and
 restoration duties retain their authority. Under the owner-approved 2026-11-06
 continuation policy, accepted automatic and approved cycles survive restart within
 their original window; unavailable planning data retains intent and last valid
-estimates, without granting equipment or control authority.
+estimates, without granting equipment or control authority. The owner-approved
+2026-12-23 amendment lets an automatic savings cycle move to a better time, or be
+withdrawn, until it starts, and lets its reduction's end move while it runs; trials
+and approved cycles keep their window.
 Details: [configuration ownership](docs/configuration.md#where-a-setting-belongs),
 [Home controls](docs/automation-and-manual-control.md),
 [charging policies](docs/charging/policies.md), [Garage](docs/garage.md) and
@@ -171,6 +174,8 @@ one observed Normal hour after the preceding cycle; temperature-only gaps up to
 The owner-approved 2026-11-06 continuation policy keeps accepted intent by default,
 uses delivered-heat predictions without extra stop padding for active thermal
 limits, and requires a complete comparative justification for economic exits.
+Under the owner-approved 2026-12-23 amendment, savings cycles are compared again as
+prices and conditions change, over all known prices and without a fixed clock limit.
 Details:
 [learning/control](docs/learning-and-control.md#planning-and-recovery),
 [temperature policy](docs/temperature-sensors.md#normal-temperature-reference) and
