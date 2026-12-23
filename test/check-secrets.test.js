@@ -226,3 +226,15 @@ test('history refuses shallow clones and invalid refs instead of reporting succe
   assert.equal(source.check('--history', 'missing-ref').code, 1);
   assert.equal(source.check('--invalid').code, 1);
 });
+
+test('a Tuya local key is a credential in configuration and code, while invented examples pass', t => {
+  const repo = repository(t), key = ['q7R!n2', 'Zk9@x4', 'Lm1&'].join('');
+  repo.stage('example.json', '{"tuya":{"local_key":"invented-key-001"}}');
+  assert.equal(repo.check('--staged').code, 0);
+  for (const [name, bytes] of [['settings.json', JSON.stringify({ tuya: { local_key: key } })], ['code.js', `const localKey = '${key}';\n`]]) {
+    repo.stage(name, bytes);
+    const result = repo.check('--staged');
+    assert.match(result.output, new RegExp(`${name}.*literal credential assignment`));
+    assert.ok(!result.output.includes(key));
+  }
+});

@@ -940,10 +940,10 @@ When `mqtt.ha.address` is configured, these integrations use it automatically:
 Reports, availability, read-only queries, commands and replies use the same
 selected connection. There are no per-device broker selectors and no guesses
 from a device's display name or topic. Other equipment and generic vehicle MQTT
-feeds remain on primary, including native Meross doors, the Caravan dehumidifier, H66, direct Shelly devices, the Garage pump
-adapter and probe sender. The optional HA garage-air publisher is not part of
-these HA-hosted integrations; the default garage temperature source is
-direct Shelly MQTT.
+feeds remain on primary, including native Meross doors, the Caravan dehumidifier,
+H66, direct Shelly devices, the Garage pump adapter and probe sender. The optional
+HA garage-air publisher is not part of these HA-hosted integrations; the default
+garage temperature source is direct Shelly MQTT.
 
 A configured HA connection that is offline never falls back to primary. Its
 integrations become unavailable while independent primary equipment continues
@@ -984,7 +984,7 @@ larger sections without adding another configuration format.
 | Sections, in file order | Settings they own |
 | --- | --- |
 | `controller`, `web`, `garage`, `charging`, `electricity` | Topology, Home operation/heating and web access passwords; independent HTTPS/HTTP listener wiring, private HTTPS storage and LAN resolver; Garage presets, local-protection sender and pump adapter, charger/vehicle sources, permanent charging defaults and report retention, electricity tariffs and optional private Finnish price-forecast acquisition. |
-| `geoloc`, `mqtt`, `entsoe`, `easee`, `teslamate` | Location, primary broker access, optional `mqtt.ha` access for HA-hosted feeds and bridge equipment, and provider connections. `easee.local_ocpp` contains the authenticated local charger listener and explicit authorization tags; see [Easee setup](charging/integrations/easee.md#direct-local-ocpp-telemetry-firmware-344-or-later). |
+| `geoloc`, `mqtt`, `entsoe`, `easee`, `teslamate` | Location, primary broker access, optional `mqtt.ha` access for HA-hosted vehicle and garage door feeds, and provider connections. `easee.local_ocpp` contains the authenticated local charger listener and explicit authorization tags; see [Easee setup](charging/integrations/easee.md#direct-local-ocpp-telemetry-firmware-344-or-later). |
 | `tuya` | Private address, device ID and local key of the [Caravan dehumidifier](caravan-dehumidifier.md#connecting-the-appliance). |
 | `equipment` | The current MQTT/Shelly equipment inventory and device mappings. |
 | `acquisition`, `recording` | Provider polling/freshness and recording/storage settings. |

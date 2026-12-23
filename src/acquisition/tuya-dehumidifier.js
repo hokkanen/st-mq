@@ -34,7 +34,7 @@ export function startTuyaDehumidifier({ settings, equipment, connection, clock =
     equipment.devices.find(device => device.id === settings.equipmentId);
   const identity = createHash('sha256').update(settings.deviceId).digest('hex');
   const publication = { qos: 1, retain: false };
-  let observations = {}, device = null, ready = false, polling = null, replies = 0, pollFailures = 0, lastRequestedAt = -Infinity;
+  let observations = {}, device = null, ready = false, polling = null, replies = 0, pollFailures = 0, readbackDue = false, lastRequestedAt = -Infinity;
   let reconnects = 0, reconnectTimer = null, pollTimer = null, closed = false, reported = null;
   const client = connectMqtt(connection.address, { username: connection.user, password: connection.pw, reconnectPeriod: 5000,
     clean: true, connectTimeout: 10_000, queueQoSZero: false, resubscribe: false,
@@ -76,7 +76,7 @@ export function startTuyaDehumidifier({ settings, equipment, connection, clock =
   }
   function drop(source, reason) {
     if (source !== device) return;
-    device = null; ready = false; observations = {}; polling = null; pollFailures = 0;
+    device = null; ready = false; observations = {}; polling = null; pollFailures = 0; readbackDue = false;
     clearTimeout(pollTimer);
     try { source?.disconnect(); } catch { /* A failed socket is already closed. */ }
     if (!closed) report(reason);
@@ -98,7 +98,9 @@ export function startTuyaDehumidifier({ settings, equipment, connection, clock =
     if (source !== device) return;
     polling = null;
     if (!replied && (++pollFailures >= 2 || !source.isConnected())) { drop(source, 'no-reply'); return; }
-    pollAfter(replied ? POLL_MS : REPLY_RETRY_MS);
+    // A reply already under way when a command was sent cannot show its result.
+    pollAfter(readbackDue ? READBACK_MS : replied ? POLL_MS : REPLY_RETRY_MS);
+    readbackDue = false;
   }
   function open() {
     if (closed || device) return;
@@ -132,13 +134,17 @@ export function startTuyaDehumidifier({ settings, equipment, connection, clock =
     // that connection closes, so a command cannot reach a later connection.
     Promise.resolve(device.set({ dps: Number(FIELDS[field].dp), set: value, shouldWaitForResponse: false }))
       .catch(() => log.warn({ event: 'dehumidifier-command', reason: 'not-sent' }));
-    if (!polling) pollAfter(READBACK_MS);
+    if (polling) readbackDue = true; else pollAfter(READBACK_MS);
   }
 
   client.on('error', () => {});
   client.on('connect', () => {
     if (closed) return;
-    client.subscribe([commandTopic, requestTopic], { qos: 1 }, () => publishSnapshot());
+    client.subscribe([commandTopic, requestTopic], { qos: 1 }, (error, granted) => {
+      // Readings would still look healthy while no command could arrive.
+      if (client.connected && (error || granted?.some(row => ![0, 1, 2].includes(row.qos)))) log.warn({ event: 'dehumidifier-connection', reason: 'subscription-failed' });
+      publishSnapshot();
+    });
   });
   client.on('message', (topic, payload, packet) => {
     if (topic === commandTopic) command(payload, packet);

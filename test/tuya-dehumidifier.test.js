@@ -161,6 +161,37 @@ test('commands apply one supported setting once, before their deadline', async t
   assert.equal(sent().length, 3);
 });
 
+test('a command sent during a poll is read back promptly after that poll', async t => {
+  const f = fixture(t);
+  await flush(); f.client.emit('connect');
+  const device = f.devices[0], answer = device.get;
+  let finish; device.get = () => new Promise(resolve => { finish = resolve; });
+  await f.advance(30_000);
+  f.command({ fanSpeed: 'high' });
+  device.get = answer; const queries = device.queries;
+  await answer(); finish(); await flush();
+  f.state.reply = () => ({ ...dps, 4: 'high' });
+  await f.advance(1000);
+  assert.deepEqual([device.sent.length, device.queries - queries, f.view().fanSpeed], [1, 2, 'high']);
+  await f.advance(29_000);
+  assert.equal(device.queries - queries, 2, 'Ordinary polling resumes');
+});
+
+test('a refused command subscription is reported once connected', async t => {
+  const f = fixture(t);
+  await flush();
+  f.client.subscribe = (topics, options, done) => done(new Error('denied'));
+  f.client.connected = false; f.client.emit('connect');
+  const refused = () => f.logs.filter(entry => entry.reason === 'subscription-failed').length;
+  assert.equal(refused(), 0, 'A lost broker connection is not a refusal');
+  f.client.connected = true; f.client.emit('connect');
+  assert.equal(refused(), 1);
+  f.client.subscribe = (topics, options, done) => done(null, topics.map(topic => ({ topic, qos: 128 })));
+  f.client.emit('connect');
+  assert.equal(refused(), 2);
+  assert.equal(f.last('availability'), 'online', 'Readings continue');
+});
+
 test('losing control closes the only device connection and returning control reopens it', async t => {
   const f = fixture(t);
   await flush();

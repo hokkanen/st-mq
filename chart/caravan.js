@@ -271,7 +271,7 @@ export function createCaravanContents({ document, actions, blocked, readingsFor,
     if (readOnly) {
       humidityTarget.hidden = true;
       const row = readingsFor(appliance).find(row => row.signal === 'caravan_dehumidifier_state');
-      model.textContent = appliance.model ?? 'Dehumidifier';
+      model.textContent = appliance.model ?? '';
       stateValue.textContent = row?.recorded ? row.value === 'Off' ? 'Off · recorded' : `On · ${row.value} fan · recorded` : 'Recorded state unavailable';
       stateRecent.textContent = row?.detail ?? 'No appliance state was recorded in this snapshot.';
       stateRecent.hidden = false; state.dataset.state = 'pending';
@@ -291,7 +291,7 @@ export function createCaravanContents({ document, actions, blocked, readingsFor,
       return;
     }
     const allowed = dehumidifierControlAllowed(status, appliance, busy || blocked());
-    model.textContent = appliance.model ?? 'Dehumidifier';
+    model.textContent = appliance.model ?? '';
     // Device health describes the readings. The nested availability flag also
     // includes command authority, so a replica can still show healthy reports.
     const connection = summaryFor(appliance), live = appliance.available === true;

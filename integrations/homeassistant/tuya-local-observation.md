@@ -1,5 +1,11 @@
 # Tuya Local received-observation adapter
 
+> **No longer used.** ST-MQ now
+> [connects to the dehumidifier directly](../../docs/caravan-dehumidifier.md#connecting-the-appliance).
+> Do not install this adapter or its automations: the appliance accepts one local
+> connection, and ST-MQ reads its messages from the primary broker. The files stay
+> only until the direct connection has proven itself.
+
 The DESD8LW bridge requires this small, reviewed source patch alongside the
 `electriq_desd8lw_dehumidifier.yaml` profile. It reuses Tuya Local's existing
 connection and native controls. It opens no second device connection.

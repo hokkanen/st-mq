@@ -89,6 +89,16 @@ retried after one second, extending to 30 seconds.
 `identity` in the messages below is the lowercase SHA-256 digest of the device ID.
 The device ID, address and key never appear in messages, logs or the dashboard.
 
+The application log records each change as `dehumidifier-connection` with a reason:
+
+| Reason | Meaning |
+| --- | --- |
+| `connected` | A complete reply arrived. |
+| `connection-failed` | The address did not accept a connection. |
+| `disconnected` | An open connection closed. Without an earlier `connected`, another client may hold the appliance's only connection. |
+| `no-reply` | The appliance did not answer usably. Check the local key, which changes when it is paired again. |
+| `subscription-failed` | The broker refused the command topics, so controls cannot work. Check the MQTT user's permissions. |
+
 ## MQTT contract
 
 The prefix is `stmq/garage/caravan_dehumidifier`, separate from the native
@@ -126,7 +136,8 @@ Example full snapshot, with an illustrative timestamp:
     "power": ["off", "on"],
     "targetHumidity": [30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80],
     "fanSpeed": ["low", "medium", "high"]
-  }
+  },
+  "available": true
 }
 ```
 
@@ -136,6 +147,8 @@ sensor's internal sampling clock or an MQTT publication time.
 Partial native replies advance only the datapoints they contain. The aggregate
 `timestamp` is their maximum and cannot renew an older field's evidence. This
 model has no appliance temperature datapoint, so its value and clock are null.
+`available` tells other clients whether power is known; ST-MQ uses `/availability`
+and the field clocks instead.
 
 Snapshots are published on every device report, every 30 seconds, on broker
 reconnection and in response to `/get`. Queries and periodic publications
@@ -200,8 +213,8 @@ check the current reported setting before trying again.
 The DESD8LW can return to 30% on its own. ST-MQ therefore keeps the last target
 humidity selected through its dashboard or API. The owner approved this on
 2026-12-20 as an exception to preserving independent native choices: a different
-target is set back whether the appliance, its panel, the Tuya app or Home
-Assistant changed it. To use another target, select it in ST-MQ. Fan speed and
+target is set back whether the appliance, its panel, the Tuya app or another
+MQTT client changed it. To use another target, select it in ST-MQ. Fan speed and
 power are not held this way.
 
 The selection is saved before its command is sent; if it cannot be saved, no

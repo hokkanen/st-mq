@@ -6,16 +6,16 @@ birth and will topic is `homeassistant/status`, with `online` and `offline` payl
 
 [BMW CarData](charging/integrations/bmw.md) has its own field mapping and
 freshness rules. The [Caravan dehumidifier](caravan-dehumidifier.md) connects to
-ST-MQ directly and needs no Home Assistant automation. The optional garage-air publisher uses
-a privately selected HA temperature entity. It does not replace the heat-pump
-controller's BTHome input or the protection sender.
+ST-MQ directly and needs no Home Assistant automation. The optional garage-air
+publisher uses a privately selected HA temperature entity. It does not replace
+the heat-pump controller's BTHome input or the protection sender.
 
 ## Source timestamps and availability
 
 The garage-air publisher preserves the source entity's `last_reported` timestamp
-independently of its MQTT publication time. A cached snapshot keeps the original clocks. A change-only temperature source can
-become stale while HA remains online, so its reporting cadence must satisfy the
-consumer's freshness rule.
+independently of its MQTT publication time. A cached snapshot keeps the original
+clocks. A change-only temperature source can become stale while HA remains online,
+so its reporting cadence must satisfy the consumer's freshness rule.
 
 Source availability and HA's broker availability describe different connections.
 Neither an online message nor a retained value establishes a new measurement.

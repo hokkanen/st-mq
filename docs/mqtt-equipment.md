@@ -77,7 +77,8 @@ requires `switch_control: true`, `cover_control: true` for a door,
 never automatically made writable.
 `enabled: false` keeps an entry inactive. Configured future equipment can remain
 enabled to await its first live report; unknown readings never create invented history.
-The [Caravan dehumidifier contract](caravan-dehumidifier.md) defines its local bridge and confirmed-report contract.
+The [Caravan dehumidifier guide](caravan-dehumidifier.md) defines its direct
+connection, messages and confirmed-report contract.
 Its `temperature_control.sensor_device_id` binds power hysteresis and recording
 location checks to the configured Caravan air sensor. The optional `manufacturer`
 label identifies equipment such as a Shelly BLU bridge independently of MQTT transport.

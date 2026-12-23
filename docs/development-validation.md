@@ -1892,6 +1892,12 @@ checks account for report summaries, events and contexts without exposing privat
 payloads. These checks do not establish
 that installed charger confirmation chatter or replanning has been resolved.
 
+`test/tuya-dehumidifier.test.js` covers the direct dehumidifier connection: private
+settings, original field clocks, withdrawal and reconnection, command limits and
+loss of control. It also exchanges encrypted messages between the pinned library
+and a loopback server, without contacting an appliance.
+
+The tests below cover the former Tuya Local adapter, which ST-MQ no longer uses.
 The Tuya Local bridge tests render synthetic HA templates and verify independent
 native report clocks, identity, supported controls and request expiry. The pinned
 observation-adapter tests execute actual patched upstream methods and exercise

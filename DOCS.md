@@ -461,7 +461,7 @@ required by the change from “add-ons” to “apps”.
 | `repository.yaml` | Repository name, URL and maintainer shown in the app store. |
 | `Dockerfile`, `.dockerignore` | Reproducible application image and build context. Startup runs `node src/main.js`; no `run.sh` is required. |
 | `README.md`, `DOCS.md`, `CHANGELOG.md`, `icon.png`, `logo.png` | App store presentation, setup guidance, release history and branding. |
-| `integrations/homeassistant/` | Optional MQTT automation generators and the pinned Tuya Local adapter. Install only the integrations you use; installing ST-MQ does not install them into Core. |
+| `integrations/homeassistant/` | Optional MQTT automation generators, and the former Tuya Local dehumidifier adapter that ST-MQ no longer uses. Install only the integrations you use; installing ST-MQ does not install them into Core. |
 | `scripts/test-addon-container.sh`, `test/browser/ingress-smoke.js`, `test/extended/supervisor/` | Isolated deployment, ingress and upstream Supervisor configuration checks. |
 
 The manifest maps writable `app_config` explicitly to ST-MQ's `/config` and
@@ -504,11 +504,14 @@ Mosquitto broker app; supply a login allowed by that broker. ST-MQ does not copy
 credentials from Home Assistant's MQTT integration. A separate broker needs its
 own reachable address. `simulated` and `offline` modes need no broker.
 
-The optional [BMW CarData feed](docs/charging/integrations/bmw.md)
-and [Caravan dehumidifier bridge](docs/caravan-dehumidifier.md) require Home
+The optional [BMW CarData feed](docs/charging/integrations/bmw.md) requires Home
 Assistant Core's MQTT integration connected to the same broker. Source entities
-and generated household automations remain private. These bridges are separate
-from the ST-MQ app and from its English configuration descriptions.
+and generated household automations remain private. This feed is separate from
+the ST-MQ app and from its English configuration descriptions.
+
+The [Caravan dehumidifier](docs/caravan-dehumidifier.md#connecting-the-appliance)
+needs no Home Assistant integration. Enter its address, device ID and local key
+in the saved options.
 
 ## Startup and troubleshooting
 

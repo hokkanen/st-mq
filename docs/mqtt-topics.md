@@ -6,7 +6,7 @@ and protocols remain as configured. This convention uses Shelly's command/status
 vocabulary; custom MQTT devices are still configured with `mqtt:` connections.
 
 The primary broker carries local equipment traffic. The optional `mqtt.ha`
-connection carries HA-hosted vehicle and appliance feeds. Native Meross devices
+connection carries HA-hosted vehicle and garage door feeds. Native Meross devices
 use their appliance and application topics on primary; see
 [Meross configuration](meross-msg200.md). Other routing is described in
 [broker configuration](configuration.md#primary-mqtt-and-ha-hosted-integrations)

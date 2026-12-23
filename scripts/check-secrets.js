@@ -28,7 +28,7 @@ function git(args, { env = baseEnv, input } = {}) {
 
 function placeholder(value) {
   return value.length < 8 || /^(?:null|undefined|true|false|username|password\??|secret|discarded|never-store|must-not-persist|still-rejected|private-password)$/i.test(value)
-    || /(?:^|[-_ :])(?:test|synthetic|fixture|example|sample|dummy|mock|placeholder|changeme|replace|your)[-_ :]/i.test(value)
+    || /(?:^|[-_ :])(?:test|synthetic|fixture|invented|example|sample|dummy|mock|placeholder|changeme|replace|your)[-_ :]/i.test(value)
     || /^(?:test|synthetic|fixture|example|sample|dummy|mock|placeholder|changeme)$/i.test(value)
     || /^(?:rotated|saved|old|new|access|refresh)-(?:access|refresh|one|two|old|new)$/i.test(value)
     || /^(.)\1{7,}$/.test(value) || /^[xX*<>]+$/.test(value)
@@ -52,10 +52,11 @@ function categories(bytes) {
   for (const [category, pattern] of patterns) if (pattern.test(source)) found.add(category);
   // Literal assignments in JSON, YAML, shell and source code. Environment access
   // and clearly labelled dummy values are allowed; this is not an exhaustive DLP scan.
-  const assignments = /["']?([A-Za-z_][\w.-]*)["']?[ \t]*[:=][ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|`([^`\r\n]*)`|([^\s,;}#]+))/g;
+  // An unquoted value cannot open an object or list, so compact nested JSON is read too.
+  const assignments = /["']?([A-Za-z_][\w.-]*)["']?[ \t]*[:=][ \t]*(?:"([^"\r\n]*)"|'([^'\r\n]*)'|`([^`\r\n]*)`|([^\s,;}#{["'`][^\s,;}#]*))/g;
   for (const match of source.matchAll(assignments)) {
     const name = match[1].replace(/[-_.]/g, '').toLowerCase();
-    if (!/(?:token|password|passwd|apikey|apisecret|clientsecret|privatekey|accesskey|secretkey|secret|authorization)$/.test(name) && name !== 'pw' && name !== 'pwd') continue;
+    if (!/(?:token|password|passwd|apikey|apisecret|clientsecret|privatekey|accesskey|secretkey|localkey|secret|authorization)$/.test(name) && name !== 'pw' && name !== 'pwd') continue;
     let value = match[2] ?? match[3] ?? match[4] ?? match[5];
     if (match[5] !== undefined) {
       // An unquoted code expression is not a credential literal. Uppercase bare
