@@ -326,10 +326,10 @@ export function createCaravanContents({ document, actions, blocked, readingsFor,
     }
     const savedTarget = device.savedTargetHumidity, reportedTarget = live ? reported.targetHumidity : null;
     humidityTarget.hidden = settingFields.get('targetHumidity').hidden;
-    setText(humidityTarget, !Number.isFinite(savedTarget) ? 'Select a target humidity here and ST-MQ will keep it.'
-      : !Number.isFinite(reportedTarget) ? `ST-MQ keeps the target humidity at ${savedTarget} %.`
-        : reportedTarget === savedTarget ? `ST-MQ keeps the target humidity at ${savedTarget} %. Changes made elsewhere are set back.`
-          : `Saved target ${savedTarget} %, but the device reports ${reportedTarget} %. ST-MQ is setting it back${device.probeBusy ? ' after the power check' : ''}.`);
+    setText(humidityTarget, !Number.isFinite(savedTarget) ? 'Select a target humidity here and the controller will keep it.'
+      : !Number.isFinite(reportedTarget) ? `The controller keeps the target humidity at ${savedTarget} %.`
+        : reportedTarget === savedTarget ? `The controller keeps the target humidity at ${savedTarget} %. Changes made elsewhere are set back.`
+          : `Saved target ${savedTarget} %, but the device reports ${reportedTarget} %. The controller is setting it back${device.probeBusy ? ' after the power check' : ''}.`);
     power.hidden = !(device.capabilities?.power?.length);
     powerHelp.hidden = !automaticPower;
     powerButtons.setAttribute('aria-describedby', powerHelp.hidden ? help.id : `${powerHelp.id} ${help.id}`);

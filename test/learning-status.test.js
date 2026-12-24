@@ -37,7 +37,7 @@ test('readiness and planner decisions share authored explanations instead of raw
   const display = learningDisplay({ readiness: { reasons: ['awaiting-held-out-thermal-trajectories', 'model-rebuilding'] },
     trials: { blockingReason: 'normal-operation-preferred' } });
   const readiness = display.evidenceRows.find(row => row.key === 'Readiness conditions');
-  assert.match(readiness.detail, /Temperature response needs independent checks.*Accepted schedules retain/);
+  assert.match(readiness.detail, /Temperature response needs independent checks.*Accepted cycles keep their schedule/);
   assert.doesNotMatch(readiness.detail, /awaiting-held|model-rebuilding/);
   assert.match(display.evidenceRows.find(row => row.key === 'Daily learning trials').detail, /Normal heating is preferred/);
 });

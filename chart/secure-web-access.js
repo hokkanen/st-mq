@@ -97,7 +97,7 @@ const failures = {
 };
 const failure = (value, environment) => {
   if (value === 'helper_installation_binding_unavailable') return environment === 'home-assistant'
-    ? 'The Supervisor host identity is unavailable. Check Home Assistant Supervisor health and this add-on’s Supervisor API access, then Retry setup. The saved helper identity is preserved; do not delete its directory.'
+    ? 'The Supervisor host identity is unavailable. Check Home Assistant Supervisor health and this app’s Supervisor API access, then Retry setup. The saved helper identity is preserved; do not delete its directory.'
     : 'This computer’s installation identity could not be confirmed. Restore read access to /etc/machine-id, /sys/class/dmi/id/product_uuid or /sys/firmware/devicetree/base/serial-number, then Retry setup. The saved helper identity is preserved; do not delete its directory.';
   return typeof value !== 'string' || !value ? '' : (Object.hasOwn(failures, value) ? failures[value] : null)
     ?? (/^[a-z][a-z0-9_]+$/.test(value) ? 'Web access could not complete its last check. Select Recheck to update the result. If it continues, the diagnostic details below identify the problem; your saved setup is preserved.' : value);
@@ -408,7 +408,7 @@ export function secureWebAccessView(state = {}, { admin = false, now = Date.now(
     curlCommand: url && householdAddress ? `curl --resolve '${hostname}:${new URL(url).port || '443'}:${householdAddress}' '${url}'` : '',
     browserInstructions: !admin ? '' : 'Configure the hostname mapping and check the connection in Household DNS & recovery. Open the full HTTPS address on each intended device and sign in normally; a new address has its own browser session.',
     recoveryHelp: !admin ? '' : recoveryUrl ? `The reported loopback endpoint is ${recoveryUrl} ${state.environment === 'home-assistant'
-      ? 'inside this application’s network namespace. Home Assistant ingress is a separate recovery entrance; another SSH add-on does not automatically share this listener.'
+      ? 'inside this application’s network namespace. Home Assistant ingress is a separate recovery entrance; another SSH app does not automatically share this listener.'
       : 'on this application’s computer. Remote loopback recovery requires an SSH tunnel to that listener.'}`
       : 'The recovery endpoint is not confirmed. Recovery and Home Assistant ingress have separate status; a wildcard listener is not a client address.',
     lanBackupHelp: admin ? 'To enable LAN HTTP backup, set web.lan_http_enabled to true in this computer’s private configuration, then restart. It is disabled by default.' : '',

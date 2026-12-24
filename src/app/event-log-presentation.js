@@ -249,11 +249,11 @@ export function presentGeneral(type, payload) {
     out.details.push(...detail('Switch off at', reading(p.offAtC, '°C')), ...detail('Switch on at', reading(p.onAtC, '°C')));
   }
   if (type === 'caravan-target-humidity-changed') {
-    out = fixed('caravan', 'Caravan target humidity saved', 'The target humidity selected through ST-MQ was saved and is kept on the appliance. This is separate from the reported setting.', { evidence: 'Saved instruction' });
+    out = fixed('caravan', 'Caravan target humidity saved', 'The target humidity selected in the dashboard was saved and is kept on the appliance. This is separate from the reported setting.', { evidence: 'Saved instruction' });
     out.details.push(...detail('Target humidity', reading(p.targetHumidity, '%')), ...detail('Previous saved target', reading(p.previous, '%')));
   }
   if (type === 'caravan-target-humidity-lost') {
-    out = fixed('caravan', 'Caravan target humidity changed outside ST-MQ', 'The appliance reported a different target humidity, so ST-MQ started setting the saved target back. What changed it is not known.', { evidence: 'Native setting observation' });
+    out = fixed('caravan', 'Caravan target humidity changed elsewhere', 'The appliance reported a different target humidity, so the controller started setting the saved target back. What changed it is not known.', { evidence: 'Native setting observation' });
     out.details.push(...detail('Saved target', reading(p.targetHumidity, '%')), ...detail('Reported target', reading(p.reportedHumidity, '%')),
       ...detail('Reported power', lookup({ on: 'On', off: 'Off' }, p.power)));
   }

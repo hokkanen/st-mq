@@ -519,7 +519,10 @@ test('a running cycle and a scenario show the same whole-cycle figures, each bes
   assert.match(compared[1].detail, /Current plan 0\.2 kWh more than Normal\.$/, 'Cycles of different length compare by their difference');
   assert.deepEqual([compared[3].value, compared[3].detail], ['After Wed 00:00', 'Current plan about Tue 04:00.']);
   assert.equal(heatingComparisonDifference(result).value, '€0.32 more expensive than the current plan');
-  assert.match(heatingFreshCalculationNote(result), /would choose reduction 15 Dec, 16:00 – 22:00\. The controller keeps an accepted cycle/);
+  assert.match(heatingFreshCalculationNote(result), /would choose reduction 15 Dec, 16:00 – 22:00\. A running cycle is not replaced\./);
+  const planned = { ...current, inProgress: false, phase: 'normal' };
+  assert.match(heatingFreshCalculationNote({ ...result, current: planned }), /Until it starts, an accepted savings cycle moves when another choice is at least one cent better/);
+  assert.match(heatingFreshCalculationNote({ ...result, current: { ...planned, trial: true } }), /An accepted learning trial keeps its times/);
   const summary = heatingComparisonSummary(result);
   assert.match(summary, /^Current plan: reduction 14 Dec, 14:00 – 22:00, under way\. Your scenario: reduction 15 Dec, 16:00 – 22:00\. Both totals include what the running cycle has already recorded\./);
   assert.match(summary, /Choosing the scenario would end the running reduction at the capture time\.$/);

@@ -354,8 +354,11 @@ export function heatingFreshCalculationNote(result) {
   const choice = cycle ? `${cycle}${current.inProgress && !fresh.separateCycle ? '' : `, ${benefitPhrase(fresh.total?.available ? fresh.total.savingCents : null)}`}` : 'no cycle (Normal heating)';
   // After the reduction there is nothing left to replace: the fresh choice is the next opportunity.
   if (current.phase === 'recovery') return `Next opportunity: a fresh calculation with the same limits would choose ${choice}. A new cycle can follow once ${awaitingConfirmation(current) ? 'the controller confirms the recovery' : 'this recovery has finished'}. Compare scenario with unchanged limits to see its figures.`;
-  return [`A fresh calculation with the same limits would choose ${choice}.`,
-    current.schedule ? 'The controller keeps an accepted cycle unless a complete comparison shows that ending it costs less, so the plan above stays selected.' : '',
+  const retained = !current.schedule ? ''
+    : current.inProgress ? 'A running cycle is not replaced. The controller can move the end of its reduction or end the cycle early when that costs less.'
+      : current.trial ? 'An accepted learning trial keeps its times.'
+        : 'Until it starts, an accepted savings cycle moves when another choice is at least one cent better. Approved cycles keep their times.';
+  return [`A fresh calculation with the same limits would choose ${choice}.`, retained,
     'Compare scenario with unchanged limits to see both side by side.'].filter(Boolean).join(' ');
 }
 

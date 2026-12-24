@@ -12,7 +12,7 @@ export function learningOverview(learning = {}) {
   let summary = 'Learning status is not available yet.';
   if (reported === 'rebuilding') {
     status = 'rebuilding'; title = 'Rebuilding the heating model';
-    summary = 'Recorded inputs are being replayed. Accepted schedules retain their original windows; new plans wait for the model.';
+    summary = 'Recorded inputs are being replayed. Accepted cycles keep their schedule; new plans wait for the model.';
   } else if (reported === 'reconstruction-failed') {
     status = 'reconstruction-failed'; title = 'Heating model rebuild needs attention';
     summary = 'Model reconstruction could not finish. Check the learning evidence for details; equipment readiness and restoration remain separate.';

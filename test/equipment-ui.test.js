@@ -693,7 +693,7 @@ test('dehumidifier card states the saved humidity target and whether the device 
   };
   device.dehumidifier.state.targetHumidity = 30;
   assert.match(text(null), /Select a target humidity here/);
-  assert.match(text(60), /Saved target 60 %, but the device reports 30 %\. ST-MQ is setting it back\./);
+  assert.match(text(60), /Saved target 60 %, but the device reports 30 %\. The controller is setting it back\./);
   device.dehumidifier.probeBusy = true; assert.match(text(60), /after the power check/);
   device.dehumidifier.state.targetHumidity = 60; assert.match(text(60), /keeps the target humidity at 60 %\. Changes made elsewhere are set back/);
 });

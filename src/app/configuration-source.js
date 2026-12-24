@@ -264,14 +264,14 @@ export function createConfigurationSource({ env, cwd, buildConfig, paths = confi
   }
   async function supervisorInfo() {
     const info = await supervisor('GET', 'info');
-    if (!object(info)) throw new Error('Supervisor did not return this add-on’s information.');
+    if (!object(info)) throw new Error('Supervisor did not return this app’s information.');
     if (typeof info.slug === 'string' && /^[a-zA-Z0-9_-]+$/.test(info.slug)) slug = info.slug;
     supervisorIngressPort = info.ingress_port;
     return info;
   }
   async function currentOptions() {
     const info = await supervisorInfo();
-    if (!object(info?.options)) throw new Error('Supervisor did not return this add-on’s settings.');
+    if (!object(info?.options)) throw new Error('Supervisor did not return this app’s settings.');
     // A replacement must be able to preserve invalid saved fields without
     // interpreting them. Validation still precedes every use as configuration.
     return structuredClone(info.options);

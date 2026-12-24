@@ -18,7 +18,7 @@ adding another authentication plugin.
 
 The Linux preparation tool below targets Mosquitto 2.0 Dynamic Security, as
 provided by Ubuntu. It does not generate Mosquitto 2.1 password records. The HA
-broker uses the official add-on's normal authentication path.
+broker uses the official app's normal authentication path.
 
 ## Private device identity
 
@@ -133,9 +133,9 @@ A wildcard listener on port 8883 conflicts with the virtual-IP frontend. Bind an
 existing listener to its fixed management address or loopback instead. The normal
 primary listener likewise leaves `VIP:1883` available to the paired frontend.
 
-## Official HA Mosquitto add-on
+## Official HA Mosquitto app
 
-The official Mosquitto add-on retains its standard update path. Configure its
+The official Mosquitto app retains its standard update path. Configure its
 certificate and key through the normal `certfile` and `keyfile` options, with
 `require_certificate: false`. These files are installed under HA's `/ssl` folder.
 Keep existing logins and other options. Custom broker images or authentication
@@ -143,7 +143,7 @@ plugins are not required for this setup.
 
 Provision the firmware username and password from `device-login.json` as a
 separate Home Assistant user with local-only access and the read-only user group.
-Do not add the colon-containing username to the add-on's password-file `logins`
+Do not add the colon-containing username to the app's password-file `logins`
 list. HA account management owns this user's credential.
 
 The add-on authenticates through Supervisor. A successful initial authentication

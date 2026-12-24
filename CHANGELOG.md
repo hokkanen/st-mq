@@ -42,16 +42,16 @@ changes from published 0.9.5.
   change, and move to a better time until they start. A running reduction's end
   can also move within the configured maximum length. Planning uses every
   published price; it no longer stops at midnight. Learning trials and approved
-  cycles keep their window.
+  cycles keep their window. The planner's explanations describe this.
 - The Plan & possibilities window opens several times faster and no longer times
   out when prices for the next day are known. The estimates are unchanged.
 - An assumed electric heater during recovery no longer ends a reduction early,
   and heat still missing when recovery ends is priced when it is bought. Savings
   already recorded for finished cycles are not recalculated.
-- Accepted cycles survive restart, missing inputs and model reconstruction. When already delivered heat reaches the predicted
-  preheat limit, the planner can end preheat and retain the planned reduction.
-  Cheaper continuation or early exit must account for settings restoration,
-  recovery and remaining heat debt.
+- Accepted cycles survive restart, missing inputs and model reconstruction. When
+  already delivered heat reaches the predicted preheat limit, the planner can end
+  preheat and retain the planned reduction. Cheaper continuation or early exit
+  must account for settings restoration, recovery and remaining heat debt.
 - H66 reduction and its recovery hold cap the native hot-water start setting
   at 45 °C or the saved normal setting if lower. Floor control reports renewal
   and release outcomes separately from current GPIO feedback. Sonoff status
@@ -67,7 +67,8 @@ changes from published 0.9.5.
   (`controller.max_rise_c`) and occupied reductions of at most 8 hours
   (`controller.max_reduction_hours`). Long reductions left a concrete floor
   noticeably cool even when the air stayed within its limit; saved installation
-  values still override these defaults. Temperature deviation is priced at 5 cents per °C²h by default
+  values still override these defaults. Temperature deviation is priced at 5 cents
+  per °C²h by default
   (`controller.home_discomfort_cents_per_degree_squared_hour`). The planner and the
   continuation exit maximize the conservative saving net of this price, so a
   cycle uses the permitted drop only where the saving outweighs it.
@@ -200,10 +201,10 @@ changes from published 0.9.5.
   [connecting the appliance](docs/caravan-dehumidifier.md#connecting-the-appliance).
 - Chart activity rows end together at an orderly restart. H66 and garage
   heat-pump readings and garage door contacts record the stop as unavailable
-  instead of staying covered until their freshness deadline, and the requested controller phase ends at the
-  stop instead of at its 30-minute expiry. A cycle that continues while the model
-  rebuilds after a restart is recorded as a requested phase instead of leaving
-  that row blank.
+  instead of staying covered until their freshness deadline, and the requested
+  controller phase ends at the stop instead of at its 30-minute expiry. A cycle
+  that continues while the model rebuilds after a restart is recorded as a
+  requested phase instead of leaving that row blank.
 - Meross MSG200 doors support signed local contact reports and Open/Close over
   MQTT. A pair can provide a shared TLS MQTT endpoint. Fresh contacts confirm
   the resulting open or closed state, and a missed state query gets one bounded

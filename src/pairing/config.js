@@ -92,5 +92,5 @@ export async function requireLocalBroker(connection, { addon = false, resolveHos
     throw failure('mqtt_local_required', 'The controller must connect to its local broker; devices use the virtual IP');
   const local = new Set(['127.0.0.1', '::1', ...Object.values(interfaces()).flat().filter(Boolean).map(value => value.address)]);
   if (!addresses.length || addresses.some(value => !local.has(value.address)))
-    throw failure('mqtt_local_required', 'Paired control requires MQTT on this machine (loopback, a local interface, or the Home Assistant Mosquitto add-on)');
+    throw failure('mqtt_local_required', 'Paired control requires MQTT on this machine (loopback, a local interface, or the Home Assistant Mosquitto app)');
 }

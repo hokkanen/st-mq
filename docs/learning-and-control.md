@@ -575,9 +575,10 @@ or handover preserves Automatic permission and the accepted cycle. It does not
 grant permission to command an unavailable or replacement device. Missing live
 identity is neither a saved Pause nor a confirmed equipment change.
 
-The original forecast and cycle definition of a started cycle remain immutable. The execution
-schedule and up to sixteen recent adjustments describe the current remaining
-intent; committed execution intervals retain the complete actual phase history.
+The original forecast and cycle definition of a started cycle remain immutable.
+The execution schedule and up to sixteen recent adjustments describe the current
+remaining intent; committed execution intervals retain the complete actual phase
+history.
 Once recovery starts, a real reduction's executed end follows that committed
 recovery boundary. Later duration-limit checks cannot lengthen ended treatment.
 Reconciliation preserves the original plan and recovery deadlines and records an
@@ -645,16 +646,19 @@ ordinary selection rule replaces it when it is at least one cent better. Smaller
 differences are forecast and measurement noise and would only move the plan back and
 forth. For the same reason a planned cycle is withdrawn only when its cautious
 estimate is at least one cent below what a new cycle needs. A cycle that would start
-after the accepted one has recovered does not replace it, because both can run. Once reduction has started, its end can move
-earlier or later between price changes, up to the configured maximum length. An
-earlier end is at least 30 minutes ahead, so that a later comparison can still
-restore it, needs the same one-cent advantage, and an extension must respect the
-comfort limits. The last known price
-and weather set how far ahead a cycle can be planned; there is no fixed clock limit.
-A reduction needs two hours of them after its end to price its recovery, so a plan
-made before the next day's prices are published can move later once they arrive.
-Learning trials and explicitly approved cycles keep the reduction window they were
-accepted with. Missing or incomplete inputs keep every accepted schedule.
+after the accepted one has recovered does not replace it, because both can run.
+
+Once reduction has started, its end can move earlier or later between price
+changes, up to the configured maximum length. An earlier end needs the same
+one-cent advantage and is at least 30 minutes ahead, so that a later comparison
+can still restore it. An extension must respect the comfort limits.
+
+The last known price and weather set how far ahead a cycle can be planned; there
+is no fixed clock limit. A reduction needs two hours of them after its end to
+price its recovery, so a plan made before the next day's prices are published can
+move later once they arrive. Learning trials and explicitly approved cycles keep
+the reduction window they were accepted with. Missing or incomplete inputs keep
+every accepted schedule.
 
 A bounded remaining-window search can stop optional preheat, shorten it,
 move it nearer reduction or choose an earlier cheaper window. It includes the
@@ -690,7 +694,6 @@ An explicitly authorized negative minimum and the originally accepted extra cost
 of a paid learning experiment retain their intended service value; a comparison
 must improve on that accepted tradeoff rather than repeatedly reject its known
 initial cost. Missing inputs grant no new economic cancellation verdict.
-
 
 New-cycle selection and admission share paired stress scenarios for action and
 reference: heat response and loss ±15%, initial reserve/slab ±0.5 °C, compressor

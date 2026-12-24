@@ -219,8 +219,8 @@ Closing and reopening the window retains the capture and draft until Refresh.
 | Learning priority price threshold | `controller.learning_priority_price_cents` | Nonnegative cents per kWh; priority threshold, not a trial price ceiling |
 | Savings strategy | `controller.savings_strategy` | Gentle (60%), Balanced (80%), More savings (100%); percentage only |
 
-Duration ranges fit the bounded 48-hour forecast and its recovery coverage; they
-are not promises that forecasts or the selected schedule cover the full range.
+Duration ranges are entry limits. Known prices and weather set how far ahead a
+cycle and its recovery can be planned, which is often shorter than these limits.
 Native overrides retain bounded leases and refresh only with current authority.
 The telemetry ceiling uses fresh native setting observations, separately from
 readiness to issue another setting change. The controller's own preparation or

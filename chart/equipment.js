@@ -456,7 +456,7 @@ export function equipmentConnectionIntroduction(device) {
     switch: 'Switch reports and configured commands use MQTT. A new device report confirms the requested state.',
     power: 'Power readings arrive over MQTT. Their reported times and availability remain visible alongside each reading.',
     metered_switch: 'Power and switch reports arrive over MQTT and support energy history. A new device report confirms the requested switch state.',
-    dehumidifier: 'ST-MQ connects to the dehumidifier on the local network. Its status and commands use these MQTT topics, and new device reports confirm requested settings.',
+    dehumidifier: 'The controller connects to the dehumidifier on the local network. Its status and commands use these MQTT topics, and new device reports confirm requested settings.',
     heat_pump: 'Heat-pump readings and configured commands use MQTT. Reported device state confirms operation.',
   })[device.kind] ?? 'Device reports and configured requests use MQTT. Connection status follows the available device evidence.';
 }

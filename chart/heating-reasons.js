@@ -62,7 +62,7 @@ const labels = {
   'awaiting-held-out-matching-treatment': 'Action validation needs matching equipment-response and advance-forecast evidence.',
   'trials-require-known-floor-output': 'Learning trials need known floor-output states.',
   'trials-require-enabled-budget-and-observed-equipment': 'Learning trials need permission, a usable initial model and measured heating inputs. Cost allowance is checked separately.',
-  'model-rebuilding': 'The model is rebuilding. Accepted schedules retain their original windows; new plans wait for the model.',
+  'model-rebuilding': 'The model is rebuilding. Accepted cycles keep their schedule; new plans wait for the model.',
   'heat-pump-alarm': 'The heat pump reports an alarm. Native protection and restoration take priority.',
   'native-mode-not-space-heating': 'The heat pump’s operating mode does not permit space heating.',
   'native-settings-changed': 'An independently changed native setting requires the controller to reassess this cycle.',
