@@ -212,5 +212,5 @@ try {
   socket?.close(); for (const task of pending.values()) clearTimeout(task.timer);
   browser?.kill(); await app?.close();
   if (browser && browser.exitCode === null) await new Promise(resolve => browser.once('exit', resolve));
-  rmSync(profile, { recursive: true, force: true }); rmSync(directory, { recursive: true, force: true });
+  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

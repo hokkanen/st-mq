@@ -387,5 +387,5 @@ try {
 } finally {
   socket?.close(); for (const task of pending.values()) clearTimeout(task.timer);
   if (browser && browser.exitCode === null) { browser.kill('SIGTERM'); await Promise.race([new Promise(resolve => browser.once('exit', resolve)), pause(2000)]); }
-  await app?.close(); rmSync(directory, { recursive: true, force: true });
+  await app?.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

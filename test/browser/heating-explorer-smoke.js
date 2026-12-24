@@ -841,5 +841,5 @@ try {
   }
   await app?.close();
   if (ui) await new Promise(resolve => ui.httpServer.close(resolve));
-  rmSync(directory, { recursive: true, force: true });
+  rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

@@ -123,28 +123,35 @@ try {
         if(getComputedStyle(node).display==='none') node.style.setProperty('display','block','important');
       } true`);
       for(const input of (width<800 ? ['native'] : ['native','keyboard'])) for(const open of [true,false]) {
-        await evaluate(`refreshFoldUnderTest();foldUnderTest.querySelector(':scope > summary').scrollIntoView({block:'center'});true`);
-        await settle();
-        const before=await evaluate(`(() => {refreshFoldUnderTest();const s=foldUnderTest.querySelector(':scope > summary');
-          if('${input}'==='keyboard') s.focus({preventScroll:true});const r=s.getBoundingClientRect();
-          return {x:r.left+4,y:r.top+4,top:r.top,scroll:scrollY};})()`);
-        if(input==='keyboard') {
-          await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
-          await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
-        } else {
-          await evaluate("foldUnderTest.querySelector(':scope > summary').click();true");
+        for(let attempt=1;;attempt++) {
+          await evaluate(`refreshFoldUnderTest();foldUnderTest.querySelector(':scope > summary').scrollIntoView({block:'center'});true`);
+          await settle();
+          const before=await evaluate(`(() => {refreshFoldUnderTest();const s=foldUnderTest.querySelector(':scope > summary');
+            if('${input}'==='keyboard') s.focus({preventScroll:true});const r=s.getBoundingClientRect();
+            return {x:r.left+4,y:r.top+4,top:r.top,scroll:scrollY};})()`);
+          if(input==='keyboard') {
+            await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
+            await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+          } else {
+            await evaluate("foldUnderTest.querySelector(':scope > summary').click();true");
+          }
+          await settle();
+          const after=await evaluate(`(() => {refreshFoldUnderTest();return {open:foldUnderTest.open,top:foldUnderTest.querySelector(':scope > summary').getBoundingClientRect().top,scroll:scrollY};})()`);
+          const context=`${width}/${theme}/${label}/${input}/${open?'open':'close'}`;
+          assert.equal(after.open,open,context);
+          // Provider tiles intentionally reflow from two columns to one. Keep
+          // either the page position or the activated summary stable; ordinary
+          // folds (whose summary does not move in document space) require both.
+          const scrollDelta=after.scroll-before.scroll;
+          const summaryDelta=after.top-before.top;
+          if(Math.abs(scrollDelta)<=1 || Math.abs(summaryDelta)<=1) break;
+          // A periodic dashboard refresh can hide forced sections between the two
+          // measurements. A real jump repeats, so confirm it before failing.
+          await evaluate(`refreshFoldUnderTest();foldUnderTest.open=${!open};true`);
+          await settle();
+          assert(attempt<3,
+            `${context}: page scrolled ${scrollDelta}px and summary moved ${summaryDelta}px`);
         }
-        await settle();
-        const after=await evaluate(`(() => {refreshFoldUnderTest();return {open:foldUnderTest.open,top:foldUnderTest.querySelector(':scope > summary').getBoundingClientRect().top,scroll:scrollY};})()`);
-        const context=`${width}/${theme}/${label}/${input}/${open?'open':'close'}`;
-        assert.equal(after.open,open,context);
-        // Provider tiles intentionally reflow from two columns to one. Keep
-        // either the page position or the activated summary stable; ordinary
-        // folds (whose summary does not move in document space) require both.
-        const scrollDelta=after.scroll-before.scroll;
-        const summaryDelta=after.top-before.top;
-        assert(Math.abs(scrollDelta)<=1 || Math.abs(summaryDelta)<=1,
-          `${context}: page scrolled ${scrollDelta}px and summary moved ${summaryDelta}px`);
       }
       await evaluate("document.querySelectorAll('dialog[open]').forEach(d=>d.close());true");
       checked++;

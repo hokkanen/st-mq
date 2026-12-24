@@ -402,6 +402,6 @@ try {
   socket?.close(); for (const task of pending.values()) clearTimeout(task.timer);
   if (browser && browser.exitCode === null) { const done = new Promise(resolve => browser.once('exit', resolve)); browser.kill(); await done; }
   if (proxy) await new Promise(resolve => proxy.close(resolve));
-  await app?.close(); await rm(directory, { recursive: true, force: true });
-  if (externalProfile) await rm(externalProfile, { recursive: true, force: true });
+  await app?.close(); await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  if (externalProfile) await rm(externalProfile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

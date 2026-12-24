@@ -432,5 +432,5 @@ try {
   await send('Page.close');
 } finally {
   socket?.close(); for (const task of pending.values()) clearTimeout(task.timer);
-  await h66?.close(); await app?.close(); rmSync(directory, { recursive: true, force: true });
+  await h66?.close(); await app?.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

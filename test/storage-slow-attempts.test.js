@@ -201,8 +201,10 @@ test('bootstrap evidence stays unknown and current read-only reopen starts an em
   const path = join(directory, 'history.sqlite');
   let store = new Store(path);
   t.after(() => { store?.close(); rmSync(directory, { recursive: true, force: true }); });
+  // Creating the database can itself be a genuine slow attempt on a busy disk.
+  const slowCount = () => store.writeHealth.status().transactions.slowAttempts.count, created = slowCount();
   store.transaction(() => { block(1005); store.setState('current-evidence', true); });
-  assert.equal(store.writeHealth.status().transactions.slowAttempts.count, 1);
+  assert.equal(slowCount(), created + 1);
   const checkpoint = store.checkpoint(); store.close();
   store = new Store(path, { readOnly: true });
   assert.deepEqual(store.writeHealth.status().transactions.slowAttempts,

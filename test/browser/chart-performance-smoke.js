@@ -271,5 +271,5 @@ try {
   if (browser) { browser.kill('SIGTERM'); await Promise.race([new Promise(resolve => browser.once('exit', resolve)), pause(2000)]); }
   await vite?.close(); await service.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve));
   await engine.charging.close(); await engine.garage.close({ restore: false }); await engine.closeFireplace(); await engine.executor.close({ restore: false });
-  store.close(); rmSync(directory, { recursive: true, force: true });
+  store.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

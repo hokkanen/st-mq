@@ -177,5 +177,5 @@ try {
   socket?.close(); for (const task of pending.values()) clearTimeout(task.timer);
   await app?.close();
   if (browser && browser.exitCode === null) { browser.kill(); await new Promise(resolve => browser.once('exit', resolve)); }
-  await rm(directory, { recursive: true, force: true });
+  await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

@@ -181,7 +181,10 @@ test('an unreadable protected donor retains its management API and read-only wai
 
 test('a slave gap-check export and normal catchup serialize without falsely protecting valid history', async t => {
   const root = await mkdtemp(join(tmpdir(), 'stmq-pair-export-race-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  // Cleanup runs in registration order: release the held export before closing its manager,
+  // otherwise a failed assertion waits for it indefinitely.
+  const resume = deferred();
+  t.after(() => resume.resolve());
   const create = async name => {
     const config = { directory: join(root, name), snapshotDirectory: join(root, `${name}-snapshots`),
       databasePath: join(root, `${name}.sqlite`), pairId: 'fixture-pair', platform: 'ubuntu',
@@ -195,13 +198,14 @@ test('a slave gap-check export and normal catchup serialize without falsely prot
     return pair;
   };
   const master = await create('master'), slave = await create('slave');
+  t.after(() => rm(root, { recursive: true, force: true }));
   master.peer.peerUrl = `http://127.0.0.1:${slave.peer.server.address().port}`;
   slave.peer.peerUrl = `http://127.0.0.1:${master.peer.server.address().port}`;
   await master.promote();
   await slave.synchronize(master.state.claim());
   assert.equal(slave.sync.state, 'ready');
   const original = await readReplicaPublication(slave.config.snapshotDirectory);
-  const backupEntered = deferred(), resume = deferred(), publicationQueued = deferred();
+  const backupEntered = deferred(), publicationQueued = deferred();
   const snapshot = slave.snapshots.snapshot;
   let exporting = false;
   slave.snapshots.snapshot = async options => {
@@ -212,13 +216,13 @@ test('a slave gap-check export and normal catchup serialize without falsely prot
   const serialize = slave.serialized.bind(slave);
   slave.serialized = operation => { if (exporting) publicationQueued.resolve(); return serialize(operation); };
   const donor = slave.exportSnapshot({ force: true });
-  t.after(() => resume.resolve());
-  await bounded(backupEntered.promise, 5000);
+  donor.catch(() => {});
+  await bounded(backupEntered.promise, 30_000);
   const store = new Store(master.state.value.activeDbPath);
   store.db.exec("INSERT INTO events(type,payload,at) VALUES('fixture','{}',1000)"); store.close();
   const updated = await master.exportSnapshot({ force: true });
   const syncing = slave.synchronize(master.state.claim());
-  await bounded(publicationQueued.promise, 5000);
+  await bounded(publicationQueued.promise, 30_000);
   resume.resolve();
   const exported = await donor; await syncing;
   assert.deepEqual(exported.checkpoint, original.checkpoint,

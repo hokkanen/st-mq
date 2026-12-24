@@ -254,13 +254,17 @@ try {
   await until("document.getElementById('history')?.dataset.ready === 'true'", 1400);
   stallReads = 'status-body'; requests.length = 0;
   await send('Page.reload');
-  await until("document.getElementById('connection')?.textContent.includes('Monitoring is stale')", 1800);
+  // A body that never completes counts as a lost connection, not a server error.
+  await until("document.getElementById('connection')?.textContent==='Reconnecting…'", 1800);
+  await until("!document.getElementById('error').hidden && document.getElementById('error').textContent.startsWith('This page could not reach the installation.')");
+  for (let attempt = 0; attempt < 800 && requests.filter(row => row.path === `${prefix}api/status`).length < 2; attempt++)
+    await new Promise(resolve => setTimeout(resolve, 50));
   assert.ok(requests.filter(row => row.path === `${prefix}api/status`).length >= 2,
     'A stalled JSON body expires and later status polling retries');
   stallReads = null;
   await evaluate("window.dispatchEvent(new Event('online'))");
   await until("document.getElementById('history')?.dataset.ready === 'true'", 400);
-  assert.equal(await evaluate("document.getElementById('connection').textContent.includes('Monitoring is stale')"), false);
+  await until("document.getElementById('error').hidden && document.getElementById('connection').textContent!=='Reconnecting…'");
   rejectStatus = true;
   await send('Page.reload');
   await until("document.getElementById('error')?.textContent.includes('Reopen this application from the host dashboard')");
@@ -271,11 +275,11 @@ try {
     'trusted ingress listener without direct access or token prompt', 'reviewed configuration import saves to Supervisor and updates visible state', 'persistent import cleanup warning', 'explicit restart guidance when backend path metadata is missing',
     'passive pair-copy guide supports keyboard and 320/390/1440px in both themes',
     'configuration paths fit mobile width', 'stalled initial chart/events do not block status polling',
-    'whole-body read timeout retries and monitoring staleness recovers online', 'expired HA session directs user back to Home Assistant'] }));
+    'whole-body read timeout retries, explains the lost connection and recovers online', 'expired HA session directs user back to Home Assistant'] }));
   await send('Page.close');
 } finally {
   for (const resume of [...stalledAuxiliary]) resume();
   socket?.close(); for (const task of pending.values()) clearTimeout(task.timer);
   if (proxy) await new Promise(resolve => { proxy.close(resolve); proxy.closeAllConnections(); });
-  await app?.close(); rmSync(directory, { recursive: true, force: true });
+  await app?.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

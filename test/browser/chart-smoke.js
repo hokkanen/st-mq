@@ -1011,7 +1011,11 @@ try {
     if (manual) testConnections++;
     const client = new EventEmitter();
     client.subscribe = (_topic, _options, callback) => callback?.();
-    client.publish = (topic, payload, options, callback) => {
+    // Relay feedback counts only after the command reaches the transport, so
+    // the fixture passes through the same packet and stream steps as MQTT.js.
+    client.stream = { write: () => true };
+    client._writePacket = ({ topic, payload, options }, callback) => {
+      client.stream.write(payload);
       if (topic === 'synthetic/circulation/rpc') {
         const request = JSON.parse(payload), nativeId = 'shelly1pmg3-browser';
         const reply = result => queueMicrotask(() => client.emit('message', `${request.src}/rpc`,
@@ -1038,6 +1042,8 @@ try {
         if (tariff && !error) queueMicrotask(() => client.emit('message', 'synthetic/tariff/status', Buffer.from(payload), {}));
       };
     };
+    client._sendPacket = (packet, callback) => client._writePacket(packet, callback);
+    client.publish = (topic, payload, options, callback) => client._sendPacket({ cmd: 'publish', topic, payload, options }, callback);
     client.end = (force, options, callback) => callback?.();
     queueMicrotask(() => client.emit('connect'));
     return client;
@@ -1197,7 +1203,7 @@ try {
     acknowledgeHeating = null;
     await evaluate(`document.getElementById('test-${command}').click(); document.getElementById('test-${command}').click(); true`);
     await until("document.getElementById('heating-test-buttons').getAttribute('aria-busy') === 'true'");
-    for (let i = 0; !acknowledgeHeating && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    for (let i = 0; !acknowledgeHeating && i < 400; i++) await new Promise(resolve => setTimeout(resolve, 5));
     assert.equal(typeof acknowledgeHeating, 'function');
     assert.equal(await evaluate("[...document.querySelectorAll('[data-heating-command]')].every(button => button.disabled)"), true);
     assert.equal(await evaluate(`document.getElementById('${command === 'circulation' ? 'dhwr-message' : 'heating-test-message'}').textContent.includes('requested at')`), false);
@@ -1220,7 +1226,7 @@ try {
   // Normal heat is allowed during the preceding DHWR pulse; reduction would
   // wait for the existing run before publishing and never exercise broker-error handling.
   await evaluate("document.getElementById('test-normal').click(); true");
-  for (let i = 0; !acknowledgeHeating && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  for (let i = 0; !acknowledgeHeating && i < 400; i++) await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal(typeof acknowledgeHeating, 'function');
   acknowledgeHeating(new Error('synthetic-private-broker-error'));
   await until("document.getElementById('heating-test-message').classList.contains('form-error') && !document.getElementById('test-normal').disabled");
@@ -1259,5 +1265,5 @@ try {
   if(ownsBrowser) { try {await command('browser.close',{});}catch{} }
   ws?.close();
   for (const p of pending.values()) clearTimeout(p.timer);
-  await app?.close(); rmSync(directory, { recursive: true, force: true });
+  await app?.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

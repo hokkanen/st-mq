@@ -290,5 +290,5 @@ try {
     await new Promise(resolve => { browser.once('exit', resolve); setTimeout(resolve, 3000).unref(); });
   }
   await new Promise(resolve => server.close(resolve));
-  rmSync(directory, { recursive: true, force: true });
+  rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

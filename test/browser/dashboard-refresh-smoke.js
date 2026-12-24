@@ -144,5 +144,5 @@ try {
     const exited = new Promise(resolve => browser.once('exit', resolve)); browser.kill(); await exited;
   }
   if (proxy) await new Promise(resolve => proxy.close(resolve));
-  await app?.close(); await rm(directory, { recursive: true, force: true });
+  await app?.close(); await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

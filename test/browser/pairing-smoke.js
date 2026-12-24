@@ -678,5 +678,5 @@ try {
   socket?.close(); for (const task of pending.values()) clearTimeout(task.timer);
   if (proxy) await new Promise(resolve => { proxy.close(resolve); proxy.closeAllConnections(); });
   await viewer?.close();
-  await app?.close(); rmSync(directory, { recursive: true, force: true });
+  await app?.close(); rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

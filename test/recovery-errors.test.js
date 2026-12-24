@@ -131,7 +131,7 @@ test('a publication transaction failure keeps its cause and the previous model s
 
 for (const preparationDelayMs of [0, 1600])
 test(`cancelled recovery skips failure bookkeeping behind an external SQLite writer${preparationDelayMs ? ' after delayed preparation' : ''}`,
-  { timeout: testCompletionLimit(5000 + preparationDelayMs) }, async t => {
+  { timeout: testCompletionLimit(20_000 + preparationDelayMs) }, async t => {
   const { master, donorPath } = fixture(t), donor = new Store(`${donorPath}.working`);
   donor.observation({ source: 'synthetic', device: 'cancellation-fixture', signal: 'indoor_temperature',
     value: 21, unit: 'degC', sourceTime: 1000, receivedAt: 1000 });

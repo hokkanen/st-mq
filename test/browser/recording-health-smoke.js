@@ -920,5 +920,5 @@ try {
 } finally {
   socket?.close(); browser?.kill('SIGTERM');
   await new Promise(resolve => server.close(resolve));
-  await pause(120); rmSync(profile, {recursive:true,force:true});
+  await pause(120); rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }

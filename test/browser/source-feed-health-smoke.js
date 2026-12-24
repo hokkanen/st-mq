@@ -264,7 +264,7 @@ ${cases.map(fixture => `<section class="case" id="case-${fixture.id}"><h2>${fixt
     socket?.close(); for (const task of pending.values()) clearTimeout(task.timer); browser?.kill();
     await new Promise(resolve => server.close(resolve));
     if (browser && browser.exitCode === null) await new Promise(resolve => browser.once('exit', resolve));
-    rmSync(profile, { recursive: true, force: true });
+    rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 
