@@ -244,6 +244,8 @@ test('a manual mode1 change during compressor-only recovery remains owned by the
 
 test('recovery releases AUX for cold rooms, then restores DHW and scheduled circulation at the same fixed deadline', async t => {
   const r=setup(t,{startAt:Date.parse('2026-09-07T09:00:00Z')});r.plan();
+  // A next cycle worth a fraction of a cent would hold the circulation pulse.
+  r.engine.control.minimumHomeBenefitCents=1;
   r.engine.tick();await r.settle();
   const native=r.native();
   r.advance(MINUTE);native.refresh();

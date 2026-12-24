@@ -5,12 +5,6 @@ import { heatingEconomics } from '../domain/heating-strategy.js';
 const HOUR = 3_600_000;
 // A nearer end could take effect before a later comparison can restore it.
 const EARLIEST_REVISED_END_MS = HOUR / 2;
-/** Planning adds a precautionary heater allowance to every recovery. Ending now
- * recovers from a house both sides share and would carry none of it, so the
- * allowance alone could end a cycle. Compare without it, as the whole-cycle total
- * does, unless recorded cycles used more heater than planned. Native readings
- * that indicate heater demand still count. */
-const recoveryHeater = model => (model?.energy?.auxiliaryRiskScale ?? 1) > 1 ? 'caused' : 'none';
 const finite = Number.isFinite;
 const costsLess = (a, b) => a < b - 1e-8 * Math.max(1, Math.abs(a), Math.abs(b));
 
@@ -125,7 +119,6 @@ function revisedEnds(args, schedule) {
  * The existing worker owns this calculation; it has no authority. */
 export function reviseHeatingCycle({ args, schedule, preheatHours = 0 }) {
   if (!args.freshComparison || !cycleForecastCovered(args.intervals, schedule, args.now)) return null;
-  args = { ...args, recoveryHeater: recoveryHeater(args.model) };
   const evaluate = candidate => evaluateCycle({ ...args, schedule: candidate });
   const incumbent = evaluate(schedule);
   const roomBoostC = finite(args.equipment.roomSettingC)

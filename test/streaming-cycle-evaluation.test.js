@@ -24,12 +24,13 @@ function fixture(kind='normal', count=80) {
 // fields remain exactly equal between whole and streamed evaluation. Independent
 // temperature allowances combine in quadrature, which narrows uncertaintyC. The
 // reported allowance never narrows along a forecast and grows with the hours in
-// which the pump may deliver heat; both change only uncertaintyC.
+// which the pump may deliver heat; both change only uncertaintyC. Recovery and
+// short preheats carry no assumed electric heater, only its observed Normal use.
 const originalDigests = {
  normal: '2405089aeaef4728791b8d46dfb0ca4c37b3578d75cbc6799a3f242fa114d90a',
- reduction: '87ba60b5982e6b0eba5c35a06bce250c51d947ffeb3f3550cf8000373196fb66',
- preheat: 'bb8f78ab7e4c9a0fe7604fca31688092812badb16a873384b258585fb959b43c',
- estimated: '0a086a3e16101857dbaa0eacf895cb3676fb57b6ec54fd5e72f9c54591d48a34',
+ reduction: 'ebf3fe4d36495c681654cc97a61f4c757c29b30fc614419fdbba6a279f18430e',
+ preheat: '53d6b8393b1ee23aa02afa9ac8a8c6675bc219c9be51a5fecec1d4e8966435b6',
+ estimated: 'e0970984c51045fc9a5004f14e57b1f04fd2b2dbc1effc6cd0e567d9075140c7',
 };
 const roundtrip = value => JSON.parse(JSON.stringify(value));
 for (const kind of Object.keys(originalDigests)) {

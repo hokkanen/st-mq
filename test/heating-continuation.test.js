@@ -290,7 +290,7 @@ test('trials and approved cycles keep the reduction end they were accepted with'
   }
 });
 
-test('an assumed recovery heater alone cannot end a cycle; learned heater use counts', () => {
+test('a recovery heater counts against a running cycle only after recorded cycles used it', () => {
   const { args, schedule } = running([40, 40, 40, 1]);
   const heater = scale => {
     const model = structuredClone(args.model);
@@ -300,7 +300,7 @@ test('an assumed recovery heater alone cannot end a cycle; learned heater use co
   const planned = heater(1), learned = heater(4);
   assert.equal(planned.end, false);
   assert.ok(learned.continuedCostCents - learned.stoppedCostCents >= planned.continuedCostCents - planned.stoppedCostCents);
-  const assumed = evaluateCycle({ ...args, equipment: { ...args.equipment, nativeAuxAllowed: true }, schedule: planned.schedule });
-  const unassumed = evaluateCycle({ ...args, equipment: { ...args.equipment, nativeAuxAllowed: true }, schedule: planned.schedule, recoveryHeater: 'none' });
-  assert.ok(Math.abs(planned.continuedCostCents - unassumed.costCents) <= Math.abs(planned.continuedCostCents - assumed.costCents));
+  const selected = evaluateCycle({ ...args, equipment: { ...args.equipment, nativeAuxAllowed: true }, schedule: planned.schedule });
+  assert.equal(selected.recoveryAuxKwh, 0);
+  assert.equal(planned.continuedCostCents, selected.costCents, 'Selection and continuation price the same recovery');
 });

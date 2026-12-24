@@ -686,10 +686,16 @@ Economic cancellation compares the best remaining feasible cycle with ending
 now, from the same current state and future horizon, including auxiliary energy,
 restoration, recovery and remaining heat debt. Sunk costs are common to both paths.
 No new-cycle start penalty or positive minimum-saving hurdle is charged again.
-Planning adds a precautionary electric-heater allowance to each recovery. Ending
-now would carry none of it, so that allowance alone could end a cycle early. The
-comparison leaves it out unless recorded cycles have used more heater than planned;
-native readings that indicate heater demand still count on both sides.
+Selection and continuation share one rule for the electric heater during recovery.
+At the normal water target the native integral recovers long before the heater's
+start level, so a plan assumes no heater use until recorded cycles have used more
+than predicted, which moves the learned AUX exposure scale above 1. Later cycles
+without the heater lower the scale and withdraw the assumption. Heater use
+observed during recent Normal heating, and native readings that indicate heater
+demand, count regardless. Preheat raises the water target, so a plan includes
+possible heater use once the integral could have fallen from the compressor's to
+the heater's start level: about 1 hour at +5 °C and 2.5 hours at +2 °C with levels
+of -100 and -990. Unknown levels keep that possibility from the start.
 An explicitly authorized negative minimum and the originally accepted extra cost
 of a paid learning experiment retain their intended service value; a comparison
 must improve on that accepted tradeoff rather than repeatedly reject its known

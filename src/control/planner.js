@@ -5,7 +5,7 @@ import { MIN_PHASE_EPISODES, initialAdaptiveModel, THERMAL_PARAMETER_BOUNDS, the
 import { estimateHeatPumpPerformance, hydronicGain, planningElectricalUncertainty, planningSupplyC } from '../domain/heat-pump-performance.js';
 import { heatingStrategy, heatingEconomics } from '../domain/heating-strategy.js';
 import { CONTROL_DEFAULTS, COMFORT_DEFAULTS } from '../app/config.js';
-import { nativeRecoveryDelayHours, recoveryTreatmentKey, RECOVERY_START_TREATMENT_SUFFIX } from '../domain/recovery-start.js';
+import { nativeRecoveryDelayHours, recoveryTreatmentKey, RECOVERY_START_POLICY, RECOVERY_START_TREATMENT_SUFFIX } from '../domain/recovery-start.js';
 import { fireplaceInfluence, fireplaceRate } from '../domain/fireplace.js';
 import { auxiliaryCapacityKw } from '../domain/telemetry.js';
 import { trialOpportunity, trialInformation, automaticTrialBlock } from './heating-trials.js';
@@ -176,6 +176,22 @@ export function auxiliaryThreshold(config = {}) {
     : c.auxIntegralA2;
 }
 
+/** Recovery at the normal water target rarely needs the electric heater: the
+ * native integral recovers long before it reaches the heater's start level.
+ * Plan with none until completed cycles have used more than was predicted,
+ * which moves the learned scale above its neutral value; quiet cycles bring it
+ * back. Observed Normal heater use and native readings count regardless. */
+export const learnedRecoveryHeater = model => (model?.energy?.auxiliaryRiskScale ?? 1) > 1 ? 'caused' : 'none';
+
+/** Whether a preheat has lasted long enough for the native integral to fall
+ * from the compressor's start level to the heater's. The raised water target
+ * bounds how fast it falls. Unknown native settings cannot rule the heater out. */
+function preheatHeaterPossible(boostC, hours, c) {
+  const threshold = auxiliaryThreshold(c);
+  return !number(threshold) || !number(c.compressorIntegralA1)
+    || boostC * RECOVERY_START_POLICY.supplyPerRoomC * hours * 60 >= c.compressorIntegralA1 - threshold;
+}
+
 const evaluationBinding = value => {
   const canonical = input => Array.isArray(input) ? input.map(canonical) : input && typeof input === 'object'
     ? Object.fromEntries(Object.keys(input).sort().map(key => [key, canonical(input[key])])) : input;
@@ -273,16 +289,16 @@ export function storedHeatGap(model, reference, state) {
 }
 
 /** `recoveryHeater` and `initialWithheldHeatKwh` serve whole-cycle totals; the
- * former also serves the comparison that revises an accepted cycle.
- * Planning keeps its precautionary recovery allowance, measured from the target.
- * A total can instead leave out heater use that has not been observed ('none'),
- * or scale it by the shortage the cycle itself caused ('caused'). */
+ * former leaves out assumed heater use ('none') or scales it by the shortage
+ * the cycle itself caused ('caused'). Planning follows the learned evidence; a
+ * total follows what its own cycle recorded. */
 function evaluateCyclePartition({ schedule = null, intervals, model, initialState, referenceInitialState, targetC,
   recoveryHeater = null, initialWithheldHeatKwh = 0,
   occupancy = { mode: 'occupied' }, maxDropC = COMFORT_DEFAULTS.maxDropC, maxRiseC = COMFORT_DEFAULTS.maxRiseC, config = {}, equipment = {}, includeTail = true,
   captureTrajectory = true, normalSteps = null }, continuation, resumable) {
   const c = { ...CONTROL_DEFAULTS, ...config };
   model ??= initialAdaptiveModel(c);
+  recoveryHeater ??= learnedRecoveryHeater(model);
   const stepThermal = thermalStepper(model);
   if (!Array.isArray(intervals) || !number(initialState?.indoorC) || !number(targetC))
     throw new TypeError('A cycle requires intervals, indoor temperature and a target');
@@ -405,7 +421,6 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     }
     const preliminary = stepThermal(before, inputs, dt);
     const shortage = Math.max(0, targetC - preliminary.indoorC);
-    const reserveShortage = Math.max(0, targetC - preliminary.reserveC);
     const thresholdRisk = threshold !== null && nativeProjection.integral !== null
       ? clamp((threshold - nativeProjection.integral + 180) / 360, 0, 1) : 0;
     const hysteresisRisk = nativeProjection.supplyShortfallC !== null
@@ -414,10 +429,9 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
       ? Math.max(0, preliminary.compressorDuty - 0.85) * shortage : 0;
     // Do not hold cumulative historical deficit forever after it has recovered.
     const priorRisk = preliminary.compressorDuty < 0.01 || phase === 'recovery' && recoveryHeater === 'none' ? 0
-      : phase === 'recovery' ? recoveryHeater === 'caused'
+      : phase === 'recovery'
         ? clamp(Math.max(0, nativeState.indoorC - preliminary.indoorC) * 0.3 + Math.max(0, nativeState.reserveC - preliminary.reserveC) * 0.15, 0.03, 0.8)
-        : clamp(shortage * 0.3 + reserveShortage * 0.15, 0.03, 0.8)
-      : phase === 'preheat' ? clamp(boost * 0.025, 0, 0.2) : 0;
+      : phase === 'preheat' && preheatHeaterPossible(boost, inputs.phaseHours, c) ? clamp(boost * 0.025, 0, 0.2) : 0;
     const projectedAt=origin+elapsed*HOUR;
     const policy=!native&&phase==='recovery'?recoveryPolicy({
       now:projectedAt,reductionEnd:schedule.reductionEnd,indoorC:before.indoorC,targetC,
@@ -428,7 +442,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     const compressorRecovery=policy?.recoveryCompressorOnly??false;
     const blocked = equipment.nativeAuxAllowed === false || !native && phase === 'reduction' && equipment.h66Available || compressorRecovery;
     const risk = blocked ? 0 : Math.max(thresholdRisk, hysteresisRisk, capacityRisk, priorRisk);
-    const observedNormalAuxKw=!blocked&&(phase==='normal'||recoveryHeater!==null&&phase==='recovery')&&preliminary.compressorDuty>=.01?normalAuxiliaryKw:0;
+    const observedNormalAuxKw=!blocked&&(phase==='normal'||phase==='recovery')&&preliminary.compressorDuty>=.01?normalAuxiliaryKw:0;
     const auxCapacityKw = auxiliaryCapacityKw(c.auxRatedKw, c.auxStageKw);
     const auxKw = Math.min(auxCapacityKw, Math.max(observedNormalAuxKw,
       auxCapacityKw*risk*(model.energy?.auxiliaryRiskScale??1))*(c.scenarioAuxScale??1));

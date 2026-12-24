@@ -48,8 +48,11 @@ changes from published 0.9.5.
   cycles keep their window. The planner's explanations describe this.
 - The Plan & possibilities window opens several times faster and no longer times
   out when prices for the next day are known. The estimates are unchanged.
-- An assumed electric heater during recovery no longer ends a reduction early,
-  and heat still missing when recovery ends is priced when it is bought. Savings
+- Plans no longer assume electric-heater use during recovery unless recorded cycles
+  or the heat pump's own readings show it. The assumption shortened reductions and
+  let tiny temperature differences move their start by hours. Preheat includes the
+  heater only when it lasts long enough for the pump to start it.
+- Heat still missing when recovery ends is priced when it is bought. Savings
   already recorded for finished cycles are not recalculated.
 - Accepted cycles survive restart, missing inputs and model reconstruction. When
   already delivered heat reaches the predicted preheat limit, the planner can end

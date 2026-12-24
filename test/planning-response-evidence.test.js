@@ -127,11 +127,11 @@ test('a low response learned from the start of recovery does not hold the whole 
   for (const recoveryStartAvailable of [true, false]) {
     const { prediction, referencePrediction } = evaluateCyclePair({ ...common, model, schedule,
       equipment: { ...common.equipment, recoveryStartAvailable } });
-    assert.ok(prediction.recoveredAt !== null && prediction.recoveredAt < now + 16 * HOUR,
+    assert.ok(prediction.recoveredAt !== null && prediction.recoveredAt < now + 24 * HOUR,
       `recovery with start=${recoveryStartAvailable} never completed`);
     assert.ok(Math.abs(prediction.endState.indoorC - referencePrediction.endState.indoorC) < 0.05);
-    assert.ok(prediction.auxiliaryKwh < 10, `unsettled recovery accrued ${prediction.auxiliaryKwh} kWh of auxiliary heat`);
-    assert.ok(prediction.electricityKwh < referencePrediction.electricityKwh + 10,
-      'a recovered cycle cannot need far more electricity than Normal');
+    assert.equal(prediction.auxiliaryKwh, 0, 'No recorded cycle used the heater');
+    assert.ok(Math.abs(prediction.electricityKwh - referencePrediction.electricityKwh) < 1,
+      'a recovered cycle repays its heat with about the electricity Normal would have used');
   }
 });

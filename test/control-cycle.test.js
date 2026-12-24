@@ -222,7 +222,9 @@ test('a captured compressor-only baseline excludes AUX from the plan and its nat
   const controlled=evaluateCycle(args), native=evaluateCycle({...args,schedule:null});
   assert.equal(controlled.auxiliaryKwh,0);assert.equal(native.auxiliaryKwh,0);
   assert.ok(controlled.trajectory.every(step=>step.auxiliaryKw===0));
-  assert.ok(evaluateCycle({...args,equipment:{...args.equipment,nativeAuxAllowed:true}}).auxiliaryKwh>0);
+  const learned=initialAdaptiveModel();learned.energy.auxiliaryRiskScale=1.5;
+  assert.ok(evaluateCycle({...args,model:learned,equipment:{...args.equipment,nativeAuxAllowed:true}}).auxiliaryKwh>0);
+  assert.equal(evaluateCycle({...args,model:learned}).auxiliaryKwh,0);
 });
 
 test('an actually completed approved scenario retains consent provenance in the replay journal without changing learning weight', t => {
@@ -605,6 +607,45 @@ test('preheat native demand cannot become AUX evidence for the Normal counterfac
   assert(active.trajectory.filter(p => p.phase !== 'preheat').every(p => p.integral === null && p.supplyShortfallC === null));
 });
 
+test('recovery plans no electric heater until recorded cycles used it, and quiet cycles withdraw it again', () => {
+  const schedule = { preheatStart: start, preheatEnd: start, reductionStart: start, reductionEnd: start + 6 * HOUR,
+    roomBoostC: 0, treatmentKey: 'reduction-only-v1' };
+  const evaluate = (model, equipment = {}) => evaluateCycle(common({ model, schedule,
+    intervals: intervals(24, { outdoorC: 0, price: () => 10 }), initialState: { indoorC: 21, reserveC: 21 },
+    equipment: { nativeAuxAllowed: true, ...equipment } }));
+  let checkpoint = null, count = 0;
+  const complete = usedKwh => {
+    const planned = evaluate(checkpoint?.model);
+    checkpoint = updateAdaptiveEpisode(checkpoint, { id: `recovery-${count}`, endedAt: start + ++count * 24 * HOUR,
+      complete: true, recoveryComplete: true, energyBasis: 'estimated', auxiliaryObserved: true, auxiliaryRouteKnown: true,
+      spaceHeatingAuxKwh: usedKwh, predictedSpaceHeatingAuxKwh: planned.auxiliaryKwh,
+      frozenAuxiliaryRiskScale: checkpoint?.model.energy.auxiliaryRiskScale ?? 1 });
+    return evaluate(checkpoint.model).recoveryAuxKwh;
+  };
+  assert.equal(evaluate().auxiliaryKwh, 0);
+  assert.equal(complete(0), 0);
+  assert(complete(4) > 0, 'Recorded heater use enters the next plan');
+  let quiet = 0;
+  while (complete(0) > 0 && quiet < 20) quiet++;
+  assert(quiet < 10, 'Cycles without the heater withdraw it');
+  assert.equal(complete(0), 0);
+  const observed = { heatingDemand: { observedThrough: start, normalAuxiliaryKw: 1.5, auxiliaryCoveredHours: 24 } };
+  assert(evaluate(checkpoint.model, observed).recoveryAuxKwh > 0, 'Heater use observed in Normal heating continues in recovery');
+});
+
+test('a preheat plans the electric heater only once the native integral can have reached its start level', () => {
+  const first = (roomBoostC, config) => {
+    const schedule = { preheatStart: start, preheatEnd: start + 4 * HOUR, reductionStart: start + 4 * HOUR,
+      reductionEnd: start + 5 * HOUR, roomBoostC };
+    const row = evaluateCycle(common({ schedule, config, equipment: { nativeAuxAllowed: true } })).trajectory
+      .find(point => point.phase === 'preheat' && point.auxiliaryKw > 0);
+    return row ? (row.at - start) / HOUR : null;
+  };
+  const known = { compressorIntegralA1: -100, auxIntegralA2: -990 };
+  assert.equal(first(5, known), 1);
+  assert.equal(first(2, known), 2.5);
+  assert.equal(first(2, { ...known, compressorIntegralA1: null }), .25, 'Unknown native settings cannot rule the heater out');
+});
 
 test('a brief post-DHW water transient cannot create an hour of AUX demand and a false comfort failure', () => {
   const config = { floorThermalPriors: { capacityKwhPerC: 3.2 } };
