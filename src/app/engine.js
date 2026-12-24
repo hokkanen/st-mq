@@ -19,7 +19,7 @@ import { sensorRevision } from './sensor-inputs.js';
 import { publishCorrection } from './learning-publication.js';
 import { CycleTracker } from './cycles.js';
 import { rebuildCycleWorking, assessCycle } from './cycle-evaluation.js';
-import { controlObservations, applyNativeControlTrends } from './control-observations.js';
+import { controlObservations, applyNativeControlTrends, indoorTrend } from './control-observations.js';
 import { heatingFeedback } from './heating-feedback.js';
 import { recordHeatPumpConfiguration, recordHeatPumpPowerCorrection } from './chart-heat-pump.js';
 import { Recorder } from '../storage/recorder.js';
@@ -1641,10 +1641,6 @@ export class Engine {
     sample.regime = this.settings.occupancy.mode === 'occupied' ? 'occupied' : 'away';
     sample.actualModeKnown = this.plant !== null;
     const prev = this.lastSample;
-    if (prev && now > prev.timestamp && now - prev.timestamp <= 1800000) {
-      const hours = (now-prev.timestamp)/3600000;
-      sample.indoorTrendCPerHour = (sample.indoorC-prev.indoorC)/hours;
-    }
     sample.integral = equipment.integral; sample.supplyShortfallC = equipment.supplyShortfallC;
     const context = { phase: currentPhase, roomBoostC: this.applied.roomBoostC ?? 0,
       floorOverrideMode: capturedFloorMode, dhwrActive: this.executor.status().pulseUntil > now,
@@ -1688,9 +1684,7 @@ export class Engine {
     for (const key of ['indoorC', 'indoorEstimated', 'indoorUncertaintyC', 'quality']) sample[key] = currentControl.sample[key];
     for (const key of ['indoorEstimated', 'indoorUncertaintyC', 'indoorUncertaintyGrowthCPerHour', 'indoorEstimateValidUntil'])
       equipment[key] = currentControl.equipment[key];
-    sample.indoorTrendCPerHour = Number.isFinite(sample.indoorC) && Number.isFinite(prev?.indoorC)
-      && now > prev.timestamp && now - prev.timestamp <= 1_800_000
-      ? (sample.indoorC - prev.indoorC) * 3_600_000 / (now - prev.timestamp) : null;
+    sample.indoorTrendCPerHour = indoorTrend(checkpoint.samples, sample, now, checkpoint.measurementEpochAt);
     const controlStateKey = `indoor-control-state:${input}`, previousControlState = this.store.getState(controlStateKey);
     const observedStateAt = Date.parse(checkpoint.state?.observedAt);
     const cycleSample = withFireplaceInputs(yield { kind: 'sample', options: { at: now, config: this.control,

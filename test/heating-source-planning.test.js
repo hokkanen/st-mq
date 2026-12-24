@@ -30,7 +30,8 @@ test('the electricity allowance of a later cycle does not follow the pump state 
     'stopped for hours': { supplyC: 24, brineC: 14, compressorOn: 0 },
     'heating hot water': { supplyC: 57, brineC: 3, compressorOn: 1, dhwRouting: 1 }, unread: { supplyC: null, brineC: null } };
   const allowance = planningElectricalUncertainty(performance, planned);
-  const later = { ...args, config: {}, schedule: { preheatStart: start, preheatEnd: start, reductionStart: start,
+  const later = { ...args, config: {}, intervals: [...args.intervals,
+    { ...args.intervals[0], start: start + 900000, end: start + 1800000, price: 10 }], schedule: { preheatStart: start, preheatEnd: start, reductionStart: start,
     reductionEnd: start + 900000, roomBoostC: 0, treatmentKey: 'reduction-only-v1' } };
   const admission = equipment => economicAdmission({ args: { ...later, equipment }, schedule: later.schedule,
     ...evaluateCyclePair({ ...later, equipment }) });

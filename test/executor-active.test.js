@@ -282,7 +282,8 @@ test('ROOM increase preheat restores the exact native baseline before reduction 
   const r = rig(t);
   const preheat = await r.run('preheat');
   assert.equal(preheat.phase, 'preheat'); assert.equal(r.values['0203'], 24);
-  assert.deepEqual(r.log.slice(0, 2).map(entry => entry.commands ?? entry.native), [['normal'], '0203']);
+  assert.deepEqual(r.log.slice(0, 3).map(entry => entry.commands ?? entry.native), [['normal'], '2201', '0203'],
+    'The electric heater is off before the water target rises');
   assert.equal(r.h66.status().expiresAt, r.now + 1_800_000);
   assert.equal((await r.run('preheat')).sent, false);
   r.advance(60_000);
@@ -454,7 +455,7 @@ test('failed DHWR OFF cannot prevent independent native and tariff restoration',
   const pending = await r.executor.restore();
   assert.equal(pending.restorationPending, true);
   assert.equal(pending.dhwrError, 'SHELLY_READBACK_TIMEOUT');
-  assert.deepEqual(r.log.slice(before).map(row => row.commands ?? row.native ?? row.dhwr), [false, '0203', ['normal']]);
+  assert.deepEqual(r.log.slice(before).map(row => row.commands ?? row.native ?? row.dhwr), [false, '0203', '2201', ['normal']]);
   assert.equal(r.values['0203'], 19);
   assert.equal(r.saved.get('executor:home').legacyOutstanding, false);
   assert.equal(r.saved.get('executor:home').dhwrOutstanding, true);

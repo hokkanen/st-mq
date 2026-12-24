@@ -12,7 +12,7 @@ const HOUR = 3_600_000, now = Date.parse('2026-02-01T08:03:17Z');
 function fixture() {
   const model = initialAdaptiveModel({ heatPumpModelConfirmed: true });
   const intervals = Array.from({ length: 48 }, (_, i) => ({ start: now + i * HOUR / 4,
-    end: now + (i + 1) * HOUR / 4, outdoorC: 8, solarRadiationWm2: 20, price: 5 }));
+    end: now + (i + 1) * HOUR / 4, outdoorC: i < 8 ? 19 : 8, solarRadiationWm2: 20, price: 5 }));
   const schedule = { preheatStart: now, preheatEnd: now, reductionStart: now,
     reductionEnd: now + 17 * 60_000, roomBoostC: 0, treatmentKey: 'reduction-only-v1' };
   const args = { intervals, model, initialState: { indoorC: 21.5, reserveC: 23, slabC: 21.3 },

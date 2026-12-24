@@ -152,6 +152,13 @@ export function equipmentResponseEstimate(model,phase,treatmentKey=null) {
   return !treatmentKey||summary?.treatmentKey===treatmentKey?summary:null;
 }
 
+/** Extra compressor share per °C that the indoor average lies below the target.
+ * The heat pump follows outdoor temperature and has no room sensor: a cooler
+ * house only takes more heat from the same water temperature. A fixed structural
+ * estimate from recorded operation (0.10–0.17), not a thermostat gain; the extra
+ * running observed after a reduction is learned separately as its response. */
+export const ROOM_DEMAND_PER_C = 0.15;
+
 /** Expected interval runtime, not a compressor start/stop command. Native demand
  * may only be supplied for the currently observed phase and a short horizon. */
 export function predictEquipmentDuty(model, state, inputs = {}, dtHours = 0.25) {
@@ -163,7 +170,7 @@ export function predictEquipmentDuty(model, state, inputs = {}, dtHours = 0.25) 
   const outdoorC = finite(inputs.outdoorC) ? inputs.outdoorC : indoorC;
   const sourceKw = p.hydronicCPerKwh * heatPumpHeatKw(Object.hasOwn(inputs, 'supplyC') ? inputs.supplyC : model?.performance?.supplyC);
   const initial = model.initialModel;
-  const thermalDuty = (p.lossPerHour * (indoorC - outdoorC) - (initial?.internalCPerHour ?? 0)
+  const thermalDuty = (p.lossPerHour * (targetC - outdoorC) - (initial?.internalCPerHour ?? 0)
     - p.solarCPerHourPerKwM2 * Math.max(0, inputs.solarRadiationWm2 ?? 0) / 1000) / sourceKw;
   const weatherDuty = finite(initial?.dutyPerDegree)&&initial.dutyPerDegree>0
     ? initial.dutyPerDegree * Math.max(0, (initial.balanceTemperatureC ?? targetC) - outdoorC) : thermalDuty;
@@ -171,9 +178,8 @@ export function predictEquipmentDuty(model, state, inputs = {}, dtHours = 0.25) 
   // and source regime. It can nudge, but cannot replace, today's heat balance.
   // Otherwise a different weighted room target creates persistent forecast drift.
   const demandPrior = thermalDuty + clamp(weatherDuty - thermalDuty, -.02, .02);
-  const referenceReserve = initialHomeState(model, targetC, outdoorC, inputs.solarRadiationWm2).reserveC;
-  const reserveDemand = finite(state?.reserveC) ? .25 * p.memoryExchangePerHour * (referenceReserve - state.reserveC) / sourceKw : 0;
-  const normalDuty = clamp(demandPrior + (0.25 * (targetC + boost - indoorC)) / sourceKw + reserveDemand, 0, 1);
+  // A raised ROOM setting is a native request and keeps the pump running.
+  const normalDuty = clamp(demandPrior + ROOM_DEMAND_PER_C * (targetC - indoorC) + 0.25 * boost / sourceKw, 0, 1);
   const estimate = equipmentResponseEstimate(model,phase,inputs.treatmentKey);
   const checked = actionEvidenceReady(model, phase, inputs.phaseHours??dtHours, inputs.treatmentKey,boost);
   if (typeof inputs.nativeCompressorDemand === 'boolean' && dtHours <= 1) return {

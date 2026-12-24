@@ -481,11 +481,11 @@ test('manual native changes respect controller ownership and cannot make a stale
   await assert.rejects(r.controller.setSetting({ register: '0203', value: 22 }), { code: 'H66_MANUAL_CONFLICT' });
   await nextTurn();
   assert.equal(r.controller.status().phase, 'preheat');
-  assert.equal(r.sent.length, 1, 'Rejected manual input does not interrupt or restore the automatic cycle');
+  assert.equal(r.sent.length, 2, 'Rejected manual input does not interrupt or restore the automatic cycle');
   await r.controller.restore();
   r.setNow(initialTime + 300_001);
   await assert.rejects(r.controller.setSetting({ register: '0203', value: 20 }), { code: 'H66_UNAVAILABLE' });
-  assert.equal(r.sent.length, 2);
+  assert.equal(r.sent.length, 4);
   for (const [register, value] of [['invalid', 20], ['0203', 50], ['2201', 1.5]])
     await assert.rejects(r.controller.setSetting({ register, value }), { code: 'H66_SETTINGS_INVALID' });
 });
@@ -581,7 +581,7 @@ test('preheat and reduction restore exact original native settings, never write 
   assert.deepEqual(r.controller.status().baseline, baselines);
   await r.controller.setPhase({ phase: 'reduction', expiresAt: r.now + 120_000 });
   assert.deepEqual(r.sent.map(item => [item.index, item.payload]), [
-    ['0203', '25'], ['0203', '20'], ['0208', '50'], ['2201', '2'],
+    ['2201', '2'], ['0203', '25'], ['0203', '20'], ['0208', '50'],
   ]);
   assert.equal(r.controller.status().phase, 'reduction');
   await r.controller.setPhase({ phase: 'recovery' });
@@ -594,7 +594,7 @@ test('repeated preheat uses the captured baseline and is idempotent', async t =>
   const r = rig(); t.after(() => r.controller.close());
   await r.controller.setPhase({ phase: 'preheat', roomBoostC: 5 });
   await r.controller.setPhase({ phase: 'preheat', roomBoostC: 5 });
-  assert.equal(r.sent.length, 1);
+  assert.deepEqual(r.sent.map(item => item.index), ['2201', '0203']);
   await r.controller.setPhase({ phase: 'preheat', roomBoostC: 4 });
   assert.equal(r.native['0203'], 24);
   assert.equal(r.controller.status().baseline['0203'], 20);
@@ -638,10 +638,10 @@ test('wire scale overrides are applied symmetrically', async t => {
   const r = rig({ values: { ...baselines, '0203': 200 }, settings: { mqttScaleByRegister: { '0203': 0.1 } } });
   t.after(() => r.controller.close());
   await r.controller.setPhase({ phase: 'preheat', roomBoostC: 5 });
-  assert.equal(r.sent[0].payload, '250');
+  assert.equal(r.sent.find(item => item.index === '0203').payload, '250');
   assert.equal(r.controller.status().readings['0203'].value, 25);
   await r.controller.restore();
-  assert.equal(r.sent.at(-1).payload, '200');
+  assert.equal(r.sent.findLast(item => item.index === '0203').payload, '200');
 });
 
 test('broker publication without later matching readback is not confirmation', async t => {
@@ -649,7 +649,7 @@ test('broker publication without later matching readback is not confirmation', a
   await assert.rejects(r.controller.setPhase({ phase: 'preheat' }), { code: 'H66_READBACK_TIMEOUT' });
   await nextTurn();
   assert.equal(r.controller.status().lastResult.status, 'pending');
-  assert.ok(r.controller.status().obligations['0203'], 'old pre-write baseline cannot prove failed write had no effect');
+  assert.ok(r.controller.status().obligations['2201'], 'old pre-write baseline cannot prove failed write had no effect');
   assert.equal(r.controller.status().restorationPending, true);
 });
 
@@ -1021,13 +1021,25 @@ test('a late matching native device report settles an unconfirmed manual receipt
   assert.equal(r.controller.status().lastManual.at, initialTime, 'Feedback does not restart receipt retention.');
 });
 
-test('Preheat returns DHW and AUX to normal service even when it follows a recovery hold', async t => {
+test('Preheat returns DHW to normal service after a recovery hold and keeps the electric heater off', async t => {
   const r = rig(); t.after(() => r.controller.close());
   await r.controller.setPhase({ phase: 'reduction' });
   await r.controller.setPhase({ phase: 'recovery', holdDhwReduced: true, compressorOnly: true });
   assert.equal(r.native['0212'], 44); assert.equal(r.native['2201'], 2);
   await r.controller.setPhase({ phase: 'preheat', roomBoostC: 5 });
-  assert.deepEqual(r.native, { ...baselines, '0203': 25 });
+  assert.deepEqual(r.native, { ...baselines, '0203': 25, '2201': 2 });
+  await r.controller.setPhase({ phase: 'normal' });
+  assert.deepEqual(r.native, baselines);
+});
+
+test('a planned Preheat never raises ROOM before the heater is confirmed off, and a manual one leaves it native', async t => {
+  const failing = rig({ behavior: ({ index }) => index === '2201' ? 'silent' : undefined }); t.after(() => failing.controller.close());
+  await assert.rejects(failing.controller.setPhase({ phase: 'preheat', roomBoostC: 5 }), { code: 'H66_READBACK_TIMEOUT' });
+  assert.equal(failing.sent.some(item => item.index === '0203'), false);
+  const manual = rig(); t.after(() => manual.controller.close());
+  await manual.controller.setPhase({ phase: 'preheat', manual: true, expiresAt: manual.now + 60_000 });
+  assert.deepEqual(manual.sent.map(item => item.index), ['0203']);
+  assert.equal(manual.native['2201'], 1);
 });
 
 test('promoting the last manual ROOM override to a native setting releases manual ownership', async t => {

@@ -305,6 +305,16 @@ ceiling does not create evidence for a longer reduction. Simulations never train
 the model; approved executions retain their context in the ordinary cycle and
 learning records, subject to the same completion and validation checks.
 
+Normal heating demand in the model follows the weather, as the heat pump's own
+control does. The pump has no room sensor: it derives its water target from the
+outdoor temperature, so a cooler room changes its running only slightly, through
+colder return water and thermostat-limited circuits. The model uses a fixed 0.15
+of full compressor output per °C between the target and the room, and no term for
+modelled stored heat. Recorded operation supports 0.10–0.17 per °C. A house that is
+cooler or warmer than its reference therefore drifts back over days, in forecasts
+as in reality. The withheld heat of a reduction is repaid by recovery, not by an
+assumed reaction to the cooler room.
+
 Each candidate prices preheat, reduction, recovery and remaining heat debt under
 the same price/weather outlook. Compared alternatives share integration boundaries,
 including both schedules' phase changes and recovery-hold deadlines. An idle
@@ -345,11 +355,18 @@ bound; repeated commands use the saved baseline and never stack increases.
 ROOM is a native demand setting, not a room-air target. Thermostat-limited loops need
 fresh override evidence; baseline and permanently open paths do not establish
 successful charging of newly opened circuits. Normal DHWR continues on its own
-schedule during preheat. The space-heating model assumes **zero room heat from
+schedule during preheat. A planned preheat with native write access also selects
+compressor-only operation before ROOM rises, with the same ownership, expiry and
+restoration as the reduction's setting: storing heat pays only at the compressor's
+cost, and a raised water target could otherwise start the electric heater. If that
+setting is not confirmed, ROOM stays at normal. A manual preheat leaves the electric
+heater under native control. The space-heating model assumes **zero room heat from
 the DHW tank, hot-water use and recirculation losses**. This simplification does
 not mean that physical losses are zero. Hot-water service and whole-house savings
 remain outside the space-heating benefit claim. The future
-supply estimate adds 3 °C per degree of ROOM increase to the current supply. This
+supply estimate adds 3 °C per degree of ROOM increase to the supply setpoint. A
+fixed-speed compressor heats its water above that setpoint while it runs, so the
+estimate is at least the mean supply temperature of recent Normal running. This
 is a fixed planning assumption, not a learned heating curve or a native forecast;
 projected temperatures outside the provisional source-map range reject preheat.
 Occupied indoor-average maximum drop defaults to **0.5 °C** and maximum rise to
@@ -689,13 +706,23 @@ No new-cycle start penalty or positive minimum-saving hurdle is charged again.
 Selection and continuation share one rule for the electric heater during recovery.
 At the normal water target the native integral recovers long before the heater's
 start level, so a plan assumes no heater use until recorded cycles have used more
-than predicted, which moves the learned AUX exposure scale above 1. Later cycles
-without the heater lower the scale and withdraw the assumption. Heater use
-observed during recent Normal heating, and native readings that indicate heater
-demand, count regardless. Preheat raises the water target, so a plan includes
-possible heater use once the integral could have fallen from the compressor's to
-the heater's start level: about 1 hour at +5 °C and 2.5 hours at +2 °C with levels
-of -100 and -990. Unknown levels keep that possibility from the start.
+than predicted, which moves the learned AUX exposure scale above 1. The assumption
+then grows in proportion to the excess above 1; later cycles without the heater
+lower the scale and withdraw it. Heater use observed during recent Normal heating,
+and native readings that indicate heater demand, count regardless. A controlled
+preheat runs without the heater; without native write access a plan keeps the
+possibility that a raised water target starts it.
+
+A pump that already runs almost all the time has no spare capacity to repay
+withheld heat, so the electric heater repays it and the reduction saves nothing.
+The planner takes the compressor's recorded share of Normal running and scales it by
+the forecast indoor/outdoor temperature difference. From 90% upwards an increasing
+part of the repayment, and all of it at 100%, is priced as electric heating; 1 kW of
+observed Normal heater use counts as no spare capacity. The same share limits the
+extra heat of a preheat and prices heat still missing at the end of the forecast.
+The recorded share needs at least 12 hours of Normal operation, the latest of it
+within 12 hours of the forecast. The rule does not apply when native AUX is
+not permitted.
 An explicitly authorized negative minimum and the originally accepted extra cost
 of a paid learning experiment retain their intended service value; a comparison
 must improve on that accepted tradeoff rather than repeatedly reject its known
@@ -773,7 +800,7 @@ the maximum additional space-heating cost, including recovery and priced remaini
 heat debt, rather than charging the entire rated-power recovery as extra spending.
 Native AUX restrictions and included circulation are respected. A nominal zero
 does not remove scenario uncertainty, but alternatives consuming nothing in every
-scenario have no arbitrary minimum charge. Preheat trials also test full compressor and permitted rated AUX heat during charging, followed by native demand until the delayed room peak is covered. Weighted-average upper limits and uncertain valve states can block a trial even when its cooling limit passes. These are stress estimates, not
+scenario have no arbitrary minimum charge. Preheat trials also test full compressor heat during charging, with the rated AUX heat added where the preheat cannot keep it off, followed by native demand until the delayed room peak is covered. Weighted-average upper limits and uncertain valve states can block a trial even when its cooling limit passes. These are stress estimates, not
 guarantees that fallback costs cannot exceed the allowance.
 
 During an active trial, the initial exposure estimate is a reservation, not the
@@ -876,7 +903,9 @@ recovery duration.
 Cold-average protection releases AUX permission early without restoring the DHW
 settings or restarting circulation. Recovery uses its explicit configured
 `recovery_comfort_margin_c` preference (default 0.5 °C) and a thirty-minute
-falling-trend projection where available; this controls AUX permission during
+falling-trend projection where available. The trend compares measured indoor
+averages 30–90 minutes apart, because the movement between consecutive minutes is
+mostly sensor resolution. This controls AUX permission during
 recovery and never cancels reduction or an entire cycle. The planner includes
 this service preference in recovery costs. Unavailable temperature evidence
 retains the last AUX decision. The AUX fallback remains latched for the cycle. Native AUX permission applies to the pump as a whole,

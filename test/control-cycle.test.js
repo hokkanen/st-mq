@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Store } from '../src/storage/store.js';
 import { CycleTracker } from '../src/app/cycles.js';
 import { initialAdaptiveModel, updateAdaptiveEpisode } from '../src/control/adaptive-learning.js';
-import { evaluateCycle, chooseCycle, revalidatePlan } from '../src/control/planner.js';
+import { evaluateCycle, evaluateCyclePair, chooseCycle, fullLoadShare, revalidatePlan } from '../src/control/planner.js';
 import { initialHomeState } from '../src/domain/home-model.js';
 import { rebuildCycleWorking } from '../src/app/cycle-evaluation.js';
 
@@ -633,18 +633,36 @@ test('recovery plans no electric heater until recorded cycles used it, and quiet
   assert(evaluate(checkpoint.model, observed).recoveryAuxKwh > 0, 'Heater use observed in Normal heating continues in recovery');
 });
 
-test('a preheat plans the electric heater only once the native integral can have reached its start level', () => {
-  const first = (roomBoostC, config) => {
-    const schedule = { preheatStart: start, preheatEnd: start + 4 * HOUR, reductionStart: start + 4 * HOUR,
-      reductionEnd: start + 5 * HOUR, roomBoostC };
-    const row = evaluateCycle(common({ schedule, config, equipment: { nativeAuxAllowed: true } })).trajectory
-      .find(point => point.phase === 'preheat' && point.auxiliaryKw > 0);
-    return row ? (row.at - start) / HOUR : null;
-  };
-  const known = { compressorIntegralA1: -100, auxIntegralA2: -990 };
-  assert.equal(first(5, known), 1);
-  assert.equal(first(2, known), 2.5);
-  assert.equal(first(2, { ...known, compressorIntegralA1: null }), .25, 'Unknown native settings cannot rule the heater out');
+test('a controlled preheat plans no electric heater, because its settings keep the heater off', () => {
+  const schedule = { preheatStart: start, preheatEnd: start + 4 * HOUR, reductionStart: start + 4 * HOUR,
+    reductionEnd: start + 5 * HOUR, roomBoostC: 5 };
+  const preheat = equipment => evaluateCycle(common({ schedule, equipment: { nativeAuxAllowed: true, ...equipment } }))
+    .trajectory.filter(point => point.phase === 'preheat');
+  assert(preheat({ h66Available: true }).every(point => point.auxiliaryKw === 0));
+  assert(preheat({ h66Available: false }).some(point => point.auxiliaryKw > 0), 'Without that control the native heater stays possible');
+});
+
+test('a pump at full load repays a reduction with the electric heater, and spare capacity repays it with the compressor', () => {
+  const history = { observedThrough: start, coveredHours: 40, duty: .5, indoorOutdoorGapC: 20, normalAuxiliaryKw: 0 };
+  assert.equal(fullLoadShare(history, 21, 1), 0);
+  assert.equal(fullLoadShare({ ...history, duty: 1 }, 21, 1), 1);
+  assert.equal(fullLoadShare({ ...history, duty: 1 }, 21, 9), 0, 'Milder forecast weather returns spare capacity');
+  assert.equal(fullLoadShare(history, 21, -21), 1, 'Colder forecast weather removes it');
+  assert.equal(fullLoadShare({ ...history, duty: 1, coveredHours: 2 }, 21, 1), 0, 'One long run is not evidence of full load');
+  assert.equal(fullLoadShare(null, 21, -30, 1.5), 1, 'Observed Normal heater use shows full load directly');
+  const schedule = { preheatStart: start, preheatEnd: start, reductionStart: start, reductionEnd: start + 6 * HOUR,
+    roomBoostC: 0, treatmentKey: 'reduction-only-v1' };
+  const evaluate = (heatingDemand, equipment = {}) => evaluateCyclePair(common({ schedule,
+    intervals: intervals(36, { outdoorC: -5, price: () => 10 }), initialState: { indoorC: 21, reserveC: 23 },
+    equipment: { nativeAuxAllowed: true, h66Available: true, heatingDemand, ...equipment } }));
+  const spare = evaluate({ ...history, indoorOutdoorGapC: 26 }), full = evaluate({ ...history, duty: 1, indoorOutdoorGapC: 26 });
+  assert.equal(spare.prediction.auxiliaryKwh, 0);
+  assert(full.prediction.recoveryAuxKwh > 5, 'Withheld heat returns through the heater');
+  assert(full.referencePrediction.costCents - full.prediction.costCents < 0, 'A reduction at a flat price then loses money');
+  assert(spare.referencePrediction.costCents - spare.prediction.costCents > full.referencePrediction.costCents - full.prediction.costCents);
+  assert.equal(evaluate({ ...history, duty: 1, indoorOutdoorGapC: 26 }, { nativeAuxAllowed: false }).prediction.auxiliaryKwh, 0);
+  assert.equal(evaluate({ ...history, duty: 1, indoorOutdoorGapC: 26, observedThrough: start - 13 * HOUR }).prediction.auxiliaryKwh, 0,
+    'Old operation no longer describes the pump');
 });
 
 test('a brief post-DHW water transient cannot create an hour of AUX demand and a false comfort failure', () => {

@@ -634,6 +634,19 @@ remain required.
   rebuild, re-anchoring, verified-backup and fresh-snapshot terms as algorithm 23
   apply. This grants no runtime converter or mixed-version reader.
 
+- **2026-12-24 — Normal demand that follows the weather, algorithm 24 → 25.**
+  The owner approved the installation-only conversion and its paired deployment
+  for the heating audit. Algorithm 25 lowers the assumed response of Normal
+  compressor demand to the room from about 1 to 0.15 of full output per °C and removes
+  its response to modelled stored heat, because the heat pump controls its water
+  temperature from the outdoor temperature. Learned house coefficients, action
+  responses, energy calibration, counters and the comfort reference are rebuilt from
+  the unchanged journal; responses learned as a ratio to Normal demand adopt the
+  corrected denominator. SQLite schema 37 and journaled layout 32 stay unchanged.
+  The same preservation, rebuild, re-anchoring, verified-backup and fresh-snapshot
+  terms as algorithm 23 apply. This grants no runtime converter or mixed-version
+  reader.
+
 ## Version discipline
 
 [F9](../AGENTS.md#f9) and [production upgrades](pairing.md#software-upgrades)
@@ -642,7 +655,7 @@ Original observations, frozen forecasts and correction provenance keep their
 historical meaning; learning changes explicitly identify retained evidence,
 supported rebuilds or a new learning epoch.
 
-The 1.0.0 Home learning algorithm is `committed-house-v24-continuous-learning`,
+The 1.0.0 Home learning algorithm is `committed-house-v25-weather-following-demand`,
 with thermal model version 4. A fresh database uses the explicit initial seed.
 An intact database from a private build with the same schema and algorithm can
 carry its existing history into 1.0.0. Incompatible development databases remain

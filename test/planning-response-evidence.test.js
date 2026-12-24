@@ -109,7 +109,7 @@ test('immediate-start recoveries never borrow a response that contains the integ
 });
 
 test('a low response learned from the start of recovery does not hold the whole forecast below Normal', () => {
-  const intervals = Array.from({ length: 4 * 36 }, (_, i) => ({ start: now + i * HOUR / 4,
+  const intervals = Array.from({ length: 4 * 72 }, (_, i) => ({ start: now + i * HOUR / 4,
     end: now + (i + 1) * HOUR / 4, outdoorC: 0, solarRadiationWm2: 0, price: 10 }));
   const common = { intervals, initialState: { indoorC: 21, reserveC: 23, slabC: 21.3 },
     targetC: 21, maxDropC: 1, maxRiseC: 2, occupancy: { mode: 'occupied' },
@@ -127,7 +127,7 @@ test('a low response learned from the start of recovery does not hold the whole 
   for (const recoveryStartAvailable of [true, false]) {
     const { prediction, referencePrediction } = evaluateCyclePair({ ...common, model, schedule,
       equipment: { ...common.equipment, recoveryStartAvailable } });
-    assert.ok(prediction.recoveredAt !== null && prediction.recoveredAt < now + 24 * HOUR,
+    assert.ok(prediction.recoveredAt !== null && prediction.recoveredAt < now + 48 * HOUR,
       `recovery with start=${recoveryStartAvailable} never completed`);
     assert.ok(Math.abs(prediction.endState.indoorC - referencePrediction.endState.indoorC) < 0.05);
     assert.equal(prediction.auxiliaryKwh, 0, 'No recorded cycle used the heater');

@@ -133,6 +133,8 @@ test('earlier validation cannot freeze a response against contrary newly covered
   assert.ok(Math.abs(response.ratio-1)<1e-12);
   assert.equal(response.validation.accepted,false,'Earlier checks do not validate the changed estimate');
 });
+// A preheat pays when the peak outlasts the longest permitted reduction. Heat
+// withheld over a fully covered peak is simply repaid at the low price after it.
 function startup({peak=true,lead=6}={}) {
   const x=heatingExplorerFixture({hours:48,outdoorC:0,price:2});
   x.checkpoint={model:initialAdaptiveModel({heatPumpModelConfirmed:true}),health:{usableSamples:0},baselineC:null};
@@ -147,7 +149,7 @@ function startup({peak=true,lead=6}={}) {
 }
 
 test('an empty model schedules useful preheat and peak reduction without completed trials',()=>{
-  const x=startup();x.config.learningTrials=false;
+  const x=startup();Object.assign(x.config,{learningTrials:false,maxReductionHours:2});
   const saved=structuredClone(x.checkpoint),r=chooseCycle(x);
   assert.ok(r.plan);
   assert.equal(r.plan.trial,false);
@@ -163,7 +165,7 @@ test('an empty model schedules useful preheat and peak reduction without complet
 test('a supplied training cutoff changes validation provenance without delaying empty-model control or trials',()=>{
   const x=startup(),through=new Date(x.now).toISOString();
   x.config.homeModel={...homeModelConfiguration({training_through:through})};
-  x.checkpoint.model=initialAdaptiveModel(x.config);x.config.learningTrials=false;
+  x.checkpoint.model=initialAdaptiveModel(x.config);Object.assign(x.config,{learningTrials:false,maxReductionHours:2});
   const economic=chooseCycle(x);
   assert.ok(economic.plan?.schedule.roomBoostC>0);
   assert.equal(economic.plan.readiness.initialReady,true);
@@ -231,7 +233,7 @@ test('a long moderately priced plateau cannot hide a short expensive peak and it
 });
 
 test('warmer heating water uses a supported smaller ROOM increase instead of losing preheat entirely',()=>{
-  const x=startup();x.config.learningTrials=false;
+  const x=startup();Object.assign(x.config,{learningTrials:false,maxReductionHours:2});
   Object.assign(x.equipment,{normalSupplyC:40,supplyC:40,maximumSupplyC:null});
   assert.equal(preheatRoomRequest(x.equipment,x.config).roomBoostC,3);
   const r=chooseCycle(x);
@@ -247,7 +249,7 @@ test('warmer heating water uses a supported smaller ROOM increase instead of los
 });
 
 test('checked pure reduction does not label a new coupled preheat treatment independently validated',()=>{
-  const x=startup();x.config.learningTrials=false;
+  const x=startup();Object.assign(x.config,{learningTrials:false,maxReductionHours:2});
   const checked=heatingExplorerFixture().checkpoint.model;
   x.checkpoint.model.validation=checked.validation;
   x.checkpoint.model.equipmentResponse=checked.equipmentResponse;

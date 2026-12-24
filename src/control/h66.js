@@ -843,9 +843,11 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
       } else if (phase === 'preheat') {
         if (state.phase === 'reduction') throw failure('H66_PHASE_CONFLICT', 'Restore normal operation before starting preheat.');
         if (!Number.isFinite(roomBoostC) || roomBoostC < 0 || roomBoostC > 5) throw failure('H66_BOOST_INVALID', 'Preheat ROOM increase must be 0–5°C after device limits.');
-        // Starting Preheat always returns DHW and AUX to their captured native
-        // settings, including when the preceding phase was a recovery hold.
-        for (const index of ['0212', '0208', '2201']) if (state.obligations[index])
+        // Starting Preheat always returns DHW to its captured native settings,
+        // including when the preceding phase was a recovery hold. A planned
+        // Preheat keeps the electric heater off: storing heat pays only at the
+        // compressor's own cost. A manual Preheat returns AUX to native control.
+        for (const index of ['0212', '0208', ...(manual ? ['2201'] : [])]) if (state.obligations[index])
           changed.push(...await apply({ [index]: state.baseline[index] }, { now, reason: 'preheat-normal-service', restoring: true }));
         if (!state.obligations['0203'] && (!normalRoomReady() || !equal(current('0203')?.value, state.baseline['0203'])))
           throw failure('H66_NORMAL_ROOM_UNCONFIRMED', 'The normal ROOM setting changed before Preheat.');
@@ -855,6 +857,8 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
           if (tariff?.mode !== 'normal' || tariff.identity !== state.tariffRoom?.identity)
             throw failure('H66_TARIFF_UNCONFIRMED', 'Normal tariff relay readback was lost before Preheat dispatch.');
         };
+        if (!manual) changed.push(...await apply({ '2201': config.compressorOnlyMode ?? 2 },
+          { now, reason: 'preheat', expiresAt, activationExpiresAt, validateActivation: validatePreheat }));
         changed.push(...await apply({ '0203': Math.min(LIMITS['0203'][1], state.baseline['0203'] + roomBoostC) },
           { now, reason: 'preheat', expiresAt, activationExpiresAt, validateActivation: validatePreheat }));
       } else {

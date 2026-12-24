@@ -50,8 +50,19 @@ changes from published 0.9.5.
   out when prices for the next day are known. The estimates are unchanged.
 - Plans no longer assume electric-heater use during recovery unless recorded cycles
   or the heat pump's own readings show it. The assumption shortened reductions and
-  let tiny temperature differences move their start by hours. Preheat includes the
-  heater only when it lasts long enough for the pump to start it.
+  let tiny temperature differences move their start by hours. When the compressor
+  already runs almost all the time, plans charge the repayment of a reduction as
+  electric heating, so reductions stop paying in severe cold.
+- Forecasts no longer assume that the heat pump reacts to the room like a
+  thermostat. It follows the outdoor temperature, so a cooler or warmer house
+  drifts back over days. Reductions use a cooler or warmer start more realistically,
+  and learned progress is kept.
+- A planned preheat runs on the compressor only. A manual preheat leaves the
+  electric heater to the heat pump.
+- Recovery no longer allows the electric heater early because of one-minute
+  temperature sensor steps; it uses the change over at least 30 minutes.
+- A slightly cool house can still use a shorter safe reduction when the longer ones
+  would exceed the comfort limit.
 - Heat still missing when recovery ends is priced when it is bought. Savings
   already recorded for finished cycles are not recalculated.
 - Accepted cycles survive restart, missing inputs and model reconstruction. When

@@ -366,13 +366,13 @@ test('a useful relaxation explains the duration ceiling against fresh and actual
 });
 
 test('two interacting policy limits produce a combined opportunity only after individual probes fail', () => {
-  // Four hours fit the predicted 0.25 °C drop; a longer reduction needs more
-  // drop, and more drop alone cannot lengthen the reduction beyond four hours.
-  const input = heatingExplorerFixture({ hours: 24, maxReductionHours: 4, maxDropC: .25 });
+  // Three hours fit the predicted 0.25 °C drop; a longer reduction needs more
+  // drop, and more drop alone cannot lengthen the reduction beyond three hours.
+  const input = heatingExplorerFixture({ hours: 24, maxReductionHours: 3, maxDropC: .25 });
   const result = exploreHeatingPlan(input);
   assert.equal(result.computation.plannerRuns, 4);
   assert.equal(result.opportunities.length, 1);
-  assert.deepEqual(result.opportunities[0].overrides, { maxReductionHours: 8, maxDropC: .75 });
+  assert.deepEqual(result.opportunities[0].overrides, { maxReductionHours: 6, maxDropC: .75 });
   assert.ok(result.opportunities[0].additionalBenefitCents > 10);
 });
 

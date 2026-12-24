@@ -59,12 +59,15 @@ export const hydronicGain = model => Number.isFinite(model?.parameters?.hydronic
 export const nominalCompressorHeatKw = (model, inputs = {}) =>
   estimateHeatPumpPerformance({ ...model?.performance, ...inputs }).heatKw;
 
-/** Forecast operating point, bounded by an actually reported native ceiling. */
+/** Forecast operating point, bounded by an actually reported native ceiling.
+ * The fixed-speed compressor heats its water above a low target, so recently
+ * recorded water temperature during space heating is the lower bound. */
 export function planningSupplyC(equipment = {}, roomBoostC = 0) {
   const base=Number.isFinite(equipment.normalSupplyC)?equipment.normalSupplyC:Number.isFinite(equipment.supplyC)
     ?equipment.supplyC-(equipment.observedPhase==='preheat'?3*(equipment.observedRoomBoostC??0):0):null;
   if(!Number.isFinite(base))return null;
-  const requested=base+3*Math.max(0,roomBoostC);
+  const running=equipment.heatingDemand?.runningSupplyC;
+  const requested=Math.max(base+3*Math.max(0,roomBoostC),Number.isFinite(running)?running:-Infinity);
   return Number.isFinite(equipment.maximumSupplyC)?Math.min(requested,equipment.maximumSupplyC):requested;
 }
 

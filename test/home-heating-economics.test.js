@@ -70,7 +70,7 @@ test('a large price spike can clear conservative paired costs without negative d
 
 test('named strategies share physical predictions and default to More savings', () => {
   assert.throws(() => economicAdmission({ ...fixture(), settings: { savingsStrategy: 'unknown' } }), /Savings strategy/);
-  for (const [price, expected] of [[1, [false, false, false]], [2, [true, true, true]], [10, [true, true, true]]]) {
+  for (const [price, expected] of [[.5, [false, false, false]], [2, [true, true, true]], [10, [true, true, true]]]) {
     const input = fixture({ price });
     const admissions = ['gentle', 'balanced', 'savings'].map(savingsStrategy =>
       economicAdmission({ ...input, settings: { savingsStrategy } }));

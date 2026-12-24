@@ -178,18 +178,27 @@ export function auxiliaryThreshold(config = {}) {
 
 /** Recovery at the normal water target rarely needs the electric heater: the
  * native integral recovers long before it reaches the heater's start level.
- * Plan with none until completed cycles have used more than was predicted,
- * which moves the learned scale above its neutral value; quiet cycles bring it
- * back. Observed Normal heater use and native readings count regardless. */
-export const learnedRecoveryHeater = model => (model?.energy?.auxiliaryRiskScale ?? 1) > 1 ? 'caused' : 'none';
+ * Plan with none until completed cycles have used more than was predicted, and
+ * then in proportion to how far that moved the learned scale above its neutral
+ * value; quiet cycles bring it back. Observed Normal heater use and native
+ * readings count regardless. */
+export const learnedRecoveryHeater = model => Math.max(0, (model?.energy?.auxiliaryRiskScale ?? 1) - 1);
 
-/** Whether a preheat has lasted long enough for the native integral to fall
- * from the compressor's start level to the heater's. The raised water target
- * bounds how fast it falls. Unknown native settings cannot rule the heater out. */
-function preheatHeaterPossible(boostC, hours, c) {
-  const threshold = auxiliaryThreshold(c);
-  return !number(threshold) || !number(c.compressorIntegralA1)
-    || boostC * RECOVERY_START_POLICY.supplyPerRoomC * hours * 60 >= c.compressorIntegralA1 - threshold;
+/** Normal operation observed this recently still describes a cycle that has
+ * since held the pump off for its longest reduction. */
+const DEMAND_HISTORY_MS = 12 * HOUR;
+/** Compressor share at which the pump starts to run out of spare capacity. */
+const FULL_LOAD_DUTY = 0.9;
+/** Share (0–1) in which the compressor has no spare capacity left to repay
+ * withheld heat, so the electric heater has to. Observed Normal running is
+ * scaled to the forecast weather; Normal heater use shows full load directly.
+ * Short coverage says nothing about capacity: one run looks like full load. */
+export function fullLoadShare(history, targetC, outdoorC, normalAuxiliaryKw = 0) {
+  const known = number(history?.duty) && history.coveredHours >= 12 && history.indoorOutdoorGapC > 0;
+  const relative = known ? Math.max(0, targetC - outdoorC) / history.indoorOutdoorGapC : 1;
+  const band = 1 - FULL_LOAD_DUTY;
+  return clamp(Math.max(known ? (history.duty * relative - FULL_LOAD_DUTY) / band : 0,
+    normalAuxiliaryKw - Math.max(0, 1 - relative) / band), 0, 1);
 }
 
 const evaluationBinding = value => {
@@ -298,7 +307,8 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
   captureTrajectory = true, normalSteps = null }, continuation, resumable) {
   const c = { ...CONTROL_DEFAULTS, ...config };
   model ??= initialAdaptiveModel(c);
-  recoveryHeater ??= learnedRecoveryHeater(model);
+  const auxiliaryScale = model.energy?.auxiliaryRiskScale ?? 1;
+  const recoveryHeaterScale = recoveryHeater === 'none' ? 0 : recoveryHeater === 'caused' ? auxiliaryScale : learnedRecoveryHeater(model);
   const stepThermal = thermalStepper(model);
   if (!Array.isArray(intervals) || !number(initialState?.indoorC) || !number(targetC))
     throw new TypeError('A cycle requires intervals, indoor temperature and a target');
@@ -315,6 +325,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     : { indoorC: initialState.indoorC, reserveC: initialState.reserveC ?? initialState.indoorC, slabC: initialState.slabC ?? initialState.reserveC ?? initialState.indoorC };
   let nativeState = { ...(continuation?.nativeState ?? referenceInitialState ?? state) };
   const normalSupplyC = planningSupplyC(equipment);
+  const setpointSupplyC = planningSupplyC({ ...equipment, heatingDemand: null });
   const initialIntegral = number(initialState.integral) ? initialState.integral : null;
   const threshold = auxiliaryThreshold(c);
   let costCents = 0, electricityKwh = 0, auxiliaryKwh = 0, recoveryCostCents = 0, preheatCostCents = 0;
@@ -332,15 +343,20 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
       violations.set(key, { code, at, value: number(value) ? value : null, limit, unit: '°C', excess });
   };
   let recoverySettledHours = 0, recoveredAt = null, previousEnd = null, recoveryFallbackAt=null, indoorTrendCPerHour=null;
+  let fullLoad = 0;
   // Heat Normal has delivered minus heat this plan has delivered, in kWh of
   // heat. Recovery repays it; it is not a second, unlimited preheat.
   let withheldHeatKwh = initialWithheldHeatKwh;
   if (continuation) ({ severe, uncertaintyC, elapsed, recoverySettledHours, recoveredAt, previousEnd,
-    recoveryFallbackAt, indoorTrendCPerHour, withheldHeatKwh } = continuation);
+    recoveryFallbackAt, indoorTrendCPerHour, withheldHeatKwh, fullLoad } = continuation);
   const normalHistory=equipment.heatingDemand;
   const normalAuxiliaryKw=number(normalHistory?.normalAuxiliaryKw)&&number(normalHistory.observedThrough)
-    &&normalHistory.observedThrough<=(continuation?origin:intervals[0].start)&&origin-normalHistory.observedThrough<=2*HOUR
+    &&normalHistory.observedThrough<=(continuation?origin:intervals[0].start)&&origin-normalHistory.observedThrough<=DEMAND_HISTORY_MS
     ?Math.max(0,normalHistory.normalAuxiliaryKw):0;
+  // A whole-cycle total follows the heater its own cycle recorded.
+  const fullLoadAt = outdoorC => schedule && recoveryHeater !== 'none' && equipment.nativeAuxAllowed !== false
+    ? fullLoadShare(number(normalHistory?.observedThrough) && origin - normalHistory.observedThrough <= DEMAND_HISTORY_MS ? normalHistory : null,
+      targetC, outdoorC, normalAuxiliaryKw) : 0;
   const trajectory = [];
   // Water and brine are planning constants, so few operating points occur.
   const sources = new Map();
@@ -378,7 +394,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
       nativeCompressorDemand: compressorIntegralDemand === true || compressorHysteresisDemand === true ? true
         : compressorIntegralDemand === false && compressorHysteresisDemand === false ? false : null };
   };
-  const predict = (before, phase, boost, interval, dt, projected, native = false, dutyLimit = null, dutyFloor = null) => {
+  const predict = (before, phase, boost, interval, dt, projected, native = false, dutyLimit = null, dutyFloor = null, repaymentKw = 0) => {
     const stepStart = origin + elapsed * HOUR;
     // Recoveries under the immediate-start policy have their own learned response.
     const startPolicy = !native && phase === 'recovery' && equipment.recoveryStartAvailable === true;
@@ -389,7 +405,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     const inputs = { outdoorC: interval.outdoorC, solarRadiationWm2: interval.solarRadiationWm2,
       phase, roomBoostC: boost, targetC,
       phaseHours:phase==='normal'?0:Math.max(0,(stepStart+dt*HOUR-(phaseStart??origin))/HOUR),
-      supplyC: planningSupplyC({...equipment,normalSupplyC},phase==='preheat'?boost:0),
+      supplyC: phase==='preheat'?planningSupplyC(equipment,boost):normalSupplyC,
       brineC: equipment.brineC, floorOverrideMode: !native && phase === 'preheat' && schedule?.floorOverride ? 'on' : 'off',
       treatmentKey,
       fireplaceKgPerHour: fireplaceRate(equipment.fireplaceEvents ?? [], stepStart, stepStart + dt * HOUR),
@@ -407,7 +423,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     // policy, so it already contains that wait and is not delayed again.
     let waitHours = 0;
     if (!native && phase === 'recovery' && !startPolicy && response.evidenceHours === null) {
-      const delayHours = nativeRecoveryDelayHours({ setpointC: normalSupplyC, indoorC: targetC,
+      const delayHours = nativeRecoveryDelayHours({ setpointC: setpointSupplyC, indoorC: targetC,
         integralA1: c.compressorIntegralA1, hysteresisC: c.compressorHysteresisC });
       if (delayHours > 0) { waitHours = delayHours; inputs.compressorDuty *= clamp((inputs.phaseHours - delayHours) / dt, 0, 1); }
     }
@@ -428,10 +444,11 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     const capacityRisk = nativeProjection.nativeCompressorDemand === true
       ? Math.max(0, preliminary.compressorDuty - 0.85) * shortage : 0;
     // Do not hold cumulative historical deficit forever after it has recovered.
-    const priorRisk = preliminary.compressorDuty < 0.01 || phase === 'recovery' && recoveryHeater === 'none' ? 0
+    const priorScale = phase === 'recovery' ? recoveryHeaterScale : auxiliaryScale;
+    const priorRisk = preliminary.compressorDuty < 0.01 || priorScale === 0 ? 0
       : phase === 'recovery'
         ? clamp(Math.max(0, nativeState.indoorC - preliminary.indoorC) * 0.3 + Math.max(0, nativeState.reserveC - preliminary.reserveC) * 0.15, 0.03, 0.8)
-      : phase === 'preheat' && preheatHeaterPossible(boost, inputs.phaseHours, c) ? clamp(boost * 0.025, 0, 0.2) : 0;
+      : phase === 'preheat' ? clamp(boost * 0.025, 0, 0.2) : 0;
     const projectedAt=origin+elapsed*HOUR;
     const policy=!native&&phase==='recovery'?recoveryPolicy({
       now:projectedAt,reductionEnd:schedule.reductionEnd,indoorC:before.indoorC,targetC,
@@ -440,12 +457,13 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
       holdUntil:schedule.recoveryHoldUntil}):null;
     if (policy&&!policy.recoveryCompressorOnly) recoveryFallbackAt??=projectedAt;
     const compressorRecovery=policy?.recoveryCompressorOnly??false;
-    const blocked = equipment.nativeAuxAllowed === false || !native && phase === 'reduction' && equipment.h66Available || compressorRecovery;
-    const risk = blocked ? 0 : Math.max(thresholdRisk, hysteresisRisk, capacityRisk, priorRisk);
+    const blocked = equipment.nativeAuxAllowed === false || !native && (phase === 'reduction' || phase === 'preheat') && equipment.h66Available || compressorRecovery;
+    const nativeRisk = blocked ? 0 : Math.max(thresholdRisk, hysteresisRisk, capacityRisk);
+    const risk = blocked ? 0 : Math.max(nativeRisk, priorRisk);
     const observedNormalAuxKw=!blocked&&(phase==='normal'||phase==='recovery')&&preliminary.compressorDuty>=.01?normalAuxiliaryKw:0;
     const auxCapacityKw = auxiliaryCapacityKw(c.auxRatedKw, c.auxStageKw);
-    const auxKw = Math.min(auxCapacityKw, Math.max(observedNormalAuxKw,
-      auxCapacityKw*risk*(model.energy?.auxiliaryRiskScale??1))*(c.scenarioAuxScale??1));
+    const auxKw = Math.min(auxCapacityKw, Math.max(observedNormalAuxKw, auxCapacityKw*nativeRisk*auxiliaryScale,
+      blocked ? 0 : auxCapacityKw*priorRisk*priorScale)*(c.scenarioAuxScale??1) + (blocked ? 0 : repaymentKw));
     return { ...(auxKw === 0 ? preliminary : stepThermal(before, { ...inputs, auxKw }, dt)), auxKw,
       nativeProjection, auxiliaryRisk:Math.max(risk,observedNormalAuxKw/auxCapacityKw),
       source: sourceAt(inputs.supplyC),
@@ -481,15 +499,22 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
       // repays heat the cycle withheld: once repaid, extra recovery heat would
       // be unplanned storage credited against later prices without any
       // reduction having caused it.
-      let dutyLimit = null, dutyFloor = null;
+      // A pump already at full load has nothing left for that repayment or for
+      // extra preheat: the electric heater then supplies the repayment.
+      let dutyLimit = null, dutyFloor = null, repaymentKw = 0;
+      fullLoad = fullLoadAt(interval.outdoorC);
       if (schedule && phase === 'recovery') {
         const normal = predict(state, 'normal', 0, interval, dt, projected, true);
         const heatKw = normal.source.heatKw;
         const nativeHeatKw = native.compressorDuty * native.source.heatKw + native.auxKw;
         dutyLimit = heatKw > 0 ? Math.max(normal.compressorDuty, (Math.max(0, withheldHeatKwh) / dt + nativeHeatKw) / heatKw) : 1;
         dutyFloor = normal.compressorDuty;
-      }
-      const prediction = schedule ? predict(state, phase, roomBoostC, interval, dt, projected, false, dutyLimit, dutyFloor) : native;
+        if (fullLoad > 0) {
+          dutyLimit = dutyFloor + (1 - fullLoad) * Math.max(0, Math.min(1, dutyLimit) - dutyFloor);
+          repaymentKw = fullLoad * Math.max(0, withheldHeatKwh) / dt;
+        }
+      } else if (phase === 'preheat' && fullLoad > 0) dutyLimit = native.compressorDuty + (1 - fullLoad) * (1 - native.compressorDuty);
+      const prediction = schedule ? predict(state, phase, roomBoostC, interval, dt, projected, false, dutyLimit, dutyFloor, repaymentKw) : native;
       if (schedule) withheldHeatKwh += (native.compressorDuty * native.source.heatKw + native.auxKw
         - prediction.compressorDuty * prediction.source.heatKw - prediction.auxKw) * dt;
       indoorTrendCPerHour=(prediction.indoorC-state.indoorC)/dt;
@@ -582,14 +607,14 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     totals: { costCents, electricityKwh, auxiliaryKwh, recoveryCostCents, preheatCostCents, absoluteCostCents,
       recoveryEnergyKwh, recoveryAuxKwh, spaceHeatingCostCents, spaceHeatingKwh, penalty },
     discomfort: { ...discomfort }, severe, uncertaintyC, recoverySettledHours, recoveredAt, recoveryFallbackAt,
-    indoorTrendCPerHour, withheldHeatKwh, lastPrice,
+    indoorTrendCPerHour, withheldHeatKwh, fullLoad, lastPrice,
     violations: [...violations.values()].map(entry => ({ ...entry })) } : null;
   // Explicitly price an unsettled thermal tail; this is not evidence that recovery completed.
   const heatGap = storedHeatGap(model, nativeState, state);
   const deficitKwh = schedule ? Math.max(0, heatGap.roomKwh) + Math.max(0, heatGap.reserveKwh) : 0;
   const terminalSource = estimateHeatPumpPerformance({ ...model.performance, supplyC: normalSupplyC, brineC: equipment.brineC });
   const slabDebtKwh = Math.max(0, heatGap.slabKwh);
-  const terminalKwh = includeTail ? (deficitKwh + slabDebtKwh) / Math.max(1, terminalSource.cop)
+  const terminalKwh = includeTail ? (deficitKwh + slabDebtKwh) * (fullLoad + (1 - fullLoad) / Math.max(1, terminalSource.cop))
     * (c.scenarioElectricalScale ?? 1) : 0;
   // Remaining thermal debt belongs beyond the forecast boundary. Value it at
   // the last available quote, equally for every compared path. Charging it at
@@ -751,14 +776,14 @@ export function trialEnvelope({ schedule, initialState, targetC, intervals, mode
           const stepEnd = Math.min(end, cursor + STEP,
             ...[schedule.preheatStart, schedule.preheatEnd].filter(boundary => boundary > cursor));
           const dt = (stepEnd - cursor) / HOUR, charging = cursor >= schedule.preheatStart && cursor < schedule.preheatEnd;
-          const supplyC = planningSupplyC({...equipment,normalSupplyC},charging?schedule.roomBoostC??0:0);
+          const supplyC = charging ? planningSupplyC(equipment, schedule.roomBoostC ?? 0) : normalSupplyC;
           const source = estimateHeatPumpPerformance({ ...model.performance, supplyC, brineC: equipment.brineC });
           if (charging && !source.withinPlanningRange) { hotSafe = false; hotStressReason = 'unsupported-preheat-source-temperature'; }
           const inputs = { outdoorC: interval.outdoorC, solarRadiationWm2: interval.solarRadiationWm2,
             fireplaceKgPerHour: fireplaceRate(equipment.fireplaceEvents ?? [], cursor, stepEnd),
             targetC, phase: 'normal', supplyC, brineC: equipment.brineC,
             floorOverrideMode: charging && schedule.floorOverride ? 'on' : 'off', treatmentKey: 'normal',
-            ...(charging ? { compressorDuty: 1, auxKw: equipment.nativeAuxAllowed === false ? 0 : auxiliaryCapacityKw(config.auxRatedKw, config.auxStageKw) }
+            ...(charging ? { compressorDuty: 1, auxKw: equipment.nativeAuxAllowed === false || equipment.h66Available ? 0 : auxiliaryCapacityKw(config.auxRatedKw, config.auxStageKw) }
               : { auxKw: 0 }) };
           // Normal demand after release avoids inventing continuous maximum heat.
           // The charged states persist, allowing their delayed indoor peak to emerge.
@@ -1083,9 +1108,18 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
   const rivals = kept && number(kept.result.recoveredAt) ? qualified.filter(o => o.firstActionAt < kept.result.recoveredAt) : qualified;
   // Each action family gets space: nominal reduction candidates must not crowd
   // out a preheat cycle with a better result under the paired physical stress.
-  // The same bounded shortlist is used for every savings strategy.
+  // The same bounded shortlist is used for every savings strategy. The best cycle
+  // of each length also gets its check: a cool room can fail every long reduction
+  // under stress while a shorter one is safe and still pays.
   const economicShortlist=[...rivals.filter(o=>o.schedule.roomBoostC===0).slice(0,16),
     ...rivals.filter(o=>o.schedule.roomBoostC>0).slice(0,16)];
+  const lengths = new Set();
+  for (const option of rivals) {
+    const key = `${option.duration}:${option.schedule.roomBoostC > 0}`;
+    if (option.duration < 1 || lengths.has(key)) continue;
+    lengths.add(key);
+    if (!economicShortlist.includes(option)) economicShortlist.push(option);
+  }
   if (incumbent && qualified.includes(incumbent) && !economicShortlist.includes(incumbent)) economicShortlist.push(incumbent);
   const assessed = economicShortlist.map(option => {
     assess(option);

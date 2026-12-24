@@ -34,7 +34,7 @@ export function automaticTrialBlock(config, equipment) {
 export function heatingDemandHistory(samples = [], now) {
   const from = now - 48 * HOUR, spans = [];
   let coveredHours = 0, runHours = 0, gapHours = 0, observedThrough = null, segments = 0,
-    auxiliaryHours=0,auxiliaryKwh=0;
+    auxiliaryHours=0,auxiliaryKwh=0,supplyHours=0,supplySum=0;
   for (const sample of samples.slice(-194)) {
     const timestamp = typeof sample.timestamp === 'number' ? sample.timestamp : Date.parse(sample.timestamp);
     if (!finite(timestamp) || timestamp > now || timestamp <= from) continue;
@@ -50,6 +50,9 @@ export function heatingDemandHistory(samples = [], now) {
       coveredHours += hours; runHours += row.compressorDuty * hours;
       if(row.auxiliaryObserved===true&&finite(row.thermalAuxKw)&&row.thermalAuxKw>=0&&row.thermalAuxKw<=20){
         auxiliaryHours+=hours;auxiliaryKwh+=row.thermalAuxKw*hours;
+      }
+      if (row.compressorDuty === 1 && finite(row.supplyC) && row.supplyC >= 20 && row.supplyC <= 50) {
+        supplyHours += hours; supplySum += row.supplyC * hours;
       }
       gapHours += Math.max(0, sample.indoorC - row.outdoorC) * hours;
       observedThrough = end;
@@ -68,6 +71,7 @@ export function heatingDemandHistory(samples = [], now) {
       cycles.push((row.end - before.start) / HOUR);
   }
   return { observedThrough, coveredHours, duty: runHours / coveredHours,
+    runningSupplyC: supplyHours >= .25 ? supplySum / supplyHours : null,
     normalAuxiliaryKw:auxiliaryHours>0?auxiliaryKwh/auxiliaryHours:null,auxiliaryCoveredHours:auxiliaryHours,
     indoorOutdoorGapC: gapHours / coveredHours, cycles: cycles.length,
     runHours: median(runs), cycleHours: median(cycles),

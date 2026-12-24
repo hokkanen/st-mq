@@ -46,6 +46,21 @@ export function applyNativeControlTrends(sample, equipment, previous, contextRev
   }
 }
 
+/** Measured room change per hour over the last 30–90 minutes. Consecutive
+ * control updates differ by sensor steps, which scale to several degrees per
+ * hour and would release the electric heater in almost every recovery. */
+export function indoorTrend(samples = [], sample, now, measurementEpochAt = null) {
+  if (!finite(sample.indoorC) || sample.indoorEstimated) return null;
+  for (let index = samples.length - 1; index >= 0; index--) {
+    const earlier = samples[index];
+    const at = typeof earlier.timestamp === 'number' ? earlier.timestamp : Date.parse(earlier.timestamp), hours = (now - at) / HOUR;
+    if (hours < 0.5) continue;
+    if (!(hours <= 1.5) || finite(measurementEpochAt) && at < measurementEpochAt) return null;
+    if (finite(earlier.indoorC) && !earlier.indoorEstimated && earlier.valid !== false) return (sample.indoorC - earlier.indoorC) / hours;
+  }
+  return null;
+}
+
 export function controlObservations({ latest, now, observations, outlook, checkpoint, phase, roomBoostC = 0, config, h66 }) {
   const fresh = (signal, age = 300000) => {
     const o = latest[signal];

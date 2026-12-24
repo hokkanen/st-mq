@@ -76,8 +76,8 @@ test('the total prices withheld heat instead of counting an unfinished reduction
 test('once the withheld heat is repaid, later operation no longer moves the total', t => {
   // A house cooling by itself keeps the controller's own recovery phase open.
   const recovering = at => at < START + 4 * HOUR ? 0 : 1;
-  const early = run(t, { hours: 24, roomError: -.1, duty: recovering }).read();
-  const late = run(t, { hours: 30, roomError: -.1, duty: at => at < START + 24 * HOUR ? recovering(at) : .2 }).read();
+  const early = run(t, { hours: 24, roomError: -.2, duty: recovering }).read();
+  const late = run(t, { hours: 30, roomError: -.2, duty: at => at < START + 24 * HOUR ? recovering(at) : .2 }).read();
   assert.ok(early.recovery, 'The fixture must recover');
   assert.deepEqual(late.recovery, early.recovery);
   assert.equal(recordedCycleSaving(late).savingCents, recordedCycleSaving(early).savingCents);
@@ -94,7 +94,7 @@ test('surplus heat is never worth more than the electricity that produced it', t
 });
 
 test('the final assessment is the total the window showed, not a different figure', t => {
-  const cycle = run(t, { hours: 9 }), record = cycle.read();
+  const cycle = run(t, { hours: 7 }), record = cycle.read();
   const shown = cycleTotal({ args: { intervals: cycle.ahead(record.through) }, schedule: record.schedule, record });
   const { assessment } = assessCycle(cycle.store, { id: cycle.id, count: cycle.tracker.active().observationCount, now: record.through });
   assert.equal(assessment.profitCents, shown.savingCents);
@@ -181,7 +181,7 @@ test('the recorded part is read by a worker without write access, once per evide
 });
 
 test('heat still missing when recovery ends is priced when Normal operation buys it, not at that moment', t => {
-  const cycle = run(t, { hours: 24, roomError: -.1, duty: at => at < START + 4 * HOUR ? 0 : 1 }), record = cycle.read();
+  const cycle = run(t, { hours: 24, roomError: -.2, duty: at => at < START + 4 * HOUR ? 0 : 1 }), record = cycle.read();
   assert.ok(record.recovery, 'The fixture must recover');
   assert.equal(record.ahead[0].start, record.recovery.at);
   assert.ok(record.ahead.every((row, i, rows) => !i || row.start === rows[i - 1].end), 'Known prices follow without a hole');

@@ -210,7 +210,7 @@ test('empirical action response uses distinct complete held-out episodes', () =>
 
 test('initial reduction estimates retain uncertainty and actual native demand can still run at full duty', () => {
   const model = initialAdaptiveModel(), state = { indoorC: 21, reserveC: 21 };
-  const inputs = { outdoorC: -30, targetC: 21, phase: 'reduction', solarRadiationWm2: 0 };
+  const inputs = { outdoorC: -45, targetC: 21, phase: 'reduction', solarRadiationWm2: 0 };
   assert.equal(predictEquipmentDuty(model, state, inputs).compressorDuty, .25);
   assert.equal(predictEquipmentDuty(model, state, { ...inputs, nativeCompressorDemand: true }).compressorDuty, 1);
   assert.equal(predictEquipmentDuty(model, state, { ...inputs, nativeCompressorDemand: false }).compressorDuty, 0);

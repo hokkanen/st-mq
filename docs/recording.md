@@ -1441,7 +1441,7 @@ rescan the previous nontraining suffix. A new import, changed selection or lost
 model cache invalidates that optimization; original CSV rows, sample ordering,
 the resampling cursor and committed learning journal remain authoritative.
 
-The current algorithm is `committed-house-v24-continuous-learning`. Saved configuration retains
+The current algorithm is `committed-house-v25-weather-following-demand`. Saved configuration retains
 source-output assumptions, selected-slab priors, the relative ROOM increase and the
 bounded recovery policy. Changed equipment assumptions keep learned equipment/cost
 calibration, which later evidence continues to update. Checkpoint digests and journal-prefix identity detect

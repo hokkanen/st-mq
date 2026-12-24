@@ -104,7 +104,7 @@ test('a live trial retains reduction when an updated estimate exceeds the reserv
   // High prices alone do not imply that this complete-cycle cost difference
   // exceeds the cap: the observed and Normal prefixes retain different heat.
   const adverseMarket = r.store.getState('provider:market');
-  adverseMarket.intervals.forEach((row,i) => { if (i > 0) row.spotCtPerKwh = 5000; });
+  adverseMarket.intervals.forEach((row,i) => { if (i > 0) row.spotCtPerKwh = 4000; });
   r.store.setState('provider:market',adverseMarket);
   r.advance(60_000); r.engine.tick(); await r.settle();
   const funded = r.engine.cycles.active();
