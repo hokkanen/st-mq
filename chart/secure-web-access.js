@@ -61,6 +61,8 @@ const failures = {
   https_pair_not_ready: 'The paired computers are not ready for HTTPS setup. Finish pairing first, then return to Web access. This does not require changing household controls.',
   https_peer_identity_mismatch: 'The paired computer changed while HTTPS was being reviewed. Refresh Web access on both computers and review their current identities before trying again.',
   https_peer_unavailable: 'The paired computer cannot be reached. Check that it is running and connected, then select Recheck. Any valid local certificate has separate readiness above.',
+  peer_unavailable: 'The paired computer could not be reached during the last check. Check that it is running and connected, then select Recheck. Any valid local certificate has separate readiness above.',
+  peer_busy: 'The paired computer was starting or changing roles during the last check. Any valid local certificate has separate readiness above. If this continues, select Recheck.',
   https_peer_fresh_setup_required: 'Start fresh HTTPS setup on the receiving computer first, then return here to prepare the certificate owner. Its previous setup is preserved.',
   https_peer_recovery_required: 'The paired computer must be reachable before replacing its certificate owner. Reconnect it or complete pairing recovery first, then return to Web access. The saved renewal responsibility stays in place.',
   https_peer_setup_unavailable: 'The paired computer’s saved HTTPS setup is not ready to use. Open Web access on that computer and finish setup or preserve it with Start fresh HTTPS setup, then return here. Let any running preparation finish first. Current local certificate readiness is shown separately above.',

@@ -215,6 +215,9 @@ changes from published 0.9.5.
 - Paired dashboards use master and slave consistently. Event history resumes
   after browser suspension, and late chart warming results cannot restore
   the status of an earlier configuration.
+- Web access no longer keeps showing a failed check after a handover or restart.
+  The computer that receives its certificate from the other one tries again after
+  a minute, and a successful check clears the message without **Recheck**.
 - A short connection loss, such as remote access pausing while the HTTPS
   certificate owner restarts, now shows “Reconnecting…” instead of a red network
   error. After 45 seconds the page explains the loss without suggesting that

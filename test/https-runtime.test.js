@@ -1680,6 +1680,56 @@ test('re-enabling a peer certificate recipient activates its unchanged saved cer
   assert.equal(calls.install, 0); assert.equal(calls.helperStart, 0);
 });
 
+test('a recipient retries a briefly unavailable owner soon and its successful check clears the failure', async t => {
+  const envelope = { pairId: 'retry-pair', ownerId: 'peer-node', hostname, generation: 5,
+    certificate: { cert: 'fixture-peer', key: 'fixture-key' } };
+  let unavailable = null;
+  const pair = { configuration: () => ({ vipAddress: '192.0.2.100', pairId: 'retry-pair', localId: 'local-node', peerId: 'peer-node' }),
+    request: async operation => {
+      if (unavailable) throw Object.assign(Error(), { code: unavailable });
+      return operation === 'status'
+        ? { admitted: true, nodeId: 'peer-node', ownerId: 'peer-node', pairId: 'retry-pair', enabled: true } : envelope;
+    } };
+  const { manager, config } = await setup(t, { pair }); config.topology = 'pair';
+  await manager.action({ action: 'enable', owner: 'peer' }); await settled(t, manager);
+  const original = globalThis.setTimeout; const scheduled = [];
+  t.mock.method(globalThis, 'setTimeout', (callback, delay, ...rest) => {
+    scheduled.push({ callback, delay }); return original(callback, delay, ...rest);
+  });
+  for (const code of ['peer_busy', 'peer_unavailable', 'stopped']) {
+    unavailable = code; scheduled.length = 0;
+    manager.start(); await fixtureCondition(t, () => manager.status().error === code && !manager.status().busy);
+    assert.equal(manager.status().phase, 'ready', 'The valid saved certificate stays in use');
+    const retry = scheduled.at(-1);
+    assert.equal(retry.delay, 60000);
+    unavailable = null; scheduled.length = 0;
+    retry.callback(); await fixtureCondition(t, () => !manager.status().busy && scheduled.length > 0);
+    assert.equal(manager.status().error, null); assert.equal(manager.status().warning, null);
+    assert.equal(manager.status().phase, 'ready');
+    assert.equal(scheduled.at(-1).delay, 3600000, 'Ordinary hourly maintenance resumes');
+  }
+});
+
+test('retained peer renewal settles an earlier helper failure after its next successful check', async t => {
+  let failing = false;
+  const pair = { configuration: () => ({ vipAddress: '192.0.2.100', pairId: 'fixture-pair', localId: 'local-node', peerId: 'peer-node' }),
+    request: async operation => operation === 'status'
+      ? { admitted: true, nodeId: 'peer-node', pairId: 'fixture-pair', ownerId: 'local-node', enabled: true, generation: 0 } : {} };
+  const context = await setup(t, { pair }); context.config.topology = 'pair';
+  await context.manager.action({ action: 'enable', owner: 'local' }); await settled(t, context.manager);
+  await context.manager.action({ action: 'disable' }); await settled(t, context.manager); await context.manager.close();
+  const createHelper = options => {
+    const helper = context.dependencies.createHelper(options);
+    return { ...helper, status: async () => { if (failing) throw Object.assign(Error(), { code: 'helper_api_timeout' }); return helper.status(); } };
+  };
+  const manager = restart(t, context, { pair, dependencies: { createHelper } });
+  failing = true; manager.start();
+  await fixtureCondition(t, () => manager.status().error === 'helper_api_timeout' && !manager.status().busy);
+  failing = false; manager.start();
+  await fixtureCondition(t, () => !manager.status().busy && !manager.status().error);
+  assert.equal(manager.status().phase, 'disabled'); assert.equal(manager.status().pair.peerRenewalRequired, true);
+});
+
 test('local owner retains renewal responsibility while its enabled peer is offline after local disable', async t => {
   let offline = false; let delivered = 0;
   const pair = { configuration: () => ({ vipAddress: '192.0.2.100', pairId: 'fixture-pair', localId: 'local-node', peerId: 'peer-node' }), request: async operation => {

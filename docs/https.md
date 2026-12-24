@@ -442,6 +442,11 @@ existing authenticated-encrypted pair channel. Keys are not database content and
 never enter ordinary database replication or export. Each node serves its own
 native HTTPS listener and stored certificate through the shared hostname/VIP.
 
+A recipient checks its owner hourly. When the owner is briefly unavailable, such
+as during a handover or restart, the recipient asks again after a minute. A
+successful check clears the earlier problem; its saved certificate stays in use
+throughout.
+
 An offline peer is reported as incomplete delivery. Controller takeover never
 depends on helper or TLS readiness. Loss of the renewal owner leaves the other
 node usable only until its stored certificate expires. Disabling local HTTPS on

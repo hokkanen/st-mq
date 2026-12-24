@@ -14,6 +14,9 @@ import { validateCertificate, inspectCertificate, certificateHostname, renewalMi
 
 const HOUR = 3600000; const DAY = 24 * HOUR;
 const ACTIONS = ['enable', 'disable', 'recheck', 'retry', 'check-updates', 'update-now', 'set-update-policy', 'restore-identity', 'reauthorize-pair', 'start-fresh'];
+// A pair handover or restart briefly leaves the certificate owner without its
+// web runtime. Its recipient asks again soon instead of at the hourly check.
+const PEER_RETRY = 60000; const TRANSIENT_PEER_ERRORS = ['peer_busy', 'peer_unavailable', 'stopped'];
 const STATE_KEYS = ['version', 'enabled', 'hostname', 'ownerId', 'pairId', 'localId', 'peerId', 'peerRenewalRequired', 'machineName', 'certificate', 'runtime', 'previousRuntime', 'highestVersion', 'seen', 'updates', 'operation', 'transaction', 'quarantined'];
 function initialState() {
   return { version: 1, enabled: false, hostname: null, ownerId: null, pairId: null, localId: null, peerId: null, peerRenewalRequired: false,
@@ -587,6 +590,9 @@ export function createHttpsManager({ getConfig, onCertificate, onDisable = async
     } else if (state.enabled) await activate(certificate, state.certificate.generation);
     await deliverPeer();
     await syncRemoteAccess();
+    // Listener activation confirms an enabled computer. Retained peer renewal
+    // has no local listener, so its completed check settles an earlier failure.
+    if (!state.enabled) { phase = 'disabled'; lastError = null; }
     expiryCheck();
   }
   async function peerRequest(operation, body) {
@@ -843,7 +849,8 @@ export function createHttpsManager({ getConfig, onCertificate, onDisable = async
   function schedule() {
     clearTimeout(timer); if (closed || replacementPending || !state.enabled && !state.peerRenewalRequired) return;
     const pending = ['authorization_required', 'approval_or_connection_pending', 'certificate_settings_required'].includes(helperStatus.state) || ['certificate_settings_required', 'peer_certificate_pending'].includes(phase);
-    const delay = lastError === 'helper_already_running' || !helper && responsible() ? 5000 : restartAfter > clock() ? Math.max(1000, Math.min(HOUR, restartAfter - clock())) : pending ? 15000 : HOUR;
+    const delay = lastError === 'helper_already_running' || !helper && responsible() ? 5000 : restartAfter > clock() ? Math.max(1000, Math.min(HOUR, restartAfter - clock())) : pending ? 15000
+      : state.enabled && !localOwner() && TRANSIENT_PEER_ERRORS.includes(lastError) ? PEER_RETRY : HOUR;
     timer = setTimeout(() => {
       if (!busy && !admission) background(tick); else schedule();
     }, delay); timer.unref();
@@ -853,8 +860,12 @@ export function createHttpsManager({ getConfig, onCertificate, onDisable = async
     try {
       validatePairBinding();
       if (state.certificate?.expiresAt <= clock()) { await onDisable(); await syncRemoteAccess(); phase = 'degraded'; lastError = 'certificate_not_current'; }
-      if (state.enabled && !localOwner()) await pullPeer();
-      else if (responsible() && clock() >= restartAfter) await renew();
+      if (state.enabled && !localOwner()) {
+        await pullPeer();
+        // As for the owner, a successful check confirms the listener and clears
+        // an earlier failure, also when the certificate itself is unchanged.
+        if (certificate) await activate(certificate, state.certificate.generation);
+      } else if (responsible() && clock() >= restartAfter) await renew();
       await checkDns();
       if (responsible() && clock() - (state.updates.lastAttempt ?? 0) > DAY + (parseInt(state.machineName.slice(-4), 16) % HOUR)) {
         const candidate = await checkUpdates();
