@@ -257,6 +257,37 @@ function watchAddress(node) {
   pair.vip.status = () => ({ owned: node.owned, ready: node.owned && !error, error });
   return lan;
 }
+test('a master starting before its network interface has an address waits, then asks the peer before acquiring', async t => {
+  for (const promoted of [false, true]) {
+    const f = await fixture(t), peer = await f.create('peer', 'hassio', { role: promoted ? 'master' : 'slave' }); await peer.start();
+    const master = await f.create('master', 'ubuntu', { startupInterfaceWait: { timeoutMs: testCompletionLimit(1000), retryMs: 1 } });
+    const lan = watchAddress(master), request = master.pair.peer.request.bind(master.pair.peer), { interfaces } = master.pair;
+    let reads = 0;
+    lan.link = false; lan.assigned = false; master.follow(peer);
+    master.pair.interfaces = () => {
+      if (++reads === 3) lan.link = true;
+      // The link can be up before IPv4, which reaching the peer needs.
+      return reads === 2 ? { eth0: [{ address: 'fe80::1' }] } : interfaces();
+    };
+    master.pair.peer.request = (...args) => { assert.equal(lan.link, true, 'the peer is asked once it can answer'); return request(...args); };
+    await master.start();
+    assert.equal(reads >= 3, true);
+    assert.equal(master.pair.canControl(), !promoted);
+    assert.deepEqual([master.starts, lan.acquires], promoted ? [0, 0] : [1, 1]);
+    assert.equal(master.pair.state.value.role, promoted ? 'protected' : 'master');
+  }
+});
+
+test('a network interface that stays missing past the startup wait still protects the master', async t => {
+  const f = await fixture(t);
+  const master = await f.create('master', 'ubuntu', { startupInterfaceWait: { timeoutMs: 20, retryMs: 5 } });
+  const lan = watchAddress(master); lan.link = false; lan.assigned = false;
+  await master.start();
+  assert.equal(master.starts, 0);
+  assert.equal(master.pair.state.value.reason, 'activation_failed');
+  assert.equal(master.pair.status().error, 'vip_interface_missing');
+});
+
 const addressStatus = node => node.pair.status().vip;
 
 test('a master reports and restores an address removed by a LAN outage', async t => {

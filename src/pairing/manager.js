@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
 import { basename, dirname, join, resolve } from 'node:path';
 import { lstat, open, realpath, rm, stat } from 'node:fs/promises';
+import { isIPv4 } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -217,6 +218,7 @@ export class PairManager {
     this.startupChecking = true;
     await this.peer.start();
     try {
+      if (this.state.value.role === 'master' && !this.state.value.transition) await this.waitForStartupInterface();
       if (this.state.value.role === 'master' && !this.state.value.transition) await this.checkStartupAuthority();
       this.startupChecking = false;
       if (this.state.value.role === 'master' && !this.state.value.transition) await this.startPrimary();
@@ -248,6 +250,21 @@ export class PairManager {
     this.announcements?.start();
     this.schedule(0);
     return this;
+  }
+
+  /** A saved master can also start before its LAN interface has an address. Wait
+   * before asking the peer, which cannot be reached until then either. A lasting
+   * failure continues to the ordinary checks and protection. */
+  async waitForStartupInterface() {
+    const { interface: name } = this.config.vip;
+    if (!name) return;
+    const { timeoutMs, retryMs } = this.startupInterfaceWait, deadline = this.clock() + timeoutMs;
+    const present = () => {
+      try { return Boolean(this.interfaces()[name]?.some(({ address }) => isIPv4(address))); } catch { return true; }
+    };
+    while (!present() && this.state.value.role === 'master' && !this.stopping && !this.closed && this.clock() < deadline)
+      await delay(retryMs, undefined, { signal: this.abort.signal }).catch(() => {});
+    await this.demoting;
   }
 
   async checkStartupAuthority() {
