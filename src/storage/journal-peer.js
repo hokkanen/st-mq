@@ -2,7 +2,6 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, fsyncSync, openSync, renameSync, rmSync, readdirSync, constants } from 'node:fs';
 import { dirname, basename } from 'node:path';
-import { JOURNALED_TABLES } from './schema.js';
 import { encodeChange, rowHash, changeContentHash } from './journal-codec.js';
 import { journalConnection, journalExclusive, journalReadRow, journalApplyRow, readCheckpoint,
   matchingCheckpoint, validCheckpoint, resolveChange, validateCheckpoint, decodeJournalChange } from './journal.js';
@@ -10,7 +9,6 @@ import { PEER_TRANSFER_VERSION, PEER_TRANSFER_FIELDS, validPeerSourceClocks } fr
 import { learningCheckpointSampleReferences, validateLearningCheckpointSample } from './learning-checkpoint-storage.js';
 
 const fail = (code='journal_peer_conflict') => { throw Object.assign(new Error('The retained peer checkpoint could not be reconciled. Preserve both histories and retry the peer operation.'),{code}); };
-const tables=new Map(JOURNALED_TABLES.map(table=>[table.name,table]));
 const meta = db => journalConnection(db).prepare('SELECT * FROM journal_peer WHERE id=1').get();
 const content = db => journalConnection(db).prepare('SELECT content_hash FROM journal_meta WHERE id=1').get().content_hash;
 const parse = text => text===null ? null : JSON.parse(text);

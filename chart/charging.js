@@ -954,7 +954,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
     flexibility.update(status, { busy, writable: writable() });
     for (const device of devices.values()) {
       const { charger, settings } = device, supported = charger.capabilities?.scheduling === true;
-      for (const [key, { field, input, label }] of settings.fields) {
+      for (const { field, input, label } of settings.fields.values()) {
         const unsupported = field.scheduling && !supported;
         input.disabled = Boolean(locked || charger.readOnly || !connectedSession(charger) || unsupported);
         if (field.type === 'time') timePicker.update(input, settings.currentSession);

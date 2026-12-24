@@ -7,7 +7,6 @@ import { createSelectPickers } from './select-picker.js';
 import { createDatePicker } from './date-picker.js';
 import { createDashboardReset } from './dashboard-reset.js';
 import { createDashboardOverviewLayout } from './dashboard-layout.js';
-import { confirmAction } from './confirmation.js';
 import { createConfigurationReview } from './configuration-review.js';
 import { renderLearningRows } from './learning-rows.js';
 import { renderGarage, createGarageControls } from './garage-status.js';
@@ -22,7 +21,7 @@ import './charging-tests.css';
 import './charging-setup.css';
 import { createHistoryChart } from './history-chart.js';
 import { fetchChartResponse } from './chart-request.js';
-import { dashboardProviders, outdoorSourceLabel, providerName, providerSeries, temperatureReadingStatus } from './provider-status.js';
+import { dashboardProviders, outdoorSourceLabel, providerName, temperatureReadingStatus } from './provider-status.js';
 import { renderStandbyChecks } from './provider-standby.js';
 import { activeRates, rateRows, temporaryValues, priceControlState, renderHomePolicy, homeIndoorEstimate, homeReferenceValue, homeReferenceSummary } from './home-controls.js';
 import { learningDisplay, h66Control, h66HomeSummary, h66EquipmentSummary, h66ReadingStatus, h66ReadingValue, h66Registers, h66ReadingGroups, renderModelInputs } from './learning-status.js';
@@ -453,7 +452,6 @@ function clearControlMessage(id) {
 }
 function renderHeatingTests(s) {
   const capability = s.heatingTests;
-  const actual = s.observations?.actual;
   const selection = heatingModeSelection(s), phase = selection.phase;
   const selected = ({ normal: 'test-normal', recovery: 'test-normal',
     preheat: 'test-preheat', reduction: 'test-reduction' })[phase] ?? null;

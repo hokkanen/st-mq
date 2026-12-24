@@ -1,5 +1,5 @@
-import { constants, existsSync, lstatSync, openSync, closeSync, fstatSync, readFileSync,
-  mkdirSync, writeFileSync, renameSync, fsyncSync, realpathSync } from 'node:fs';
+import { constants, lstatSync, openSync, closeSync, fstatSync, readFileSync,
+  mkdirSync, writeFileSync, renameSync, fsyncSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { dirname, join, relative, isAbsolute, resolve } from 'node:path';
 import { homedir } from 'node:os';

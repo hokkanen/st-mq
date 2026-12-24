@@ -319,7 +319,7 @@ export async function main(mode, args, dependencies = {}) {
   if (!ownsDeploymentLock(ownedLock, runtime)) fail(`The installation lock at ${JSON.stringify(deploymentLockPath(ownedLock))} is not owned by this operation.`);
   let stage, switched = false, lifecycle = stopped ? 'Service confirmed stopped; no lifecycle commands requested.' : 'No lifecycle commands requested.', complete = false, phase = 'preflight';
   try {
-    let identity, previous;
+    let identity;
     const readyStandby = () => waitForSynchronizedStandby({ identity,
       timeoutSeconds: c.sync_timeout_seconds, clock, sleep, log, signal,
       verifyRunning: () => assertService(),
@@ -330,7 +330,6 @@ export async function main(mode, args, dependencies = {}) {
         else validateStandalone(await status(c, { signal }));
       }
       const installed = await validateInstalledRuntime(c, { source, run: command, unitPath, signal, state: stopped ? 'stopped' : 'running' });
-      previous = installed.release;
       await git(source, 'merge-base', '--is-ancestor', installed.revision, target);
     }
     phase = 'prepare'; log('Preparing the selected commit and frontend before changing the installed runtime…');

@@ -25,11 +25,11 @@ import { recordHeatPumpConfiguration, recordHeatPumpPowerCorrection } from './ch
 import { Recorder } from '../storage/recorder.js';
 import { createWriteScope } from '../storage/write-scope.js';
 import { VoltageEstimator, voltageTelemetryAt, validateVoltageState } from '../storage/voltage.js';
-import { LEARNING_ALGORITHM, LEARNING_WINDOW_MS, committedLearningSample, appendLearningRecord, replayLearningJournal as replayCommittedLearning, recordLearningContext, latestLearningControlContext, learningCheckpointDigest } from './committed-learning.js';
+import { LEARNING_ALGORITHM, LEARNING_WINDOW_MS, committedLearningSample, appendLearningRecord, replayLearningJournal as replayCommittedLearning, recordLearningContext, latestLearningControlContext } from './committed-learning.js';
 import { observationTimeAdmitted } from '../domain/time-evidence.js';
 import { addFireplace, removeFireplace, fireplaceView, fireplaceRevision, FireplaceRebuildManager } from './fireplace.js';
 import { fireplaceLearningContext, fireplaceWindowContext, withFireplaceInputs } from './fireplace-inputs.js';
-import { evaluateThermalModel, fireplaceEvidenceReady, fireplaceGainUncertainty } from '../control/adaptive-learning.js';
+import { evaluateThermalModel, fireplaceGainUncertainty } from '../control/adaptive-learning.js';
 import { fireplaceActive, fireplaceInfluence, FIREPLACE_HORIZON_MS } from '../domain/fireplace.js';
 import { goodQuality } from '../control/learning.js';
 import { validateSettings, CONTROL_DEFAULTS } from './config.js';
@@ -61,7 +61,7 @@ import { isGarageDoorSignal, confirmedGarageDoor } from '../garage/door-state.js
 import { HeatingExplorer, validateHeatingTrialState } from './heating-explorer.js';
 import { applyExplorerOverrides } from '../control/heating-explorer.js';
 import { heatingDemandHistory } from '../control/heating-trials.js';
-import { initialHomeState, homePlanningState } from '../domain/home-model.js';
+import { initialHomeState } from '../domain/home-model.js';
 
 const OBSERVATION_MAX_AGE_MS = OUTDOOR_MAX_AGE_MS;
 // Larger replaceable model caches are saved separately from the controller's
@@ -1619,7 +1619,7 @@ export class Engine {
       : manual?.confirmed && manual.at > (this.applied.at ?? 0) ? manual.phase : this.applied.phase;
     const manualLearning=this.store.getState(`manual-learning:${input}`);
     if(manualLearning&&manualLearning.phase!==currentPhase)this.finishManualLearning(now);
-    const { sample, equipment, radiation, weather } = controlObservations({ latest: source.latest, now, observations, outlook,
+    const { sample, equipment } = controlObservations({ latest: source.latest, now, observations, outlook,
       checkpoint, phase: currentPhase, roomBoostC: this.applied.roomBoostC ?? 0, config: this.control, h66 });
     const nativeReference=this.cycles.active()?.plan.equipment;
     if(currentPhase==='preheat'&&Number.isFinite(nativeReference?.normalSupplyC))equipment.normalSupplyC=nativeReference.normalSupplyC;

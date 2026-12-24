@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { yieldToController as yieldTurn } from './scheduler.js';
 import { storageStep } from '../storage/worker-admission.js';
 import { Store } from '../storage/store.js';
-import { RECOVERABLE_TABLES, recoveryRecordKey } from '../storage/schema.js';
+import { RECOVERABLE_TABLES } from '../storage/schema.js';
 import { selectedHistory, recoverySource, recoveryEvidenceVersion, recoveryCoverageEvidence } from './ledger.js';
 import { applyLearningRecord, sealLearningCheckpoint, learningVersion, LEARNING_ALGORITHM } from '../app/committed-learning.js';
 import { fireplaceLearningContext } from '../app/fireplace-inputs.js';

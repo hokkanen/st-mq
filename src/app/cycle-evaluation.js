@@ -18,10 +18,6 @@ const RECOVERY_MAX_COOLING_C = 0.15;
  * assessment prices the remaining difference. */
 export const RECOVERY_STORED_HEAT_GRACE_MS = 12 * HOUR;
 
-/** Recovery is stable while the room is not losing ground against the Normal
- * counterfactual. The room's lead over that reference is capped at the cooling
- * allowance, so a warmer house cooling towards Normal (for example a fading
- * fire) is not mistaken for an unfinished recovery. */
 /** The integral level below which recovery is still repaying a heat deficit.
  * Ordinary compressor cycling swings the integral down to the native start
  * threshold, so a deficit is measured beyond the deeper of the starting value
@@ -33,6 +29,10 @@ export function recoveryIntegralFloor(initialIntegral, compressorIntegralA1) {
   return normalFloor - RECOVERY_INTEGRAL_DROP;
 }
 
+/** Recovery is stable while the room is not losing ground against the Normal
+ * counterfactual. The room's lead over that reference is capped at the cooling
+ * allowance, so a warmer house cooling towards Normal (for example a fading
+ * fire) is not mistaken for an unfinished recovery. */
 export function recoveryConfirmation(cycle, { now, previousAt, settled, indoorLowerC, referenceIndoorC, integral }) {
   const previous = cycle.recoveryConfirmation;
   const floor = recoveryIntegralFloor(cycle.plan.initialState.integral, cycle.modelConfig?.compressorIntegralA1);

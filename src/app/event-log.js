@@ -4,7 +4,6 @@ import { GENERAL_EVENT_TYPES, presentGeneral, presentCharging, presentFirewood, 
 import { readChargingReportRemovals } from '../charging/session-diagnostics.js';
 
 export const EVENT_LOG_AREAS = Object.freeze(['all', 'home', 'charging', 'garage', 'caravan', 'system']);
-const SOURCES = ['event', 'firewood', 'sensor', 'charging'];
 const MAX_VISIBLE = 200, MAX_PAYLOAD = 8192, SENSOR_BOUND = 1024, REPORT_BOUND = 32, REPORT_SOURCE_BOUND = 256, CHARGING_ROW_BUDGET = 2048;
 const invalid = () => Object.assign(new TypeError('Choose supported event filters and a valid history page.'), { code: 'event_log_query_invalid', statusCode: 400 });
 export const changedEventLog = () => Object.assign(new Error('The recorded history changed. Refresh the event log before loading older entries.'), { code: 'event_log_context_changed', statusCode: 409 });

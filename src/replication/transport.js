@@ -1,10 +1,10 @@
 import { storageOperationHealth, observeStorageOperation } from '../storage/operation-health.js';
 import { spawn } from 'node:child_process';
 import { Worker } from 'node:worker_threads';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { join, isAbsolute, resolve, dirname, basename } from 'node:path';
-import { rm, readdir, open } from 'node:fs/promises';
+import { rm, readdir } from 'node:fs/promises';
 import { ownedDirectory, replicationError, syncDirectory } from './publication.js';
 import { sshOptions } from './ssh-options.js';
 import { databaseErrorDetails } from '../storage/database-errors.js';

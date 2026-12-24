@@ -5,7 +5,7 @@ import { initialAdaptiveModel, restoreAdaptiveCheckpoint, updateAdaptiveLearning
 import { auxiliaryPowerFromOutput } from '../domain/telemetry.js';
 import { CONTROL_DEFAULTS } from './config.js';
 import { fireplaceLearningContext, withFireplaceInputs, fireplaceEpisodeAffected, unchangedFireplacePrefix } from './fireplace-inputs.js';
-import { indoorWeights, SENSOR_SETTLING_MS } from '../domain/indoor-sensors.js';
+import { indoorWeights } from '../domain/indoor-sensors.js';
 import { lastIndoorReading, indoorReportCoverage } from './indoor-readings.js';
 import { sensorBoundaries, affectsThermalLearning, sensorLearningContext } from './sensor-inputs.js';
 import { withSensorMeasurements } from './sensor-samples.js';

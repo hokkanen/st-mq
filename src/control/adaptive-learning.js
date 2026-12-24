@@ -998,7 +998,6 @@ export function thermalErrorEnvelope(validation) {
     limitation: 'Sampled endpoints only; shorter unsupported horizons inherit a later bound plus the engineering floor, not measured support or between-sample guarantees' } : null;
 }
 
-/** Weight of the squared deviation from the starting estimates, in units of the starting value. */
 /** Learned thermal coefficients. The storage terms remain structural priors. */
 export const LEARNED_THERMAL_PARAMETERS = Object.freeze(['lossPerHour', 'hydronicCPerKwh', 'solarCPerHourPerKwM2', 'fireplaceCPerKg']);
 /** House loss and heat-pump response are positive scale factors whose

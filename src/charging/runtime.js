@@ -1,4 +1,4 @@
-import { chargingDefaults, mergeChargingSettings, chargingSettingsFromConfiguration, resolveChargingDeadline } from './settings.js';
+import { mergeChargingSettings, chargingSettingsFromConfiguration, resolveChargingDeadline } from './settings.js';
 import { acceptVehicleReading, bmwConsumedChargingAt, bmwHomeContext, bmwIdentityContextValid, connectionEvidenceStart, matchTeslaCurrent, teslaCurrentMeasurements, measuredChargingCurrent, bmwSessionMatchDetails, bmwSessionMatches, matchBmwControlledPause, pendingBmwControlledPause, pendingBmwSession, bmwDisconnectEvent, bmwReconnectEvent } from './vehicle.js';
 import { chargingConfiguration } from './config.js';
 import { TIME_ZONE } from '../domain/prices.js';
@@ -6,7 +6,7 @@ import { CHARGER_DEFINITIONS, buildCharger } from './model.js';
 import { forecastFixedPlans, currentChargingAllocation, committedChargingPeriods } from './planner.js';
 import { createChargingPlannerService } from './planner-service.js';
 import { chargingPlanValidUntil } from './planner-input.js';
-import { copyOwnedValue, immutableValue, isImmutableValue } from '../domain/immutable.js';
+import { copyOwnedValue, immutableValue } from '../domain/immutable.js';
 import { createRecordedChargingEnergyReader } from './energy-reader.js';
 import { chargingPlanInputsUnavailable, chargingServiceRelease } from './plan-inputs.js';
 import { backgroundPlanDeadline, economicPlanningState, economicPlanningChange, economicProgressChange, IMMINENT_PLAN_MS } from './replanning.js';

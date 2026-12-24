@@ -185,11 +185,6 @@ export function evaluateCycle(args) {
   return evaluateCyclePartition(args, null, false).result;
 }
 
-/** Price alternatives on the same integration tape. Otherwise a phase boundary
- * can change Normal's numerical trajectory and masquerade as heat savings.
- * The reference may carry a different observed state for full-cycle exposure.
- * `normalRuns` shares Normal forecasts between alternatives that differ only in
- * their schedule: the forecast then depends on nothing but the tape's cuts. */
 /** Phase hours covered by a learned response's training episodes. */
 const evidencedHours = estimate => Math.max(0, number(estimate?.maxDurationHours) ? estimate.maxDurationHours : 0,
   number(estimate?.minDurationHours) ? estimate.minDurationHours : 0);
@@ -225,6 +220,11 @@ function reductionCoastShare(model, treatmentKey) {
 }
 const hoursWithin = (from, to, start, end) => number(start) ? Math.max(0, Math.min(to, end) - Math.max(from, start)) / HOUR : 0;
 
+/** Price alternatives on the same integration tape. Otherwise a phase boundary
+ * can change Normal's numerical trajectory and masquerade as heat savings.
+ * The reference may carry a different observed state for full-cycle exposure.
+ * `normalRuns` shares Normal forecasts between alternatives that differ only in
+ * their schedule: the forecast then depends on nothing but the tape's cuts. */
 export function evaluateCyclePair(args, reference = null,
   { initialState = args.initialState, captureTrajectory = args.captureTrajectory, normalRuns = null } = {}) {
   const holdMinutes = args.config?.recoveryHoldMinutes ?? CONTROL_DEFAULTS.recoveryHoldMinutes;
@@ -601,8 +601,8 @@ function excessDiscomfort(prediction, referencePrediction) {
 }
 
 /** Shared selection, pending-plan and continuation comparison. Scenarios use
- * the same physical error on both independently simulated action paths. */
-/** `accepted` keeps a planned cycle until it is expected to lose at least the
+ * the same physical error on both independently simulated action paths.
+ * `accepted` keeps a planned cycle until it is expected to lose at least the
  * change margin, so noise around break-even cannot cancel and replan it. */
 export function economicAdmission({ prediction, referencePrediction, args, schedule, reference = null, settings = {}, continuing = false, accepted = false }) {
   heatingStrategy(settings.savingsStrategy);
@@ -1096,7 +1096,6 @@ export function chooseCycle({ now, observations, prices, forecast, checkpoint, s
     const expensiveOpportunity=chosen&&intervals.some(row=>row.end>chosen.schedule.reductionStart
       &&row.start<chosen.schedule.reductionEnd&&row.price>c.learningPriorityPriceCents);
     const small = candidates.filter(o => o.firstActionAt === now && o.duration <= trialMaximum
-
       && (!o.schedule.roomBoostC || o.schedule.preheatEnd-o.schedule.preheatStart<=trialPreheat*HOUR)
       && o.trialSafety.comfortSafe && !o.result.severe);
     for (const option of small) {

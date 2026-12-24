@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, rename, rm, lstat, cp, readdir, readFile } from 'node:fs/promises';
+import { rename, rm, lstat, cp, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { Resolver } from 'node:dns/promises';
 import { isIPv4 } from 'node:net';

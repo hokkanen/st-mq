@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { configurationSource } from '../app/config.js';
 import { inheritConfigurationSnapshot } from '../app/configuration-preview.js';
 import { startReplica } from '../app/replica.js';

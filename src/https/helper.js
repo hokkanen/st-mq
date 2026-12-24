@@ -1,10 +1,10 @@
 import { spawn } from 'node:child_process';
 import { request } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
-import { open, mkdir, lstat, chown, chmod, readFile, rm, readdir, writeFile } from 'node:fs/promises';
+import { open, mkdir, lstat, chown, chmod, readFile, rm, readdir } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { httpsError, privateDirectory, atomicJson, readJson, outsideCheckout } from './storage.js';
+import { httpsError, atomicJson, readJson, outsideCheckout } from './storage.js';
 import { helperAuthorizationUrl } from './authorization-url.js';
 import { isIPv4 } from 'node:net';
 
