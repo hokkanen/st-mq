@@ -83,8 +83,16 @@ the receiving computer opens one, so a slave shows replicated readings and never
 contacts the appliance. ST-MQ asks for a complete reply every 30 seconds and
 accepts the appliance's own change reports in between. A connection counts as
 working only after a complete reply, because the appliance accepts and then closes
-a second connection. A failed or silent connection withdraws every value and is
-retried after one second, extending to 30 seconds.
+a second connection. A lost connection is retried after one second, extending to
+30 seconds.
+
+The appliance sometimes closes a working connection and accepts a new one at
+once. After a working connection closes, the received values therefore stay for up
+to five seconds, always with their original clocks. A complete reply on the new
+connection continues the readings without a gap. Without one, every value is
+withdrawn, and recording resumes only after the feeds have been stable again.
+A command requested while no connection exists is not sent, then or later.
+A connection that leaves two queries unanswered withdraws every value at once.
 
 `identity` in the messages below is the lowercase SHA-256 digest of the device ID.
 The device ID, address and key never appear in messages, logs or the dashboard.
@@ -95,9 +103,14 @@ The application log records each change as `dehumidifier-connection` with a reas
 | --- | --- |
 | `connected` | A complete reply arrived. |
 | `connection-failed` | The address did not accept a connection. |
-| `disconnected` | An open connection closed. Without an earlier `connected`, another client may hold the appliance's only connection. |
+| `disconnected` | An open connection closed; `cause` tells how. Without an earlier `connected`, another client may hold the appliance's only connection. |
 | `no-reply` | The appliance did not answer usably. Check the local key, which changes when it is paired again. |
 | `subscription-failed` | The broker refused the command topics, so controls cannot work. Check the MQTT user's permissions. |
+
+The `cause` of `disconnected` is `closed-by-appliance` for an orderly close,
+`no-heartbeat-reply` when the connection was given up after an unanswered
+heartbeat, or the network error code. `ECONNRESET` is an abrupt close from the
+appliance's end of the connection.
 
 ## MQTT contract
 
@@ -154,8 +167,8 @@ Snapshots are published on every device report, every 30 seconds, on broker
 reconnection and in response to `/get`. Queries and periodic publications
 preserve the original clocks. Snapshots use QoS 1 with retention disabled and are
 not queued for an unavailable broker. `offline` is published when the appliance
-connection is unusable, and by the broker when ST-MQ disappears; an `online`
-marker never extends measurement freshness. Every required field still expires
+connection is unusable beyond the short reconnection above, and by the broker
+when ST-MQ disappears; an `online` marker never extends measurement freshness. Every required field still expires
 after the configured 180 seconds. Retained data alone cannot establish
 availability, and connection loss clears the earlier device observations.
 

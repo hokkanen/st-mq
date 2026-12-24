@@ -199,6 +199,10 @@ changes from published 0.9.5.
   first start repeats the power check and needs the target humidity and
   Automatic power choices once more. See
   [connecting the appliance](docs/caravan-dehumidifier.md#connecting-the-appliance).
+- When the Caravan dehumidifier closes its connection and accepts a new one within
+  five seconds, its readings and recording now continue. Such a one-second drop
+  previously caused a gap of about a minute. The log also tells how a connection
+  ended.
 - Chart activity rows end together at an orderly restart. H66 and garage
   heat-pump readings and garage door contacts record the stop as unavailable
   instead of staying covered until their freshness deadline, and the requested

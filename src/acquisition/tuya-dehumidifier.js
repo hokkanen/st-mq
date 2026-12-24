@@ -11,6 +11,9 @@ const PROTOCOL = '3.3';
 const COMMANDS = { status: 8, query: 10 };
 const POLL_MS = 30_000, REPLY_RETRY_MS = 2000, READBACK_MS = 1000, COMMAND_MAX_AGE_MS = 10_000, POWER_MAX_AGE_MS = 180_000;
 const RECONNECT_MS = [1000, 2000, 5000, 10_000, 30_000];
+// The appliance now and then closes a working connection and accepts a new one
+// at once. Received values keep their own clocks, so that alone withdraws none.
+const RECONNECT_GRACE_MS = 5000;
 const HUMIDITIES = [30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80];
 const FAN_SPEEDS = { low: 'low', mid: 'medium', high: 'high' };
 const FIELDS = {
@@ -35,22 +38,22 @@ export function startTuyaDehumidifier({ settings, equipment, connection, clock =
   const identity = createHash('sha256').update(settings.deviceId).digest('hex');
   const publication = { qos: 1, retain: false };
   let observations = {}, device = null, ready = false, polling = null, replies = 0, pollFailures = 0, readbackDue = false, lastRequestedAt = -Infinity;
-  let reconnects = 0, reconnectTimer = null, pollTimer = null, closed = false, reported = null;
+  let reconnects = 0, reconnectTimer = null, pollTimer = null, graceTimer = null, closed = false, reported = null;
   const client = connectMqtt(connection.address, { username: connection.user, password: connection.pw, reconnectPeriod: 5000,
     clean: true, connectTimeout: 10_000, queueQoSZero: false, resubscribe: false,
     will: { topic: availabilityTopic, payload: 'offline', ...publication } });
 
   const active = () => !closed && canControl();
   const available = () => ready && typeof observations.power?.value === 'string';
-  const report = status => {
+  const report = (status, cause) => {
     if (status === reported) return;
     reported = status;
-    log[status === 'connected' ? 'info' : 'warn']({ event: 'dehumidifier-connection', reason: status });
+    log[status === 'connected' ? 'info' : 'warn']({ event: 'dehumidifier-connection', reason: status, ...(cause ? { cause } : {}) });
   };
   // Disconnected clients would queue an old snapshot for a later connection.
   const publish = (topic, payload) => { if (client.connected) client.publish(topic, payload, publication, () => {}); };
   function publishSnapshot() {
-    if (!active()) return;
+    if (!active() || graceTimer) return;
     publish(availabilityTopic, available() ? 'online' : 'offline');
     if (!ready) return;
     const values = Object.fromEntries(Object.keys(FIELDS).map(field => [field, observations[field]?.value ?? null]));
@@ -71,16 +74,23 @@ export function startTuyaDehumidifier({ settings, equipment, connection, clock =
     for (const [field, { dp, read }] of Object.entries(FIELDS))
       if (Object.hasOwn(values, dp)) next[field] = { value: read(values[dp]), at };
     observations = next;
-    if (complete) { ready = true; replies++; pollFailures = 0; reconnects = 0; report('connected'); }
+    if (complete) { clearTimeout(graceTimer); graceTimer = null; ready = true; replies++; pollFailures = 0; reconnects = 0; report('connected'); }
     publishSnapshot();
   }
-  function drop(source, reason) {
+  function withdraw() {
+    clearTimeout(graceTimer); graceTimer = null; observations = {};
+    publishSnapshot();
+  }
+  function drop(source, reason, cause) {
     if (source !== device) return;
-    device = null; ready = false; observations = {}; polling = null; pollFailures = 0; readbackDue = false;
+    const interrupted = ready && reason === 'disconnected';
+    device = null; ready = false; polling = null; pollFailures = 0; readbackDue = false;
     clearTimeout(pollTimer);
     try { source?.disconnect(); } catch { /* A failed socket is already closed. */ }
-    if (!closed) report(reason);
-    publishSnapshot();
+    if (!closed) report(reason, cause);
+    if (interrupted) graceTimer = setTimeout(withdraw, RECONNECT_GRACE_MS);
+    // Failed attempts to reconnect neither end nor extend the time already allowed.
+    else if (closed || !graceTimer) withdraw();
     reopenAfter(RECONNECT_MS[Math.min(reconnects++, RECONNECT_MS.length - 1)]);
   }
   const reopenAfter = delay => { if (!closed) { clearTimeout(reconnectTimer); reconnectTimer = setTimeout(open, delay); } };
@@ -110,13 +120,21 @@ export function startTuyaDehumidifier({ settings, equipment, connection, clock =
     device = source;
     source.on('data', (payload, command) => receive(source, payload, command));
     source.on('dp-refresh', (payload, command) => receive(source, payload, command));
-    source.on('disconnected', () => drop(source, 'disconnected'));
+    // The library reports every end alike. Without a socket event it closed the
+    // connection itself, because a heartbeat was not answered.
+    let cause = 'no-heartbeat-reply';
+    source.on('disconnected', () => drop(source, 'disconnected', cause));
     // Damaged replies never reach the handlers above. The next poll decides
     // whether the connection still works.
     source.on('error', () => {});
     // An accepted socket is not yet a working connection: the appliance also
     // accepts and then closes a second one. Only a full reply makes it ready.
-    source.connect().then(() => { if (source === device) void poll(); }, () => drop(source, 'connection-failed'));
+    source.connect().then(() => {
+      if (source !== device) return;
+      source.client?.prependOnceListener('end', () => { cause = 'closed-by-appliance'; });
+      source.client?.prependOnceListener('error', error => { cause = /^E[A-Z]+$/.test(error?.code) ? error.code : 'socket-error'; });
+      void poll();
+    }, () => drop(source, 'connection-failed'));
   }
   function command(payload, packet) {
     if (packet?.retain || !active() || !available() || !device.isConnected() || payload.length > 1024) return;

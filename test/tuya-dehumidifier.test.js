@@ -92,7 +92,7 @@ test('a full reply publishes received values with their own clocks and never ret
     'Unsupported or omitted values are unknown');
 });
 
-test('only a full reply establishes a connection, and a lost one withdraws every value', async t => {
+test('only a full reply establishes a connection, and a lasting loss withdraws every value', async t => {
   const f = fixture(t, { reply: () => null });
   await flush();
   f.devices[0].emit('data', { devId: deviceId, dps: { 1: true } }, 8, 0);
@@ -106,17 +106,19 @@ test('only a full reply establishes a connection, and a lost one withdraws every
   assert.equal(f.last('availability'), 'online');
   assert.equal(f.devices.length, 1, 'One missed reply does not reconnect');
 
+  f.state.connect = async () => { throw new Error('refused'); };
   f.devices[0].disconnect();
-  assert.equal(f.last('availability'), 'offline');
+  await f.advance(1000); await f.advance(2000); await f.advance(1999);
+  assert.equal(f.devices.length, 3);
+  assert.equal(f.last('availability'), 'online', 'The time for reconnecting has not passed');
+  await f.advance(1);
+  assert.equal(f.last('availability'), 'offline', 'Failed attempts do not extend the time for reconnecting');
   const before = f.published.length;
   f.client.emit('message', `${prefix}/get`, Buffer.from('{}'), {});
   assert.deepEqual(f.published.slice(before).map(message => message.payload), ['offline'], 'An offline query publishes no old snapshot');
-  f.state.connect = async () => { throw new Error('refused'); };
-  await f.advance(1000); await f.advance(2000);
-  assert.equal(f.devices.length, 3);
   f.state.connect = async () => true;
   f.state.reply = () => ({ ...dps, 1: false });
-  await f.advance(5000);
+  await f.advance(3000);
   assert.deepEqual([f.devices.length, f.view().power, f.view().timestamp], [4, 'off', at + 10_000]);
 
   f.state.reply = () => null;
@@ -124,6 +126,39 @@ test('only a full reply establishes a connection, and a lost one withdraws every
   assert.equal(f.last('availability'), 'offline', 'Two missed replies end a silent connection');
   assert.equal(f.devices[3].up, false);
   assert.deepEqual([...new Set(f.logs.map(entry => entry.reason))], ['connected', 'disconnected', 'connection-failed', 'no-reply']);
+});
+
+test('a prompt reconnection keeps received values with their own clocks and a silent one does not', async t => {
+  const f = fixture(t);
+  await flush(); await f.advance(20_000);
+  const before = f.published.length;
+  f.devices[0].disconnect();
+  f.client.emit('message', `${prefix}/get`, Buffer.from('{}'), {});
+  await f.advance(999);
+  assert.equal(f.published.length, before, 'Nothing is reported while no connection exists');
+  f.state.reply = () => ({ ...dps, 1: false });
+  await f.advance(1);
+  assert.deepEqual(f.published.slice(before).map(message => message.topic), [`${prefix}/availability`, `${prefix}/state`]);
+  assert.deepEqual([f.last('availability'), f.view().power, f.view().fieldTimestamps.power], ['online', 'off', at + 21_000],
+    'Only the new reply renews a value');
+  await f.advance(5000);
+  assert.equal(f.last('availability'), 'online');
+
+  f.state.reply = () => null;
+  f.devices[1].disconnect();
+  await f.advance(1000);
+  assert.equal(f.devices[2].up, true);
+  await f.advance(4000);
+  assert.equal(f.last('availability'), 'offline', 'An open connection without a reply does not count');
+
+  f.state.reply = () => ({ ...dps });
+  await f.advance(10_000);
+  assert.equal(f.last('availability'), 'online');
+  f.devices.at(-1).disconnect(); f.bridge.revoke();
+  assert.equal(f.last('availability'), 'offline', 'A closing controller withdraws at once');
+  const closed = f.published.length;
+  await f.advance(10_000);
+  assert.equal(f.published.length, closed);
 });
 
 test('commands apply one supported setting once, before their deadline', async t => {
@@ -251,7 +286,10 @@ test('the equipment reader accepts readings, commands and withdrawal through the
   await reader.equipment.setDehumidifier({ deviceId: row.id, setting: 'fanSpeed', value: 'high' });
   await until(() => view().dehumidifier.state.fanSpeed === 'high');
   assert.deepEqual(sent, [[4, 'high']]);
-  now += 1000; device.disconnect();
+  now += 1000; const interrupted = device; device.disconnect();
+  await until(() => device !== interrupted);
+  assert.equal(view().available, true, 'A prompt reconnection loses no reading');
+  bridge.revoke();
   await until(() => !view().available);
 });
 
@@ -275,9 +313,9 @@ test('the pinned library exchanges verified local messages and rejects damaged r
   t.after(() => { for (const socket of sockets) socket.destroy(); server.close(); });
   const { default: TuyaDevice } = await import('tuyapi');
   const client = Object.assign(new EventEmitter(), { connected: true, subscribe() {}, end: (_force, _options, done) => done(),
-    publish: (topic, payload) => { views.push([topic, payload]); } });
+    publish: (topic, payload) => { views.push([topic, payload]); } }), logs = [];
   const bridge = startTuyaDehumidifier({ settings: { ...tuyaConfiguration(input, equipment), address: '127.0.0.1' }, equipment,
-    connection: {}, connectMqtt: () => client, log: { info() {}, warn() {} },
+    connection: {}, connectMqtt: () => client, log: { info: row => logs.push(row), warn: row => logs.push(row) },
     createDevice: options => new TuyaDevice({ ...options, port: server.address().port }) });
   t.after(() => bridge.close());
   const state = () => JSON.parse(views.findLast(([topic]) => topic === `${prefix}/state`)?.[1] ?? '{}');
@@ -295,4 +333,12 @@ test('the pinned library exchanges verified local messages and rejects damaged r
   damage = false;
   for (const socket of sockets) send(socket, 8, { 1: false });
   await until(() => state().power === 'off');
+  for (const [end, cause] of [[socket => socket.end(), 'closed-by-appliance'], [socket => socket.resetAndDestroy(), 'ECONNRESET']]) {
+    const count = logs.length;
+    for (const socket of sockets) end(socket);
+    await until(() => logs.length === count + 2);
+    assert.deepEqual(logs.slice(count), [{ event: 'dehumidifier-connection', reason: 'disconnected', cause },
+      { event: 'dehumidifier-connection', reason: 'connected' }]);
+  }
+  assert.equal(views.some(([topic, payload]) => topic === `${prefix}/availability` && payload === 'offline'), false);
 });
