@@ -109,7 +109,7 @@ windows, preserving gaps when a participating room lacks report coverage. The
 current report-coverage rule rejects an interval containing a
 report outage even if a sensor recovers before its endpoint. Fixed weights never
 redistribute to the remaining rooms. Missing coverage makes the measured average unavailable. A separate, explicitly
-identified control estimate may bridge one unavailable room as described below;
+identified control estimate may bridge one or two unavailable rooms as described below;
 ordinary heating remains available. Other missing
 learning inputs do not hide an otherwise known indoor average. Supported journal
 history retains its recorded membership and weights instead of being recalculated
@@ -147,7 +147,7 @@ not recorded instead of guessing.
 
 | Input | Availability rule | Warning or learning effect |
 | --- | --- | --- |
-| Periodic indoor MQTT | 70-minute reporting interval plus five-minute grace by default | At expiry or on an explicit acquisition failure, the measured average is unavailable. A bounded one-room estimate may support control. Missing temperatures contribute no learning observations. See [short gaps during cycles](#one-missing-room). |
+| Periodic indoor MQTT | 70-minute reporting interval plus five-minute grace by default | At expiry or on an explicit acquisition failure, the measured average is unavailable. A bounded room estimate may support control. Missing temperatures contribute no learning observations. See [short gaps during cycles](#missing-rooms). |
 | Garage probe history | Two minutes after the last genuine Shelly or MQTT report; direct Shelly is polled every 30 seconds | At expiry the reading becomes unavailable and the chart has a gap. The pump's local BTHome regulation has its own evidence path and timeout; see [Garage control](garage.md). |
 | Indoor without a periodic contract | Keep the last genuine valid value until replaced or excluded by a sensor change | Set the reporting interval to zero to use this policy. The default indoor sensor setup uses periodic reports. |
 | H66 equipment (outdoor register excluded from weather selection/history) | Five-minute source validity for equipment diagnostics | A stricter live transport/readback gate can reject sooner, and its actual limit is displayed. It cannot extend the source-validity limit. |
@@ -295,15 +295,16 @@ configured comfort limits immediately. There is no separate startup temperature
 cap. Reference quality remains visible; actual equipment readiness, current
 measurements and configured comfort checks still apply.
 
-## One missing room
+## Missing rooms
 
-One unavailable participating room can be estimated only when two other
-participating rooms have fresh valid evidence and a complete common baseline is
-available from the preceding 72 hours. Keep the original weights and use:
+One or two unavailable rooms of the three can be estimated while at least one
+participating room has fresh valid evidence and a complete common baseline is
+available. The baseline can be 14 days old while the working rooms carry at least
+half of the configured weight, otherwise 72 hours. Keep the original weights and use:
 
 `missing room estimate = last baseline reading + remaining rooms' weighted average change`
 
-This retains the missing room's usual offset while following observed whole-house
+This retains each missing room's usual offset while following observed whole-house
 movement. Estimates never support another estimate. A sensor-change boundary,
 changed membership or weight, or insufficient supporting evidence prevents
 this fallback. Invalid readings cannot supply its baseline or fresh supporting
@@ -311,25 +312,30 @@ measurements. Actual readings replace the estimate immediately when the sensor
 returns. A local thermostat change or open window in the missing room is invisible;
 the surviving sensors temporarily have more influence over estimated movement.
 
-The extra allowance on the overall average is the missing room's normalized
+The extra allowance on the overall average is the missing rooms' normalized
 weight multiplied by `0.3°C + 0.02°C × elapsed hours + surviving-room disagreement`.
 Disagreement is the absolute difference between the two surviving rooms' changes
-since the baseline. It grows with the forecast horizon too. The 72-hour baseline
-expiry remains fixed across repeated use and restart. These are engineering
-allowances, not statistically calibrated confidence bounds. Planning and live
-limits account for the allowance. Forecast recovery compares two paths that share
-it, so it cancels there; it still requires the allowance to be available. Measured
-recovery and new learning trials require a measured
-average. If the available
-comfort margin cannot absorb it, ordinary native heating remains available.
+since the baseline. With a single surviving room nothing confirms its movement, so
+its whole change counts as disagreement. The allowance grows with the forecast
+horizon too; elapsed time adds nothing beyond 72 hours. The baseline expiry
+remains fixed across repeated use and restart. These are engineering allowances, not statistically calibrated confidence bounds. The allowance is shown
+with the forecast but does not narrow the comfort limits: missing rooms neither
+block nor shorten a savings cycle. Planning, the live stops and the release of
+backup heat during recovery all compare the estimated average itself with their
+limits. Without any surviving room there is no estimate: an accepted cycle
+continues on its calculated temperature and no new one is planned. Forecast
+recovery compares two paths that share the allowance, so it cancels there. Planning still requires the allowance to be
+available, so a cycle cannot outlast the estimate. Measured
+recovery and new learning trials require a measured average.
 There is no guarantee of indefinite optimization with a failed sensor. A separate
 runtime thermal state can continue the heat-reserve forecast from the last
 measured state only with continuously covered actual equipment/weather inputs.
-Missing thermal-input coverage selects Normal; inferred room temperatures never
+Without that coverage a running cycle keeps its calculated state; otherwise planning
+restarts from the stored heat ordinary heating implies. Inferred room temperatures never
 become fitted state or learning observations.
 
 The measured indoor average remains unavailable during the gap. The estimate is
-identified as **Partly estimated** with the missing room and baseline time. It
+identified as **Partly estimated** with the missing rooms and baseline time. It
 cannot train thermal coefficients or the comfort reference, score observed
 prediction validation, or fill recorded temperature history. Individual room
 readings retain their original timestamps and unavailable status. Restart does not

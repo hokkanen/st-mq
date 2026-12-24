@@ -126,13 +126,17 @@ test('Home decision summaries distinguish trial budgets, configured ceilings and
 
 test('partly estimated indoor display never changes the measured average or room readings', () => {
   const status = { observations: { indoor: { value: null, stale: true }, bedroom: { value: 19, observedAt: 100 },
-    indoorControl: { value: 20.4, estimated: true, stale: false, estimatedSensor: 'bedroom_temperature', uncertaintyC: 0.2, anchorAt: 100 } } };
+    indoorControl: { value: 20.4, estimated: true, stale: false, estimatedSensors: ['bedroom_temperature'], uncertaintyC: 0.2, anchorAt: 100 } } };
   const before = structuredClone(status);
   const display = homeIndoorEstimate(status, { formatTime: () => '10:00' });
   assert.equal(display.label, '20.4 °C');
   assert.equal(display.note, 'Partly estimated · Bedroom');
   assert.match(display.detail, /±0.20 °C.*10:00.*learning and recorded measured temperatures retain the gap/);
   assert.deepEqual(status, before);
+  status.observations.indoorControl.estimatedSensors = ['indoor_temperature', 'bedroom_temperature'];
+  const two = homeIndoorEstimate(status);
+  assert.equal(two.note, 'Partly estimated · Upstairs and Bedroom');
+  assert.match(two.detail, /^Upstairs and Bedroom are unavailable\. Their temperature movement is estimated from the other room while/);
   assert.equal(homeIndoorEstimate({}), null);
   assert.equal(homeIndoorEstimate({ observations: { indoorControl: { value: 20, estimated: false } } }), null);
   assert.equal(homeIndoorEstimate({ observations: { indoorControl: { value: 20, estimated: true, stale: true } } }), null);

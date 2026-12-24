@@ -148,11 +148,12 @@ independent evidence of improved predictive performance.
 The slow-state topology and constants still need house-specific validation.
 Comfort checks use only the same fixed indoor average as the model, with one
 continuously learned normal reference. There are no fitted room models or individual
-room vetoes. A one-room control estimate follows remaining-room movement from a
+room vetoes. A control estimate for missing rooms follows remaining-room movement from a
 complete baseline with extra uncertainty; it cannot supply training or measured
 validation outcomes. A separate runtime heat-reserve state can advance during
-that estimate only through continuously covered actual equipment inputs; input
-gaps select Normal. A cycle with missing measured indoor outcomes remains
+that estimate only through continuously covered actual equipment inputs; after an
+input gap with no cycle running it restarts from the stored heat that ordinary
+heating implies. A cycle with missing measured indoor outcomes remains
 unassessed even if its control recovery finishes. Automatic preheat requires observed and projected
 source-map supply inside the provisional 30–50 °C range; B0 reference data do not
 make a missing live brine reading known. The fixed future-supply assumption is

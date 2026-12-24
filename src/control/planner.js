@@ -84,14 +84,15 @@ export function recoveryPolicy({ now, reductionEnd, indoorC, targetC, indoorTren
   const recoveryHoldUntil = number(holdUntil) ? holdUntil : reductionEnd + c.recoveryHoldMinutes * 60_000;
   const recoveryHoldActive = now >= reductionEnd && now < recoveryHoldUntil;
   const occupied = occupancy.mode !== 'away' || number(at(occupancy.returnAt)) && at(occupancy.returnAt) <= now + HOUR;
-  const uncertaintyC = indoorUncertaintyAt(equipment, 0, now);
-  const conservativeIndoorC = indoorC - uncertaintyC;
+  // The estimate itself meets the margin; its allowance must not price native
+  // backup heat into a cycle only because a room sensor is missing.
+  const estimateUsable = indoorUncertaintyAt(equipment, 0, now) !== null;
   const reason = !recoveryHoldActive ? 'recovery-hold-ended'
     : !c.recoveryCompressorOnly ? 'native-recovery-configured' : forced ? 'control-or-comfort-fallback'
     : fallbackAt !== null ? 'native-recovery-fallback-latched'
-      : !number(indoorC) || !number(targetC) || uncertaintyC === null ? null
-            : occupied && (conservativeIndoorC <= targetC - c.recoveryComfortMarginC
-              || number(indoorTrendCPerHour) && conservativeIndoorC + Math.min(0, indoorTrendCPerHour) * 0.5 <= targetC - c.recoveryComfortMarginC)
+      : !number(indoorC) || !number(targetC) || !estimateUsable ? null
+            : occupied && (indoorC <= targetC - c.recoveryComfortMarginC
+              || number(indoorTrendCPerHour) && indoorC + Math.min(0, indoorTrendCPerHour) * 0.5 <= targetC - c.recoveryComfortMarginC)
               ? 'recovery-comfort-margin' : null;
   return { recoveryHoldActive, recoveryHoldUntil, recoveryCompressorOnly: reason === null && retainedCompressorOnly,
     recoveryFallbackReason: reason };
@@ -522,17 +523,18 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
           // against the limit it pushes towards, and against any limit the
           // predicted room temperature moves towards relative to Normal. An
           // excursion Normal operation would share is not caused by the action.
-          // The hard limits apply to the predicted path widened by the indoor
-          // source uncertainty. Model error is not added here: the delivered-heat
-          // guard re-predicts from each fresh measurement and ends the treatment
-          // before its own stop path crosses a limit. Model error widens the
-          // economic stress scenarios and the reported envelope instead.
+          // The hard limits apply to the predicted path. Neither model error nor
+          // the allowance of a missing room's estimate is added here: the
+          // delivered-heat guard re-predicts from each fresh indoor average and
+          // ends the treatment before its own stop path crosses a limit. Both
+          // widen the reported envelope, and model error the economic stress
+          // scenarios. An estimate without an allowance is still refused.
           const actionDeltaC = state.indoorC - nativeState.indoorC;
-          if ((phase !== 'preheat' || actionDeltaC < 0) && state.indoorC - sourceUncertaintyC < lower) {
-            severe = true; violation('indoor-drop-limit', end, state.indoorC - sourceUncertaintyC, lower, lower - state.indoorC + sourceUncertaintyC);
+          if ((phase !== 'preheat' || actionDeltaC < 0) && state.indoorC < lower) {
+            severe = true; violation('indoor-drop-limit', end, state.indoorC, lower, lower - state.indoorC);
           }
-          if ((phase === 'preheat' || actionDeltaC > 0) && state.indoorC + sourceUncertaintyC > upper) {
-            severe = true; violation('indoor-rise-limit', end, state.indoorC + sourceUncertaintyC, upper, state.indoorC + sourceUncertaintyC - upper);
+          if ((phase === 'preheat' || actionDeltaC > 0) && state.indoorC > upper) {
+            severe = true; violation('indoor-rise-limit', end, state.indoorC, upper, state.indoorC - upper);
           }
         }
       }
@@ -725,7 +727,7 @@ export function trialEnvelope({ schedule, initialState, targetC, intervals, mode
       const endLimit = Math.max(minimumEnd, Math.max(start, schedule.preheatEnd) + Math.min(48, Math.max(2, 2 * slowHours)) * HOUR);
       const initialSourceUncertaintyC = indoorUncertaintyAt(equipment,0,start);
       if (occupancy.mode !== 'away' && (!number(initialState.indoorC) || initialSourceUncertaintyC === null
-        || initialState.indoorC + 0.15 + initialSourceUncertaintyC > targetC + maxRiseC)) {
+        || initialState.indoorC + 0.15 > targetC + maxRiseC)) {
         hotSafe = false; hotStressReason = 'preheat-stress-indoor-upper-limit';
       }
       for (const interval of intervals) {
@@ -761,7 +763,7 @@ export function trialEnvelope({ schedule, initialState, targetC, intervals, mode
           if (hotSourceUncertaintyC === null) {
             hotSafe = false; hotStressReason = 'preheat-stress-indoor-estimate-unavailable';
           } else if (occupiedAt && (!number(stressed.indoorC)
-            || stressed.indoorC + 0.15 + hotSourceUncertaintyC > targetC + maxRiseC)) {
+            || stressed.indoorC + 0.15 > targetC + maxRiseC)) {
             hotSafe = false; hotStressReason = 'preheat-stress-indoor-upper-limit';
           }
           cursor = stepEnd;

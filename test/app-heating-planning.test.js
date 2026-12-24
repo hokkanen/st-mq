@@ -176,6 +176,22 @@ test('a planned cycle is searched again every fifteen minutes and moves when a b
   assert.equal(better.plan.generatedAt, fresh.now);
 });
 
+test('a missing room neither shortens a planned reduction nor moves it back and forth', () => {
+  const input = heatingExplorerFixture({ hours: 24 }); peak(input, 8);
+  const accepted = chooseCycle(input).plan, end = accepted.schedule.reductionEnd;
+  // Place the comfort limit just below the coldest point of the measured plan.
+  const coldest = Math.min(...accepted.prediction.trajectory.map(row => row.indoorC));
+  input.settings.comfort.maxDropC = accepted.targetC - coldest + .05;
+  const measured = chooseCycle(input).plan;
+  const estimated = { ...input, equipment: { ...input.equipment, indoorEstimated: true, indoorUncertaintyC: .3,
+    indoorUncertaintyGrowthCPerHour: .01, indoorEstimateValidUntil: input.now + 70 * 3_600_000 } };
+  assert.deepEqual(chooseCycle(estimated).plan?.schedule, measured.schedule);
+  assert.deepEqual(chooseCycle({ ...estimated, incumbentPlan: measured }).plan?.schedule, measured.schedule);
+  // The estimate still ends: a cycle that outlasts it is not planned.
+  assert.equal(chooseCycle({ ...estimated, equipment: { ...estimated.equipment, indoorEstimateValidUntil: input.now } }).plan, null);
+  assert.ok(end > input.now);
+});
+
 test('a planned cycle is withdrawn only when a complete search finds none worthwhile', async t => {
   const r = rig(t); peak(r.input, 8);
   const accepted = chooseCycle(r.input).plan;

@@ -78,6 +78,8 @@ function manualHeatingHeld(executor, native, pause, now) {
     && (!native?.pauseId || native.pauseId === pauseIdentity(pause))
     && activeDeadline(pause.expiresAt, now));
 }
+const rescheduleReason = (previous, schedule) => previous.reductionEnd === schedule.reductionEnd
+  ? 'remaining-preheat-rescheduled' : 'reduction-end-rescheduled';
 const WEATHER_SOURCES = ['fmi', 'openmeteo'];
 const OUTDOOR_SOURCES = [...WEATHER_SOURCES];
 const PROVIDER_OBSERVATION_SOURCES = ['easee', ...WEATHER_SOURCES];
@@ -1700,7 +1702,7 @@ export class Engine {
     Object.assign(cycleSample, { priceCents: price?.allInCentsPerKWh ?? null, priceStart: price?.start, priceEnd: price?.end });
     cycleSample.priceIntervals = outlook.prices.map(row => ({ start:row.start,end:row.end,price:row.allInCentsPerKWh }));
     const runtimeThermal = indoorControlState({ previous: previousControlState, checkpoint,
-      sample: cycleSample, observation: observations.indoorControl, now,
+      sample: cycleSample, observation: observations.indoorControl, now, restart: !this.cycles.active(),
       identity: this.store.getState(`indoor-control-anchor:${input}`)?.signature ?? null });
     this.store.setState(controlStateKey, runtimeThermal);
     const planningState = runtimeThermal?.state ?? (observations.indoorControl.estimated ? null
@@ -1778,11 +1780,10 @@ export class Engine {
     if (override && !reviewedCycle && this.cycles.active()) this.cycles.cancel(now, 'price-control-paused');
     let cycle = this.cycles.active(), decision;
     const controlView = { ...observations, indoor: observations.indoorControl };
-    const sourceUncertainty = equipment.indoorUncertaintyC;
     const comfortDropC = settings.comfort.maxDropC;
     const accepted = cycle?.plan ?? this.pendingPlan;
     const coldComfortLimited = !accepted && settings.occupancy.mode === 'occupied' && Number.isFinite(targetC)
-      && Number.isFinite(sample.indoorC) && sample.indoorC - sourceUncertainty <= targetC - comfortDropC;
+      && Number.isFinite(sample.indoorC) && sample.indoorC <= targetC - comfortDropC;
     const forceNormal = holdManualSettings ? 'manual-heating-override' : override && !reviewedCycle ? 'heating-paused'
       : accepted && equipment.externalChangeRevision > (accepted.equipment?.externalChangeRevision ?? 0)
         ? 'native-settings-changed'
@@ -1839,9 +1840,10 @@ export class Engine {
           if (scopedTrial) this.heatingExplorer.finish('cancelled', 'ending-cycle-costs-less');
           this.pendingPlan = null;
         } else if (comparison && JSON.stringify(schedule) !== JSON.stringify(comparison.schedule)) {
+          const previous = schedule;
           schedule = comparison.schedule;
           this.pendingPlan = { ...pending, executionSchedule: schedule };
-          this.store.event('heating-plan-adjusted', { reason: 'remaining-preheat-rescheduled', schedule, comparison }, now);
+          this.store.event('heating-plan-adjusted', { reason: rescheduleReason(previous, schedule), previous, schedule, comparison }, now);
         }
         if (this.pendingPlan) {
           const { phase, reason: held } = scheduledHeatingPhase(args, schedule);
@@ -2174,7 +2176,7 @@ export class Engine {
           this.cycles.revise(schedule, now, 'ending-cycle-costs-less', comparison);
           reasons = ['ending-cycle-costs-less'];
         } else if (JSON.stringify(schedule) !== JSON.stringify(comparison.schedule)) {
-          const reason = comparison.schedule.reductionEnd === schedule.reductionEnd ? 'remaining-preheat-rescheduled' : 'reduction-end-rescheduled';
+          const reason = rescheduleReason(schedule, comparison.schedule);
           schedule = comparison.schedule;
           this.cycles.revise(schedule, now, reason, comparison);
           reasons = [reason];

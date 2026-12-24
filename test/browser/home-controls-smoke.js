@@ -142,7 +142,7 @@ try {
       if (homeFixture.estimatedIndoor) {
         status.observations.indoor = { value: null, stale: true };
         status.observations.indoorControl = { value: 20.4, stale: false, estimated: true,
-          estimatedSensor: 'bedroom_temperature', anchorAt: status.now - 3_600_000, uncertaintyC: .16 };
+          estimatedSensors: ['bedroom_temperature'], anchorAt: status.now - 3_600_000, uncertaintyC: .16 };
       }
       status.override = homeFixture.paused ? { expiresAt: homeFixture.pauseEnd === undefined ? status.now + 3_600_000 : homeFixture.pauseEnd } : null;
       status.decision.manualHold = homeFixture.paused

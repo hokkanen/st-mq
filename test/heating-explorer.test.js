@@ -510,7 +510,7 @@ test('explorer worker executes the pure API and reports strict validation errors
   assert.equal(rejected.id, 2); assert.equal(rejected.error.name, 'TypeError');
 });
 
-test('a supported sensor estimate retains bounded economic operation and current uncertainty revalidates the plan', () => {
+test('a supported sensor estimate retains bounded economic operation whatever its allowance until it expires', () => {
   const input = heatingExplorerFixture();
   Object.assign(input.equipment, { indoorEstimated: true, indoorUncertaintyC: .1,
     indoorUncertaintyGrowthCPerHour: .005, indoorEstimateValidUntil: input.now + 72 * HOUR });
@@ -525,10 +525,8 @@ test('a supported sensor estimate retains bounded economic operation and current
   assert.equal(result.indoorInput.estimateValidUntil, input.equipment.indoorEstimateValidUntil);
   assert.equal(result.current.trajectory[0].uncertaintyC, .1);
   assert.equal(revalidatePlan({ ...input, plan: decision.plan }).valid, true);
-  const rejected = revalidatePlan({ ...input, plan: decision.plan,
-    equipment: { ...input.equipment, indoorUncertaintyC: 3 } });
-  assert.equal(rejected.valid, false);
-  assert.equal(rejected.reason, 'scheduled-cycle-no-longer-admissible');
+  assert.equal(revalidatePlan({ ...input, plan: decision.plan,
+    equipment: { ...input.equipment, indoorUncertaintyC: 3 } }).valid, true);
   const expired = revalidatePlan({ ...input, plan: decision.plan,
     equipment: { ...input.equipment, indoorEstimateValidUntil: input.now } });
   assert.equal(expired.valid, false);

@@ -384,7 +384,7 @@ export class CycleTracker {
         priceBasis: currentQuote ? 'applicable-observed-quote' : frozen ? 'frozen-published-price' : 'missing',
         phase, temperatureAvailable, indoorC: end === now ? measuredIndoorEndpoint(sample) ?? null : null, powerKw: values.powerKw, eligible,
         ...(controlIndoor?.estimated ? { indoorControlEstimate: { value: controlIndoor.value, uncertaintyC: controlIndoor.uncertaintyC,
-          anchorAt: controlIndoor.anchorAt, estimatedSensor: controlIndoor.estimatedSensor } } : {}),
+          anchorAt: controlIndoor.anchorAt, estimatedSensors: controlIndoor.estimatedSensors } } : {}),
         thermalCompressorDuty:values.thermalCompressorDuty??null,thermalAuxKw:values.thermalAuxKw??null,
         compressorDuty:values.compressorDuty??null,auxKw:values.auxKw??null,
         roomBoostC: values.roomBoostC ?? 0,

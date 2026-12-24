@@ -121,12 +121,14 @@ export function renderHomePolicy(document, status) {
 export function homeIndoorEstimate(status = {}, { formatTime = value => new Date(value).toLocaleString('en-GB', { timeZone: 'Europe/Helsinki' }) } = {}) {
   const reading = status.observations?.indoorControl;
   if (reading?.estimated !== true || reading.stale || !Number.isFinite(reading.value)) return null;
-  const sensor = ({ indoor_temperature: 'Upstairs', downstairs_temperature: 'Downstairs', bedroom_temperature: 'Bedroom' })[reading.estimatedSensor] ?? 'One room';
+  const names = { indoor_temperature: 'Upstairs', downstairs_temperature: 'Downstairs', bedroom_temperature: 'Bedroom' };
+  const missing = (reading.estimatedSensors ?? []).map(sensor => names[sensor] ?? 'One room');
+  const rooms = missing.join(' and ') || 'One room', several = missing.length > 1;
   const uncertainty = Number.isFinite(reading.uncertaintyC) ? ` Extra average-temperature allowance: ±${reading.uncertaintyC.toFixed(2)} °C.` : '';
   const anchor = Number.isFinite(reading.anchorAt) ? ` Last complete baseline: ${formatTime(reading.anchorAt)}.` : '';
   return { reading, usable: true, attention: true, label: `${reading.value.toFixed(1)} °C`,
-    note: `Partly estimated · ${sensor}`,
-    detail: `${sensor} is unavailable. Its temperature movement is estimated from the other rooms while keeping the configured weights.${uncertainty}${anchor} This estimate supports bounded control; learning and recorded measured temperatures retain the gap.` };
+    note: `Partly estimated · ${rooms}`,
+    detail: `${rooms} ${several ? 'are' : 'is'} unavailable. ${several ? 'Their' : 'Its'} temperature movement is estimated from the other ${several ? 'room' : 'rooms'} while keeping the configured weights.${uncertainty}${anchor} This estimate supports bounded control; learning and recorded measured temperatures retain the gap.` };
 }
 
 /** The published learned reference remains available while planning is pending. */

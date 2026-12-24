@@ -164,7 +164,7 @@ indoor average. Default weights are Bedroom 50%, Downstairs 25% and Upstairs 25%
 forecast checks, discomfort costs and recovery use this same average. Individual
 rooms remain visible but have no separate learned reference or veto. See
 [indoor temperatures](temperature-sensors.md) for source evidence, the bounded
-one-room control estimate and sensor changes in **Average indoor** input details.
+room control estimate and sensor changes in **Average indoor** input details.
 Requested phase, ROOM boost and comfort target describe control context; they do
 not create a direct heat credit. The **Model inputs · Calculated** axes retain the
 indoor endpoint, original source inputs and control context exactly as saved in the
@@ -463,7 +463,7 @@ sample gaps longer than the H66 freshness limit break the low-reading streak.
 The planner uses the same weighted indoor
 average for prediction, limits and discomfort in every path, including bounded
 trials and recovery. Individual rooms have no automatic veto. An admitted
-one-room estimate adds its uncertainty to control and forecasts, and cannot start
+room estimate adds its uncertainty to the forecast range only, and cannot start
 a new learning trial. Configuration changes use **Apply
 configuration**. No strategy promises an annual savings percentage.
 

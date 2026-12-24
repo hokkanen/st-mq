@@ -4,10 +4,21 @@ import { initialHomeState } from '../domain/home-model.js';
 
 const HOUR = 3_600_000;
 const finite = Number.isFinite;
-/** Runtime prediction only: this state never enters the learning checkpoint. */
-export function indoorControlState({ previous, checkpoint, sample, observation, identity, now }) {
+/** Runtime prediction only: this state never enters the learning checkpoint.
+ * After an input gap, a missing room must not hold planning back until every
+ * sensor returns. With no cycle running, restart from the stored heat that
+ * ordinary heating implies, as a measured average without a usable state does. */
+export function indoorControlState({ restart = false, ...input }) {
+  const continued = continuedControlState(input);
+  if (continued || !restart || !input.observation?.estimated || input.observation.stale || !finite(input.observation.value)) return continued;
+  return { signature: stateSignature(input), at: input.now, measuredStateAt: null, estimated: true,
+    state: initialHomeState(input.checkpoint.model, input.observation.value, input.sample.outdoorC, input.sample.solarRadiationWm2) };
+}
+const stateSignature = ({ identity, checkpoint: { model } }) =>
+  JSON.stringify([identity, model.parameters, model.floor, model.initialModel]);
+function continuedControlState({ previous, checkpoint, sample, observation, identity, now }) {
   if (!observation || observation.stale || !finite(observation.value)) return null;
-  const signature = JSON.stringify([identity, checkpoint.model.parameters, checkpoint.model.floor, checkpoint.model.initialModel]);
+  const signature = stateSignature({ identity, checkpoint });
   let state, cursor, measuredStateAt;
   if (!observation.estimated) {
     const observedAt = Date.parse(checkpoint.state?.observedAt);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { indoorControl, INDOOR_ESTIMATE_MAX_AGE_MS } from '../src/domain/indoor-control.js';
+import { indoorControl, INDOOR_ESTIMATE_MAX_AGE_MS, INDOOR_ESTIMATE_MAJORITY_MAX_AGE_MS } from '../src/domain/indoor-control.js';
 import { indoorControlState } from '../src/app/indoor-control-state.js';
 import { initialAdaptiveModel } from '../src/control/adaptive-learning.js';
 import { Store } from '../src/storage/store.js';
@@ -30,12 +30,12 @@ test('missing bedroom follows the two surviving rooms while the original 50/25/2
   const before = structuredClone({ current, anchor });
   const result = indoorControl(current, config, at, anchor, identity);
   assert.equal(result.observation.estimated, true);
-  assert.equal(result.observation.estimatedSensor, 'bedroom_temperature');
-  near(result.observation.estimatedValueC, 19.4);
+  assert.deepEqual(result.observation.estimatedSensors, ['bedroom_temperature']);
+  near(result.observation.estimatedValuesC.bedroom_temperature, 19.4);
   near(result.observation.value, 20.65);
   assert.deepEqual(result.observation.weights, { indoor_temperature: .25, downstairs_temperature: .25, bedroom_temperature: .5 });
   near(result.observation.uncertaintyC, .16);
-  assert.equal(result.observation.estimatedSourceObservedAt, now);
+  assert.equal(result.observation.anchorAt, now);
   assert.equal(result.observation.observedAt, at);
   assert.deepEqual({ current, anchor }, before);
 });
@@ -47,7 +47,7 @@ test('losing a 25% room carries less source uncertainty than losing bedroom', ()
   current.bedroom_temperature.value = 19.4;
   current.downstairs_temperature.value = 21.4;
   const result = indoorControl(current, config, at, anchor, identity).observation;
-  near(result.estimatedValueC, 22.4);
+  near(result.estimatedValuesC.indoor_temperature, 22.4);
   near(result.value, 20.65);
   near(result.uncertaintyC, .08);
   assert.equal(result.uncertaintyGrowthCPerHour, .005);
@@ -60,34 +60,55 @@ test('survivor disagreement increases uncertainty without assigning equal weight
   current.bedroom_temperature.value = 20;
   current.downstairs_temperature.value = 21;
   const observation = indoorControl(current, config, at, anchor, identity).observation;
-  near(observation.estimatedValueC, 22 + 2 / 3);
+  near(observation.estimatedValuesC.indoor_temperature, 22 + 2 / 3);
   near(observation.uncertaintyC, .33);
 });
 
 test('estimate uncertainty ages, expires at the bounded horizon and needs an actual common anchor', () => {
   const { anchor } = fixture();
-  const atAge = hours => {
+  const atAge = (hours, missing = ['bedroom_temperature']) => {
     const at = now + hours * HOUR, current = readings(at);
-    current.bedroom_temperature = reading(19, now, { stale: true });
+    for (const signal of missing) current[signal].stale = true;
     return indoorControl(current, config, at, anchor, identity).observation;
   };
   assert.ok(atAge(24).uncertaintyC > atAge(1).uncertaintyC);
-  assert.equal(atAge(72).estimated, true);
-  assert.equal(atAge(72).validUntil, now + INDOOR_ESTIMATE_MAX_AGE_MS);
-  assert.equal(atAge(72 + 1 / HOUR).stale, true);
-  assert.equal(atAge(72 + 1 / HOUR).estimateReason, 'estimate-anchor-expired');
+  assert.equal(atAge(14 * 24).estimated, true, 'Rooms with half the weight carry the average for two weeks');
+  assert.equal(atAge(14 * 24).uncertaintyC, atAge(72).uncertaintyC);
+  assert.equal(atAge(72).validUntil, now + INDOOR_ESTIMATE_MAJORITY_MAX_AGE_MS);
+  assert.equal(atAge(14 * 24 + 1 / HOUR).stale, true);
+  assert.equal(atAge(14 * 24 + 1 / HOUR).estimateReason, 'estimate-anchor-expired');
+  const minority = ['bedroom_temperature', 'indoor_temperature'];
+  assert.equal(atAge(72, minority).validUntil, now + INDOOR_ESTIMATE_MAX_AGE_MS);
+  assert.equal(atAge(72 + 1 / HOUR, minority).estimateReason, 'estimate-anchor-expired');
   const current = readings(now + HOUR); current.bedroom_temperature.stale = true;
   const absent = indoorControl(current, config, now + HOUR, null, identity).observation;
   assert.equal(absent.stale, true); assert.equal(absent.estimateReason, 'no-common-observed-anchor');
 });
 
-test('two missing rooms or an estimated survivor never support another estimate', () => {
+test('two missing rooms follow the only surviving room with a wider allowance', () => {
+  const { anchor } = fixture(), at = now + HOUR, current = readings(at);
+  current.bedroom_temperature.stale = current.indoor_temperature.stale = true;
+  current.downstairs_temperature.value = 20.6;
+  const { observation } = indoorControl(current, config, at, anchor, identity);
+  assert.equal(observation.estimated, true);
+  assert.deepEqual([...observation.estimatedSensors].sort(), ['bedroom_temperature', 'indoor_temperature']);
+  near(observation.estimatedValuesC.bedroom_temperature, 18.6);
+  near(observation.estimatedValuesC.indoor_temperature, 21.6);
+  near(observation.value, 20.25 - .4);
+  near(observation.uncertaintyC, .75 * (.3 + .02 + .4));
+  near(observation.uncertaintyGrowthCPerHour, .015);
+  assert.equal(observation.observedAt, at);
+});
+
+test('no surviving room, or only an estimated one, supports no estimate', () => {
   const { anchor } = fixture(), current = readings(now + HOUR);
   current.bedroom_temperature.stale = true;
   current.indoor_temperature.stale = true;
-  assert.equal(indoorControl(current, config, now + HOUR, anchor, identity).observation.estimated, false);
-  current.indoor_temperature.stale = false;
-  current.indoor_temperature.estimated = true;
+  current.downstairs_temperature.estimated = true;
+  const none = indoorControl(current, config, now + HOUR, anchor, identity).observation;
+  assert.equal(none.estimated, false); assert.equal(none.stale, true);
+  assert.equal(none.estimateReason, 'requires-a-fresh-room');
+  current.downstairs_temperature.estimated = false; current.downstairs_temperature.stale = true;
   assert.equal(indoorControl(current, config, now + HOUR, anchor, identity).observation.estimated, false);
   const oneRoom = { indoorSensorWeights: { indoor_temperature: 1 } };
   current.indoor_temperature.stale = true;
@@ -143,7 +164,7 @@ test('genuine unchanged reports refresh support while old reports and cache read
   const confirmed = indoorControl(current, config, at, anchor, identity).observation;
   assert.equal(confirmed.estimated, true);
   assert.equal(confirmed.observedAt, at);
-  assert.equal(confirmed.estimatedSourceObservedAt, now);
+  assert.equal(confirmed.anchorAt, now);
   const cached = indoorControl(current, config, at + 76 * MINUTE, anchor, identity).observation;
   assert.equal(cached.estimated, false);
   assert.equal(cached.stale, true);
@@ -204,6 +225,11 @@ test('runtime prediction rejects gaps, malformed or unphysical segments and unce
 test('runtime prediction is fenced by current model, equipment identity and a bounded restart gap', () => {
   const args = stateFixture(), sample = { inputSegments: [args.segment] };
   assert.equal(indoorControlState({ ...args, previous: null, sample }), null);
+  const restarted = indoorControlState({ ...args, previous: null, sample, restart: true });
+  assert.equal(restarted.estimated, true); assert.equal(restarted.measuredStateAt, null);
+  assert.equal(restarted.state.indoorC, args.observation.value);
+  assert.ok(Number.isFinite(restarted.state.reserveC));
+  assert.equal(indoorControlState({ ...args, observation: { ...args.observation, stale: true }, sample, restart: true }), null);
   assert.equal(indoorControlState({ ...args, identity: 'replacement', sample }), null);
   const checkpoint = structuredClone(args.checkpoint); checkpoint.model.parameters.lossPerHour *= 1.01;
   assert.equal(indoorControlState({ ...args, checkpoint, sample }), null);

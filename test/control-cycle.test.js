@@ -243,7 +243,7 @@ test('an actually completed approved scenario retains consent provenance in the 
 });
 
 const fallbackIndoor = (at, changes = {}) => ({ value: 21.5, estimated: true, stale: false,
-  uncertaintyC: 0.1, anchorAt: start, estimatedSensor: 'bedroom_temperature', validUntil: at + HOUR, ...changes });
+  uncertaintyC: 0.1, anchorAt: start, estimatedSensors: ['bedroom_temperature'], validUntil: at + HOUR, ...changes });
 const neutralSample = (at, changes = {}) => sample(at, { outdoorC: 21,
   thermalCompressorDuty: 0, thermalAuxKw: 0, ...changes });
 

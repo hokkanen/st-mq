@@ -692,7 +692,7 @@ report-coverage contract. Required reporting gaps and acquisition failures exclu
 those intervals even if telemetry later recovers. A reconnection can end a
 transport-only gap only when the genuine reading remains valid and its saved route
 matches; it never creates a new temperature observation. Configuration and
-reporting-policy changes are recorded at their effective time. One-room estimates
+reporting-policy changes are recorded at their effective time. Room estimates
 are control-only: no inferred temperature enters the learning journal as an observed
 endpoint, trains the thermal/reference learner or supplies validation outcomes.
 Journal admission and both learners check explicit estimate provenance as well

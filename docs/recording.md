@@ -1600,10 +1600,10 @@ under the new deadline from that boundary onward; no old gap is filled and no
 new sensor report is invented. Explicit acquisition failures and sensor-change
 exclusions still require recovery evidence. Periodic
 indoor outages instead make the configured average unavailable and suspend
-thermal and comfort learning across the affected interval. No room is removed from the weights. A separate bounded one-room control estimate
-can follow the remaining two rooms from a complete baseline. It is never recorded
+thermal and comfort learning across the affected interval. No room is removed from the weights. A separate bounded room control estimate
+can follow the remaining rooms from a complete baseline. It is never recorded
 as measured temperature or used for reference/model learning or observed validation;
-see [one missing room](temperature-sensors.md#one-missing-room). Normal heating stays available.
+see [missing rooms](temperature-sensors.md#missing-rooms). Normal heating stays available.
 Sensor changes still require a genuine reading from the new measurement period.
 See [SmartThings forwarding](smartthings-temperature-rule.md) for the rule and
 physical-driver requirements: configuring an interval alone does not establish

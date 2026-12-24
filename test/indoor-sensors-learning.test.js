@@ -380,10 +380,9 @@ test('one expired room uses a separate weighted control estimate through restart
   assert.equal(status.observations.indoor.value, null);
   assert.equal(status.observations.indoor.stale, true);
   assert.equal(status.observations.indoorControl.estimated, true);
-  assert.equal(status.observations.indoorControl.estimatedSensor, 'bedroom_temperature');
+  assert.deepEqual(status.observations.indoorControl.estimatedSensors, ['bedroom_temperature']);
   assert.equal(status.observations.indoorControl.value, 20.4);
   assert.equal(status.observations.indoorControl.anchorAt, start + 60 * 60_000);
-  assert.equal(status.observations.indoorControl.estimatedSourceObservedAt, start + 60 * 60_000);
   assert.equal(store.getState('indoor-control-state:providers')?.estimated, true, 'Covered actual heat inputs preserve a separate runtime forecast state');
   assert(!status.decision.reasons.includes('estimated-indoor-thermal-state-unavailable'));
   assert.deepEqual(engine.checkpoint.comfortReference, reference, 'A missing measured average contributes no comfort evidence');
@@ -408,6 +407,7 @@ test('one expired room uses a separate weighted control estimate through restart
   assert.equal(status.observations.indoor.value, 20.3, 'Returned actual Bedroom replaces its estimate immediately');
   for (let minute = 105; minute <= 120; minute += 5) status = await report(minute, { bedroom: false, warming: .6, equipment: false });
   assert.equal(status.observations.indoorControl.estimated, true);
-  assert(status.decision.reasons.includes('estimated-indoor-thermal-state-unavailable'), 'Missing heat-input coverage keeps the temperature estimate visible but selects Normal');
+  assert(!status.decision.reasons.includes('estimated-indoor-thermal-state-unavailable'), 'A heat-input gap does not hold planning back until the missing room returns');
+  assert.equal(store.getState('indoor-control-state:providers').measuredStateAt, null, 'Planning restarts from the stored heat ordinary heating implies');
   assert.equal(status.decision.phase, 'normal');
 });

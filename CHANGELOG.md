@@ -41,7 +41,10 @@ changes from published 0.9.5.
 - Planned savings cycles are searched again as prices, weather and the house
   change, and move to a better time until they start. A running reduction's end
   can also move within the configured maximum length. Planning uses every
-  published price; it no longer stops at midnight. Learning trials and approved
+  published price; it no longer stops at midnight. One or two missing
+  room sensors no longer shorten, block or move a cycle; the remaining rooms
+  supply the estimate, for up to two weeks while they carry at least half of the
+  configured weight. Learning trials and approved
   cycles keep their window. The planner's explanations describe this.
 - The Plan & possibilities window opens several times faster and no longer times
   out when prices for the next day are known. The estimates are unchanged.

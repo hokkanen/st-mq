@@ -261,7 +261,7 @@ whole-house or bill savings. Suggestions compare the same totals.
 
 Temperature checks use the same configured indoor average and single normal
 reference as the Home model. Individual room limits and offset forecasts are not
-part of this policy. A bounded estimate for one unavailable room retains its
+part of this policy. A bounded estimate for unavailable rooms retains their
 weight and adds uncertainty; it cannot start a learning trial. The comparison
 identifies that estimated starting point and its initial uncertainty allowance.
 Temperature allowances and adverse physical scenarios are engineering uncertainty estimates,

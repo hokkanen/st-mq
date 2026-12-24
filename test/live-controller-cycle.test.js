@@ -394,6 +394,18 @@ test('a moved reduction end reaches the running cycle and its command deadline',
   assert.equal(event.payload.previous.reductionEnd, end);
 });
 
+test('a due plan that has not started records which part of its window moved', async t => {
+  for (const [key, reason] of [['reductionEnd', 'reduction-end-rescheduled'], ['preheatEnd', 'remaining-preheat-rescheduled']]) {
+    const r = setup(t), before = structuredClone(r.plan().schedule);
+    r.engine.heatingPlanning.continue = (args, schedule) => ({ schedule: { ...schedule, [key]: schedule[key] + 60_000 }, end: false,
+      continuedCostCents: 1, stoppedCostCents: 5, continuedDiscomfortCents: 0, stoppedDiscomfortCents: 0 });
+    r.engine.tick();
+    const { payload } = r.store.events().find(row => row.type === 'heating-plan-adjusted');
+    assert.deepEqual([payload.reason, payload.previous, payload.schedule[key]], [reason, before, before[key] + 60_000]);
+    await r.settle();
+  }
+});
+
 test('periodic optimization preserves the exact future manually approved schedule', async t => {
   const r = setup(t), plan = r.plan(), explorer = r.engine.heatingExplorer;
   for (const key of ['preheatStart','preheatEnd','reductionStart','reductionEnd']) plan.schedule[key] += HOUR;

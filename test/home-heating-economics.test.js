@@ -319,25 +319,26 @@ test('source uncertainty affects cold margin while provisional reference preserv
   assert.equal(trialEnvelope({...args,schedule,maxDropC:.25}).coldSafe,false);
 });
 
-test('hot stress includes the estimated source margin and rejects an expired estimate', () => {
+test('hot stress uses the estimated average itself and rejects an expired estimate', () => {
   const args = preheatStress({ maxRiseC: 4 });
   assert.equal(trialEnvelope(args).hotSafe, true);
-  const uncertain = trialEnvelope({ ...args, equipment: { ...args.equipment,
+  const estimated = trialEnvelope({ ...args, equipment: { ...args.equipment,
     indoorEstimated: true, indoorUncertaintyC: 4 } });
-  assert.equal(uncertain.hotSafe, false);
-  assert.equal(uncertain.hotStressReason, 'preheat-stress-indoor-upper-limit');
+  assert.equal(estimated.hotSafe, true, 'The allowance of a missing room does not narrow the limit');
   const expired = trialEnvelope({ ...args, equipment: { ...args.equipment,
     indoorEstimated: true, indoorUncertaintyC: .1, indoorEstimateValidUntil: now + HOUR } });
   assert.equal(expired.hotSafe, false);
   assert.equal(expired.hotStressReason, 'preheat-stress-indoor-estimate-unavailable');
 });
 
-test('aggregate source uncertainty triggers native recovery before the estimated central value is cold', () => {
+test('recovery compares the estimated average itself with the comfort margin', () => {
   const args = { now: now + HOUR / 4, reductionEnd: now, indoorC: 21, targetC: 21,
     equipment: { h66Available: true } };
   assert.equal(recoveryPolicy(args).recoveryCompressorOnly, true);
-  const result = recoveryPolicy({ ...args,
-    equipment: { ...args.equipment, indoorEstimated: true, indoorUncertaintyC: .6 } });
+  const estimated = { ...args.equipment, indoorEstimated: true, indoorUncertaintyC: .6 };
+  assert.equal(recoveryPolicy({ ...args, equipment: estimated }).recoveryCompressorOnly, true,
+    'The allowance of a missing room does not release backup heat');
+  const result = recoveryPolicy({ ...args, indoorC: 20, equipment: estimated });
   assert.equal(result.recoveryCompressorOnly, false);
   assert.equal(result.recoveryFallbackReason, 'recovery-comfort-margin');
   assert.equal(recoveryPolicy({ ...args, equipment: { ...args.equipment, indoorEstimated: true } }).recoveryCompressorOnly, true,
@@ -394,7 +395,7 @@ test('comfort limits are tested in the direction the action moves the room, not 
   assert.ok(cooling.violations.some(row => row.code === 'indoor-drop-limit'));
 });
 
-test('hard comfort limits use the predicted path and indoor source uncertainty, not model error', () => {
+test('hard comfort limits use the predicted path, not model error or a missing room allowance', () => {
   const { args, schedule } = fixture();
   // A very uncertain model still reports its wide envelope, but its error does
   // not veto a reduction whose predicted path stays well inside the limits:
@@ -404,11 +405,11 @@ test('hard comfort limits use the predicted path and indoor source uncertainty, 
   const central = evaluateCycle({ ...args, maxDropC: 1, schedule: reduction });
   assert.equal(central.severe, false);
   assert.ok(central.trajectory.some(row => row.uncertaintyC >= 3), 'the reported envelope keeps model error');
-  // Uncertainty about the indoor measurement itself still applies to the limit.
-  const estimated = evaluateCycle({ ...args, maxDropC: 1, schedule: reduction,
-    equipment: { ...args.equipment, indoorEstimated: true, indoorUncertaintyC: 1.2 } });
-  assert.equal(estimated.severe, true);
-  assert.ok(estimated.violations.some(row => row.code === 'indoor-drop-limit'));
+  const estimated = { ...args.equipment, indoorEstimated: true, indoorUncertaintyC: 1.2 };
+  assert.equal(evaluateCycle({ ...args, maxDropC: 1, schedule: reduction, equipment: estimated }).severe, false);
+  const cold = evaluateCycle({ ...args, maxDropC: .01, schedule: reduction, equipment: estimated });
+  assert.equal(cold.severe, true, 'The estimated average itself keeps to the limit');
+  assert.ok(cold.violations.some(row => row.code === 'indoor-drop-limit'));
 });
 
 test('selection maximises conservative saving net of the temperature deviation price', () => {
