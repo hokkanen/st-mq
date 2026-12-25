@@ -259,8 +259,14 @@ async function restorationConflicts({ apply = false } = {}) {
   current.db.exec('BEGIN');
   try {
     const merge = new HistoryMerge({ target: current, donor: current, donorDigest: '', input });
-    const members = after => db.prepare(`SELECT o.* FROM observations o JOIN recovery_members m ON m.table_name='observations'
-        AND m.record_key=CAST(o.id AS TEXT) WHERE m.recovery_id=? AND o.id>? ORDER BY o.id LIMIT 64`).all(workerData.recoveryId, after);
+    // Seek each recovered row by ID. Joining on the text key instead reads the
+    // whole observation history to reach a short recovery at its end.
+    db.exec(`CREATE TEMP TABLE IF NOT EXISTS revision_observations(id INTEGER PRIMARY KEY);
+      DELETE FROM revision_observations;`);
+    db.prepare(`INSERT INTO revision_observations SELECT CAST(record_key AS INTEGER) FROM recovery_members
+      WHERE recovery_id=? AND table_name='observations'`).run(workerData.recoveryId);
+    const members = after => db.prepare(`SELECT o.* FROM temp.revision_observations m CROSS JOIN observations o ON o.id=m.id
+      WHERE m.id>? ORDER BY m.id LIMIT 64`).all(after);
     // Conflicts need only whether recorded intervals overlap. Answer all
     // recovered intervals with one scan per stream in this same snapshot.
     const overlaps = merge.recordedOverlaps();
