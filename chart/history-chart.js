@@ -158,7 +158,8 @@ export function createHistoryChart({ api, getTheme = () => document.documentElem
   function tracksForView(view) {
     return view.tracks.map(key => activityTracks.find(track => track.key === key) ?? explorerActivityTrack(key));
   }
-  function sameSelection(a, b) { return a && b && a.startDate === b.startDate && a.endDate === b.endDate && chartSelectionKey(a) === chartSelectionKey(b); }
+  function sameDates(a, b) { return a.startDate === b.startDate && a.endDate === b.endDate; }
+  function sameSelection(a, b) { return a && b && sameDates(a, b) && chartSelectionKey(a) === chartSelectionKey(b); }
   function invalidateDetail() { detail = undefined; detailLoader.invalidate(); }
   function invalidate() { loader.invalidate(); invalidateDetail(); geometry.clear(); ++renderGeneration; }
   function cachedDetails() {
@@ -195,6 +196,9 @@ export function createHistoryChart({ api, getTheme = () => document.documentElem
     $('date-start').value = selection.startDate; $('date-end').value = selection.endDate;
     seriesPicker.update();
     $('date-end').min = selection.startDate;
+    updatePreset();
+  }
+  function updatePreset() {
     for (const preset of ['today', 'yesterday', 'tomorrow']) $(`range-${preset}`).setAttribute('aria-pressed', String(activePreset === preset));
   }
   function readPalette() {
@@ -456,7 +460,9 @@ export function createHistoryChart({ api, getTheme = () => document.documentElem
     }
     const requestedSelection = { ...selection };
     // Applied dates are fixed even across midnight. A preset changes them only
-    // when the user explicitly chooses it again.
+    // when the user explicitly chooses it again, and stops being marked as
+    // chosen once its day has passed.
+    if (activePreset && !sameDates(selection, selectedRange(activePreset, status.now))) { activePreset = null; updatePreset(); }
     const snapshot = replicaSnapshotKey(status);
     if (lastReplicaSnapshot !== undefined && snapshot !== lastReplicaSnapshot) { invalidate(); force = true; }
     lastReplicaSnapshot = snapshot;

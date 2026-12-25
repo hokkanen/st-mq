@@ -120,3 +120,18 @@ test('a recovery selection change discards pending historical chart work across 
   chart.close();
   await Promise.all([initial, ordinary, recovered]);
 });
+
+test('a day preset stops being marked once midnight has made its fixed dates another day', async t => {
+  const { chart, nodes } = fixture(t);
+  const pressed = () => ['yesterday', 'today', 'tomorrow'].filter(name => nodes.get(`range-${name}`).getAttribute('aria-pressed') === 'true');
+  const at = now => { void chart.refresh({ now: Date.parse(now), input: 'providers' }); };
+  at('2026-12-31T21:30:00Z');
+  assert.equal(nodes.get('date-start').value, '2026-12-31');
+  assert.deepEqual(pressed(), ['today']);
+  at('2026-12-31T22:30:00Z');
+  assert.equal(nodes.get('date-start').value, '2026-12-31', 'Applied dates stay fixed across midnight');
+  assert.deepEqual(pressed(), []);
+  nodes.get('range-today').dispatchEvent(new Event('click'));
+  assert.equal(nodes.get('date-start').value, '2027-01-01');
+  assert.deepEqual(pressed(), ['today']);
+});
