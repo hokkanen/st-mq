@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { acceptsLineage, PairState } from '../src/pairing/state.js';
+import { acceptsLineage, extendLineage, PairState } from '../src/pairing/state.js';
 
 test('malformed saved authority is rejected before changing state or acquiring a node lock', async t => {
   const directory = await mkdtemp('/tmp/stmq-pair-state-');
@@ -126,4 +126,16 @@ test('lineage comparisons fail closed for malformed branches without throwing or
   assert.equal(acceptsLineage(accepted, { ...claim, ancestors: [null, ...claim.ancestors] }), false);
   assert.equal(acceptsLineage(accepted, { ...claim, ancestors: [...claim.ancestors, { epoch: randomUUID() }] }), false);
   assert.equal(acceptsLineage(accepted, { ...claim, ancestors: [{ ...accepted, sequence: 1 }] }), false);
+});
+
+test('many role changes keep a bounded lineage that still identifies a recently following peer', () => {
+  const point = (_, sequence) => ({ epoch: randomUUID(), sequence });
+  const history = Array.from({ length: 300 }, point), latest = { ...point(null, 7), digest: 'unused' };
+  const ancestors = extendLineage(history, latest);
+  assert.equal(ancestors.length, 64);
+  assert.deepEqual(ancestors.at(-1), { epoch: latest.epoch, sequence: 7 });
+  const claim = { nodeId: randomUUID(), epoch: randomUUID(), role: 'master', platform: 'ubuntu', sequence: 0, ancestors };
+  for (const accepted of [latest, history.at(-1), history.at(-60)]) assert.equal(acceptsLineage(accepted, claim), true);
+  assert.equal(acceptsLineage(history[0], claim), false, 'an unknown history needs its own review');
+  assert.deepEqual(extendLineage(undefined, latest).length, 1);
 });

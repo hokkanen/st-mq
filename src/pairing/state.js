@@ -88,6 +88,12 @@ export function validClaim(value) {
     ROLES.has(value.role) && NODE_PATTERN.test(value.epoch);
 }
 
+/** Every role change adds the epoch it ends, and the whole list is written and
+ * sent with each synchronization. Handover needs a slave that already follows
+ * the newest epoch, so only the latest entries can still identify a peer. */
+const MAX_ANCESTORS = 64;
+export const extendLineage = (ancestors, { epoch, sequence }) => [...ancestors ?? [], { epoch, sequence }].slice(-MAX_ANCESTORS);
+
 export function acceptsLineage(accepted, claim) {
   if (!validClaim(claim)) return false;
   if (!accepted) return true;

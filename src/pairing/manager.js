@@ -8,7 +8,7 @@ import { isIPv4 } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { acceptsLineage, compareAuthority, NODE_PATTERN, PairState, pairError, validClaim } from './state.js';
+import { acceptsLineage, compareAuthority, extendLineage, NODE_PATTERN, PairState, pairError, validClaim } from './state.js';
 import { PairPeer, publicPairError } from './peer.js';
 import { createReplicaPublicationGuard, receiveSnapshot, SnapshotRepository, validateSnapshot, verifySnapshot } from './snapshots.js';
 import { VirtualIP, VIP_ERRORS } from './vip.js';
@@ -1076,7 +1076,7 @@ export class PairManager {
       await this.hooks.closeReplica?.();
       const epoch = randomUUID();
       await this.serialized(() => this.state.update({ role: 'master', epoch, sequence: 0,
-        ancestors: [...this.state.value.ancestors, { epoch: source.claim.epoch, sequence: source.sequence }],
+        ancestors: extendLineage(this.state.value.ancestors, { epoch: source.claim.epoch, sequence: source.sequence }),
         reason: null, transition: null, release: null, recovery: null, dbStamp: null, pendingStamp: null }));
       await this.startPrimary();
       return;
@@ -1092,8 +1092,7 @@ export class PairManager {
     if (!handover) await this.hooks.authorizeMqttPromotion?.({ dbPath: publication.dbPath });
     await this.hooks.closeReplica?.();
     const epoch = randomUUID(), destination = publication.dbPath;
-    const ancestors = [...(publication.claim?.ancestors ?? []),
-      { epoch: this.state.value.accepted.epoch, sequence: this.state.value.accepted.sequence }];
+    const ancestors = extendLineage(publication.claim?.ancestors, this.state.value.accepted);
     await this.serialized(() => this.state.update({ role: 'master', epoch, sequence: 0,
       ancestors, activeDbPath: destination, everWritten: true, reason: null, transition: null, release: null,
       recovery: null, dbStamp: null, pendingStamp: null,
