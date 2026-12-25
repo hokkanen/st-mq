@@ -98,7 +98,7 @@ export function createComparisonRange({ api, document = globalThis.document, now
       setState('ready', `${periodLabel(loaded)} · Finnish time${payload.input === 'simulated' ? ' · simulated data' : ''}`);
     } catch (error) {
       if (closed || requestGeneration !== generation || error.name === 'AbortError') return;
-      setState('error', `Unable to load ${periodLabel(requested)}: ${error.message}.${loaded ? ` Showing ${periodLabel(loaded)}.` : ''}`);
+      setState('error', `Unable to load ${periodLabel(requested)}: ${error.message.replace(/\.$/, '')}.${loaded ? ` Showing ${periodLabel(loaded)}.` : ''}`);
     }
   }
   function applyDate(field) {

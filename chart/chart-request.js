@@ -1,4 +1,4 @@
-import { withReadDeadline } from './network.js';
+import { transportError, withReadDeadline } from './network.js';
 import { readChartResponse } from './chart-stream.js';
 import { rememberChartResponseSize } from './chart-response-size.js';
 
@@ -43,5 +43,5 @@ export function fetchChartResponse(url, options = {}, { onProgress,
     });
   }, { signal: options.signal, timeoutMs }).then(result => {
     rememberChartResponseSize(result.result, result.decodedBytes); return result;
-  });
+  }, error => { throw transportError(error); });
 }

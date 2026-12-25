@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readChartResponse } from '../chart/chart-stream.js';
+import { fetchChartResponse } from '../chart/chart-request.js';
 import { applicationUrl, usesHomeAssistantLogin, authenticationMessage, createPollingRequest,
   fetchJsonResponse, apiResponseError, withReadDeadline, createCommunicationWatch, responseReadError,
   connectionFailure, connectionLossMessage } from '../chart/network.js';
@@ -206,4 +207,22 @@ test('a brief lost connection stays quiet and a lasting one does not blame the m
   assert.match(paired, /last received.*Reconnecting continues automatically.*does not mean that the master has stopped/);
   assert.doesNotMatch(connectionLossMessage({ available: true, stale: true }), /master|Tailscale/);
   assert.match(connectionLossMessage({ available: false, stale: false }), /^This page could not reach/);
+});
+
+test('a lost connection is explained instead of showing the browser’s own wording', async () => {
+  for (const native of ['Failed to fetch', 'NetworkError when attempting to fetch resource.', 'Load failed']) {
+    const send = method => fetchJsonResponse('/fixture', { method }, { fetchImpl: async () => { throw new TypeError(native); } });
+    await assert.rejects(send('POST'), error => {
+      assert.equal(error.message, 'The connection was lost before a reply arrived. Check the current state before trying again.');
+      assert.equal(connectionFailure(error), true);
+      return true;
+    });
+    const read = error => {
+      assert.equal(error.message, 'The computer could not be reached.');
+      assert.equal(connectionFailure(error), true);
+      return true;
+    };
+    await assert.rejects(send('GET'), read);
+    await assert.rejects(fetchChartResponse('/fixture', {}, { workerFactory: null, fetchImpl: async () => { throw new TypeError(native); } }), read);
+  }
 });

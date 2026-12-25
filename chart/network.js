@@ -50,6 +50,14 @@ export function responseReadError(error) {
       { code: 'response_incomplete' });
 }
 
+/** No HTTP reply arrived. Browsers word this differently and technically, and
+ * for a change the lost reply leaves its outcome unknown. */
+export function transportError(error, { mutation = false } = {}) {
+  if (error?.name !== 'TypeError') return error;
+  return new TypeError(mutation ? 'The connection was lost before a reply arrived. Check the current state before trying again.'
+    : 'The computer could not be reached.');
+}
+
 /** True when no complete HTTP reply arrived. It describes this browser's path
  * to the installation and is not evidence that the controller stopped. */
 export const connectionFailure = error => error?.status === undefined
@@ -81,8 +89,14 @@ export async function readJsonResponse(response) {
 }
 
 export function fetchJsonResponse(url, options = {}, { fetchImpl = fetch, timeoutMs = READ_TIMEOUT_MS } = {}) {
-  const execute = async signal => readJsonResponse(await fetchImpl(url, { ...options, signal }));
-  return (options.method ?? 'GET') === 'GET' ? withReadDeadline(execute,{signal:options.signal,timeoutMs}) : execute(options.signal);
+  const reading = (options.method ?? 'GET') === 'GET';
+  const execute = async signal => {
+    let response;
+    try { response = await fetchImpl(url, { ...options, signal }); }
+    catch (error) { throw transportError(error, { mutation: !reading }); }
+    return readJsonResponse(response);
+  };
+  return reading ? withReadDeadline(execute,{signal:options.signal,timeoutMs}) : execute(options.signal);
 }
 
 /** Preserve authored API causes; never render a proxy's response body as an error. */
