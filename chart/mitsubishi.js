@@ -56,6 +56,17 @@ export function mitsubishiValue(setting, value, unit = mitsubishiSettings[settin
   return `${formatted}${unit && unit !== 'boolean' && unit !== 'raw' ? ` ${unit === 'degC' ? '°C' : unit}` : ''}`;
 }
 
+/** The unit reports another target and nothing is under way to change it, for
+ * example after the other computer sent its own selection during an outage.
+ * ST-MQ never resends a target by itself, so say how to do it. */
+export function garageTargetMismatch(garage = {}) {
+  const control = garage.adapter?.control, selected = garage.requestedTargetC;
+  if (garage.readOnly === true || garage.controlAvailable !== true || garage.targetConfirmed === true
+    || !Number.isFinite(selected) || !Number.isFinite(control?.targetC) || control.externalEnabled === false
+    || control.targetC === selected) return null;
+  return `The heat-pump controller uses ${mitsubishiValue('targetC', control.targetC)}. Select ${words(garage.mode)} again to send ${mitsubishiValue('targetC', selected)}.`;
+}
+
 /** The application room target and native thermostat readback have different owners. */
 export function mitsubishiRoomTemperature(garage = {}) {
   if (!Number.isFinite(garage.requestedTargetC)) return null;
@@ -64,7 +75,7 @@ export function mitsubishiRoomTemperature(garage = {}) {
     detail: 'Saved room target from recorded history; not confirmation of current pump settings or heating.' };
   return { value: mitsubishiValue('targetC', garage.requestedTargetC), basis: 'Selected room target',
     active: garage.targetConfirmed === true,
-    progress: garage.targetConfirmed === true ? 'The heat-pump controller confirmed the selected target.' : 'Waiting for heat-pump controller confirmation.',
+    progress: garage.targetConfirmed === true ? 'The heat-pump controller confirmed the selected target.' : garageTargetMismatch(garage) ?? 'Waiting for heat-pump controller confirmation.',
     detail: `Selected room target: ${mitsubishiValue('targetC', garage.requestedTargetC)}. It stays selected until changed. The native thermostat setting and reported control temperature can differ while local temperature control is active. This selection does not confirm that the compressor is running.` };
 }
 

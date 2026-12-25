@@ -1,6 +1,6 @@
 import { actionReceiptRecent } from './action-receipts.js';
 import { isReadOnlyReplica } from './replica-status.js';
-import { mitsubishiReadings, mitsubishiCompressor, renderMitsubishiReadings } from './mitsubishi.js';
+import { garageTargetMismatch, mitsubishiReadings, mitsubishiCompressor, renderMitsubishiReadings } from './mitsubishi.js';
 import { equipmentReadingRows } from './equipment.js';
 import { garageDoorsSummary } from './garage-doors.js';
 import { setStatusDetail } from './status-details.js';
@@ -25,7 +25,7 @@ function garageTargetFeedback(garage, now) {
   if (!Number.isFinite(garage.requestedTargetC)) return { text: 'Waiting for a room target from the heat-pump controller' };
   if (!adapter?.control || expired) return { text: 'Current room target confirmation unavailable' };
   if (adapter.control.externalEnabled === false) return { text: 'The controller reports room regulation disabled' };
-  return { text: `Controller room target · ${number(adapter.control.targetC)}` };
+  return { text: garageTargetMismatch(garage) ?? `Controller room target · ${number(adapter.control.targetC)}` };
 }
 
 function protectionDisplay(garage) {

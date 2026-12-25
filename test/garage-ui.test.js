@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { garageDisplay, createGarageControls } from '../chart/garage-status.js';
+import { mitsubishiRoomTemperature } from '../chart/mitsubishi.js';
 import { garageHeatingWarning } from '../chart/heating-warning.js';
 import { heatingScopeDisplay } from '../chart/heating-scope.js';
 import { heatingDisplay } from '../chart/heating-benefit.js';
@@ -145,6 +146,19 @@ test('a same-target selection waits for its own outcome and an expired report ca
   f.panel.update({ ...f.initial, now: now + 2000, garage });
   assert.match(current.textContent, /Current room target confirmation unavailable/);
   assert.equal(f.nodes.get('garage-mode-normal').disabled, true);
+});
+
+test('a target left by the other computer is named together with how to send the selected one', () => {
+  const f = fixture(), current = f.nodes.get('garage-target-confirmation');
+  const garage = { ...f.initial.garage, mode: 'normal', requestedTargetC: 10, targetConfirmed: false,
+    adapter: { connected: true, controlExpiresAt: now + 60_000, control: { targetC: 5.5, externalEnabled: true } } };
+  const text = 'The heat-pump controller uses 5.5 °C. Select Normal again to send 10 °C.';
+  f.panel.update({ ...f.initial, garage });
+  assert.equal(current.textContent, text); assert.equal(current.hidden, false);
+  assert.equal(mitsubishiRoomTemperature(garage).progress, text);
+  garage.controlAvailable = false;
+  assert.equal(garageDisplay(garage, now).confirmation, 'Controller room target · 5.5 °C', 'No advice while a command waits or control is unavailable');
+  assert.equal(garageDisplay({ ...garage, readOnly: true }, now).confirmation, 'Recorded selection · live confirmation unavailable');
 });
 
 test('polling preserves target validation and request errors after a successful selection', async () => {

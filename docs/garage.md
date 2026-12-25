@@ -14,6 +14,9 @@ Recent Normal/Away action receipts remain visible for 24 hours, including after
 reload or restart, using the committed selection event. Adopting a reported pump
 baseline does not invent an action receipt. A rejected request stays rejected
 when a later pump report happens to match the pre-existing target.
+ST-MQ does not send a saved target again by itself. If the controller keeps
+another target, for example one selected on the other computer during an outage,
+the dashboard names that target and asks to select Normal or Away again.
 Changing a mode sends the real target to the heat-pump controller. It does not
 replay unrelated power, mode, fan or vane commands. Native power OFF remains an
 explicit device choice; frost rescue is a separate higher-priority operation.
