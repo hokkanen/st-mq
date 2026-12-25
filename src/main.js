@@ -386,7 +386,7 @@ export async function start({ config = loadConfig(), readConfig = configurationR
   async function previewSettings() {
     requireRunning();
     if (historyRecovery?.busy()) throw new Error('Wait for history recovery to finish before updating settings.');
-    if (starting || reloadPending) throw Object.assign(new Error('Settings are being updated. Retry shortly.'), { statusCode: 409 });
+    if (starting || reloadPending) throw Object.assign(new Error('The controller is restarting. Retry shortly.'), { statusCode: 409 });
     if (!runtimeUsable || typeof readConfig !== 'function') throw new Error(settingsReloadStatus().reason);
     const baseline = config;
     const { next, transaction } = await readCandidateConfiguration();

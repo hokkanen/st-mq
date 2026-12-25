@@ -398,7 +398,7 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
         const unavailable = () => {
           const state = settingsReloadStatus();
           if (state.unavailable) return state.reason;
-          return state.busy ? 'Settings are being updated. Retry shortly.' : null;
+          return state.busy ? 'The controller is restarting. Retry shortly.' : null;
         };
         if (unavailable() && url.pathname !== '/api/recording-health') return json(503, { error: unavailable() });
         if (url.pathname === '/api/history-recovery' && req.method === 'GET') {
