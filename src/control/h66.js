@@ -812,9 +812,11 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
         throw failure('H66_NORMAL_ROOM_UNCONFIRMED', 'Waiting for normal ROOM setting.');
       // A cycle starts from current normal settings, never from a reduced ROOM value.
       if (!SETTINGS.every(index => Object.hasOwn(state.baseline, index))) {
+        const previous = state.baseline;
         captureBaselines(SETTINGS, checkedAt);
         if (![config.normalMode ?? 1, config.compressorOnlyMode ?? 2].includes(state.baseline['2201'])) {
-          state.baseline = {};
+          // Settings still held keep their native values for restoration.
+          state.baseline = Object.fromEntries(Object.entries(previous).filter(([index]) => state.obligations[index]));
           throw failure('H66_NATIVE_MODE', 'The pump is in a manually selected operating mode.');
         }
         // The first command persists these baselines with its restoration
@@ -869,6 +871,16 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
           validateActivation, manualPause: manual && pauseId !== null }));
       }
       return writeState(() => {
+        for (const index of SETTINGS) if (!state.obligations[index]) {
+          // Reduced tariff changes the reported ROOM by itself. A ROOM value left
+          // from an earlier recovery start is no longer requested then.
+          if (phase === 'reduction' && index === '0203') delete state.requested[index];
+          // A timed DHW hold leaves ROOM and the operating mode native, so their
+          // current reports, not values captured before the hold, describe them.
+          if (holdDhwReduced && !compressorOnly && !recoveryStart && !DHW_HOLD.includes(index)) {
+            delete state.baseline[index]; delete state.requested[index];
+          }
+        }
         state.phase = phase;
         state.manualMode = manual ? phase : null;
         state.pauseId = manual ? pauseId : null;

@@ -71,7 +71,7 @@ function rig(t, { native = true, saved = new Map(), publishLegacy, publishDhwr, 
   }, async close() {} };
   const executor = new Executor({ input: 'mqtt', store, h66, floorOverride, config, commandTransport: transport, clock: () => now, monotonicClock: () => elapsed });
   t.after(async () => { clearTimeout(executor.timer); executor.closed = true; await h66?.close(); });
-  return { executor, h66, log, observations, snapshots, values, saved, store, transport, get now() { return now; },
+  return { executor, h66, receive, log, observations, snapshots, values, saved, store, transport, get now() { return now; },
     elapse(ms) { elapsed += ms; },
     advance(ms) { now += ms; if (h66) for (const [index, value] of Object.entries(values)) receive(index, value); },
     run(phase, duration = 1_800_000, extra = {}) { return executor.execute({ phase, action: phase === 'reduction' ? 'reduction' : 'normal',
@@ -218,6 +218,56 @@ test('thermal recovery after its own hold can keep only the reduced DHW pair whi
   r.advance(15*60000);await r.run('recovery',1800000,{...night,dhwPriceHold:{active:false}});
   assert.deepEqual(r.values,{'0203':19,'0212':47,'0208':62,'2201':1},'Morning restores the native pair during recovery too');
   assert.deepEqual(r.h66.status().obligations,{});
+});
+
+const nightHold={dhwPriceHold:{active:true,reason:'outside-service-hours'}};
+
+test('the reduced ROOM report of a new reduction is not a panel change after an earlier recovery start',async t=>{
+  const r=rig(t);
+  r.advance(60000);
+  await r.run('reduction');
+  r.values['0203']=10;r.advance(60000);
+  // The recovery start raised ROOM and returned it, which leaves 19 as the last requested value.
+  const cycle={owner:'synthetic-cycle',recoveryHoldActive:true,recoveryCompressorOnly:true};
+  await r.run('recovery',1800000,cycle);
+  r.values['0203']=19;r.advance(60000);
+  await r.h66.setPhase({phase:'recovery',compressorOnly:true,holdDhwReduced:true,now:r.now,expiresAt:r.now+3600000,
+    recoveryStart:{roomBoostC:2,expiresAt:r.now+900000}});
+  assert.equal(r.values['0203'],21);
+  await r.h66.setPhase({phase:'recovery',compressorOnly:true,holdDhwReduced:true,now:r.now,expiresAt:r.now+3600000});
+  assert.equal(r.values['0203'],19);
+  // A cold room releases AUX early, so the DHW hold continues with nothing else to restore.
+  await r.run('recovery',1800000,{...cycle,recoveryCompressorOnly:false,recoveryFallbackReason:'recovery-comfort-margin'});
+  r.advance(60000);
+  await r.run('normal',1800000,nightHold);
+  await r.run('reduction');
+  const before=r.h66.status().externalChangeRevision;
+  r.advance(60000);r.receive('0203',10);
+  assert.equal(r.h66.status().externalChangeRevision,before);
+  assert.equal(r.h66.status().phase,'reduction');
+});
+
+test('ROOM and mode changed at the panel during a DHW hold are the native values afterwards',async t=>{
+  const r=rig(t);
+  await r.run('normal',1800000,nightHold);
+  r.values['0203']=21;r.advance(60000);
+  await r.run('normal',1800000,nightHold);
+  assert.equal(r.h66.status().baseline['0203']??r.values['0203'],21);
+  assert.equal((await r.run('preheat',3600000,{roomBoostC:2})).phase,'preheat');
+  assert.equal(r.values['0203'],23);
+  await r.executor.restore({now:r.now});
+  assert.deepEqual(r.values,{'0203':21,'0212':47,'0208':62,'2201':1});
+});
+
+test('an unsupported panel mode during a DHW hold keeps the saved native DHW values',async t=>{
+  const r=rig(t);
+  await r.run('normal',1800000,nightHold);
+  r.values['2201']=3;r.advance(60000);
+  await assert.rejects(r.h66.setPhase({phase:'normal',holdDhwReduced:true,now:r.now,expiresAt:r.now+1800000}),{code:'H66_NATIVE_MODE'});
+  r.values['2201']=1;r.advance(60000);
+  await r.run('normal',1800000,nightHold);
+  await r.run('normal');
+  assert.deepEqual(r.values,{'0203':19,'0212':47,'0208':62,'2201':1});
 });
 
 test('a Normal DHW hold needs writable native settings and never blocks base Normal',async t=>{
