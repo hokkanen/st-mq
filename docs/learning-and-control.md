@@ -667,7 +667,9 @@ every candidate time with the accepted one among them, and the best result by th
 ordinary selection rule replaces it when it is at least one cent better. Smaller
 differences are forecast and measurement noise and would only move the plan back and
 forth. For the same reason a planned cycle is withdrawn only when its cautious
-estimate is at least one cent below what a new cycle needs. A cycle that would start
+estimate is at least one cent below what a new cycle needs, and the stress cases that
+check its comfort may exceed a temperature limit by up to 0.05 °C, about one sensor
+step. The predicted temperature itself must stay within the limits. A cycle that would start
 after the accepted one has recovered does not replace it, because both can run.
 
 Once reduction has started, its end can move earlier or later between price

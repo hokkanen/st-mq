@@ -58,6 +58,23 @@ test('small robust benefits are eligible by default and monetary preferences rem
   }
 });
 
+test('an accepted plan tolerates a one-step stress excess that a new plan does not, but no predicted excess', () => {
+  const { args, schedule: hour } = fixture({ price: 100 }), schedule = { ...hour, reductionEnd: now + 4 * HOUR };
+  const admit = (maxDropC, accepted) => {
+    const limited = { ...args, maxDropC };
+    return economicAdmission({ ...evaluateCyclePair({ ...limited, schedule }), args: limited, schedule, accepted, settings: { savingsStrategy: 'savings' } }).admitted;
+  };
+  const drop = 21 - Math.min(...evaluateCycle({ ...args, schedule }).trajectory.map(step => step.indoorC));
+  // The smallest drop limit, in thousandths, that a new plan still respects under stress.
+  let limit = Math.ceil(drop * 1000) / 1000;
+  while (!admit(limit, false)) limit += .001;
+  assert.ok(limit > drop + .06, 'Stress cases cool the room further than the prediction');
+  assert.equal(admit(limit - .04, false), false);
+  assert.equal(admit(limit - .04, true), true);
+  assert.equal(admit(limit - .06, true), false);
+  assert.equal(admit(drop - .01, true), false, 'The predicted path keeps the exact limit');
+});
+
 test('a large price spike can clear conservative paired costs without negative discomfort credits', () => {
   const input = fixture({ price: 5000 });
   const admission = economicAdmission({ ...input, settings: { savingsStrategy: 'balanced' } });

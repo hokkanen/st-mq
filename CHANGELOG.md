@@ -70,6 +70,8 @@ changes from published 0.9.5.
 - A cycle must be expected to save at least 5 cents, after the comfort penalty, before
   it starts. Cycles expected to earn less often lost money and could spoil a better
   one soon after. `controller.minimum_home_benefit_cents` sets the amount.
+- A planned cycle no longer changes back and forth when one small sensor step moves its
+  worst-case temperature just past a comfort limit.
 - Hot water and its circulation follow one schedule. Outside 05:45–19:45 the
   reduced hot-water settings apply during automatic control, also while the house
   recovers from a reduction. They still apply in the daytime when a clearly cheaper

@@ -670,6 +670,11 @@ function excessDiscomfort(prediction, referencePrediction) {
     sum + Math.max(0, value - referencePrediction.discomfort[direction]), 0);
 }
 
+/** Amount by which a stress case of an accepted plan may exceed a temperature
+ * limit. A single sensor step moves the prediction that much and would otherwise
+ * change the plan back and forth. The predicted path itself gets no allowance. */
+const KEPT_PLAN_TOLERANCE_C = .05;
+
 /** Shared selection, pending-plan and continuation comparison. Scenarios use
  * the same physical error on both independently simulated action paths.
  * `accepted` keeps a planned cycle until it is expected to lose at least the
@@ -692,7 +697,8 @@ export function economicAdmission({ prediction, referencePrediction, args, sched
         scenarioAuxScale: 1 + direction * .5, scenarioDutyShift: direction * .08 } };
     const { prediction: action, referencePrediction: normal } = evaluateCyclePair({ ...scenario, schedule }, reference);
     lowerBenefitCents = Math.min(lowerBenefitCents, normal.costCents - action.costCents);
-    unsafe ||= action.severe;
+    unsafe ||= action.severe && !(accepted && action.violations.every(entry =>
+      number(entry.value) && number(entry.limit) && Math.abs(entry.value - entry.limit) <= KEPT_PLAN_TOLERANCE_C));
   }
   // A floor remains for unrepresented effects; this is a scenario envelope,
   // not a probabilistic confidence bound or a promise of metered savings.
