@@ -3690,6 +3690,29 @@ test('permission queue overflow fences control without discarding unconsumed eve
   await assert.rejects(f.adapter.rpc('Boolean.Set', { owner: 'service:0', role: 'start_charging', value: true }, { mutation: true }), /evse-control-unavailable/);
 });
 
+test('permission changes on an unplugged charger cannot block control of the next connection', async t => {
+  const f = fixture(t, { limiterEnabled: false }); f.fields.work_state = 'charger_free'; f.fields.start_charging = false;
+  await f.ready();
+  const controller = createShellyController({ adapter: f.adapter, clock: f.now, canControl: () => true });
+  t.after(() => controller.close());
+  for (let i = 1; i <= 70; i++) {
+    f.setNow(NOW + i * 1000); f.delta('start_charging', { value: i % 2 === 1, source: 'sys' });
+    if (i % 35 === 0) await controller.update({ enabled: true });
+  }
+  assert.equal(f.adapter.snapshot().permissionEvents.length, 0, 'An ended connection has no instruction left to order');
+  // Even a full record from one long gap ends with that gap.
+  for (let i = 71; i <= 140; i++) {
+    f.setNow(NOW + i * 1000); f.delta('start_charging', { value: i % 2 === 1, source: 'sys' });
+  }
+  assert.equal(f.adapter.snapshot().permissionOverflow, true);
+  await controller.update({ enabled: true });
+  assert.equal(f.adapter.snapshot().permissionOverflow, false);
+  f.setNow(NOW + 141000); f.delta('work_state', { value: 'charger_insert' }); await f.adapter.refresh({ force: true });
+  const { connectedAt } = f.adapter.snapshot().session;
+  const result = await controller.update({ enabled: false, chargeNow: { connectedAt, requestedAt: NOW + 141000 } });
+  assert.equal(result.error ?? null, null); assert.equal(f.fields.start_charging, true);
+});
+
 test('failed controller cursor persistence cannot consume native permission events or issue a command', async t => {
   const f = fixture(t, { limiterEnabled: false }); await f.ready();
   let failing = false, saved;

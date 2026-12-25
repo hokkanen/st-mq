@@ -1463,6 +1463,9 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
         const before = copy(state);
         store.afterRollback?.(() => { state = before; });
         state.permissionEvents = (state.permissionEvents ?? []).filter(event => event.sequence > sequence);
+        // A lost edge matters only to the connection it belonged to. Once the
+        // charger is unplugged, an overflow must not block every later one.
+        if (state.connection?.connected === false && !state.permissionEvents.length) delete state.permissionOverflow;
         try { persist(); } catch (cause) { state = before; throw cause; }
       });
     },
@@ -2289,7 +2292,13 @@ export function createShellyController({ adapter, initialState, saveState = () =
             rememberLimiter(limitation, context, snapshot);
           } else state.limiter = null;
           state.phase = 'off'; state.reason = 'disconnected';
-          await persist(); return;
+          // Permission changes without a vehicle carry no instruction for the
+          // next one. Consume them so that weeks unplugged cannot fill the record.
+          const consumed = snapshot.permissionEvents?.length || snapshot.permissionOverflow;
+          if (consumed) state.permissionEventCursor = snapshot.permissionSequence;
+          await persist();
+          if (consumed) await adapter.acknowledgePermissionEvents?.(state.permissionEventCursor);
+          return;
         }
         let start = snapshot.fields.start_charging;
         let current = snapshot.fields.current_limit;

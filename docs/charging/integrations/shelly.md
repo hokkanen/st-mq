@@ -119,7 +119,9 @@ after the native write, including when an older query is still pending.
 Unchanged correlated polls refresh live receipt/readback evidence through the same
 transaction admission without saving another acquisition checkpoint. Changes to
 values, native source clocks, provenance, connection boundaries, counter state or
-permission events remain durable. Saved receipts retain their original clocks;
+permission events remain durable. At most 64 unprocessed permission changes are kept;
+a further one closes control until the charger is unplugged. Changes on an unplugged
+charger carry no instruction for the next connection. Saved receipts retain their original clocks;
 restart requires new discovery and readback before observations or commands are
 ready. A transaction rollback also rolls back the duplicate comparison.
 `Sys.GetStatus` supplies optional correlated uptime evidence on each normal poll.
