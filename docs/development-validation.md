@@ -2181,7 +2181,7 @@ pinned Supervisor check. Record exact results and skips in the release/PR or
 commit body. A source archive is built from committed files; it does not include
 local credentials, runtime data, dependencies or Git history.
 
-The native amd64 container, QEMU-emulated arm64 container and pinned Supervisor
+The native amd64 container, native arm64 container and pinned Supervisor
 validator have been exercised with synthetic mounts and settings. Native arm64
 execution on a physical Raspberry Pi, installation/update through a real
 Supervisor, AppArmor/network enforcement and Home Assistant backup/restore

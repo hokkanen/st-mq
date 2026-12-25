@@ -40,8 +40,10 @@ the independent feature controls and Garage local temperature regulation.
    and Garage control starts disabled.
 3. Start ST-MQ and choose **Open Web UI** in Home Assistant. Ingress needs no
    separate application password or router port forwarding. **Start on boot**
-   keeps ST-MQ running after a host restart; **Show in sidebar** adds the
-   app's sidebar entry and is optional.
+   starts ST-MQ after a host restart. Turn on **Watchdog** before the app controls
+   equipment: Home Assistant leaves it off for a new app, and an app that stops
+   unexpectedly then stays stopped until someone starts it. **Show in sidebar**
+   adds the app's sidebar entry and is optional.
    Use the configured admin or family password for direct HTTPS or an explicitly
    enabled LAN HTTP backup listener. The password determines the access role.
    The dashboard labels simulation.
@@ -517,7 +519,8 @@ in the saved options.
 
 Use ST-MQ's **Logs** tab or **Settings → System → Logs** to inspect startup errors.
 Restart or stop the installed `st-mq` app under **Settings → Apps**; restarting Home Assistant
-Core alone does not restart ST-MQ. If a host port is occupied, resolve the existing
+Core alone does not restart ST-MQ. With **Watchdog** off, an app that stopped
+unexpectedly needs **Start**. If a host port is occupied, resolve the existing
 listener before retrying; see [startup](docs/startup.md). A database-format error
 requires an explicit fresh path or compatible backup, never deletion by startup.
 
@@ -552,8 +555,8 @@ The check uses temporary `/data`, `/config` and `/share` mounts, synthetic optio
 the actual image startup command, authentication, current-schema persistence, restart and
 backup/restore. A separate container verifies direct database access from the
 public folder. Networking is disabled. Release validation passed the extended CI
-workflow's native AMD64 and QEMU-emulated ARM64 container jobs. Native ARM64
-hardware and installed-platform checks remain separate; see
+workflow's native AMD64 and ARM64 container jobs. Raspberry Pi hardware and
+installed-platform checks remain separate; see
 [validation scope](docs/development-validation.md#release-validation-and-known-limits).
 
 Run `bash scripts/test-homeassistant-supervisor.sh` to validate the current
