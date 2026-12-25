@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { planChargers } from '../src/charging/planner.js';
+import { forecastFixedPlans, planChargers } from '../src/charging/planner.js';
 import { createChargingPlannerService } from '../src/charging/planner-service.js';
 
 const HOUR = 3_600_000, MINUTE = 60_000, now = Date.parse('2026-01-15T00:00:00Z');
@@ -218,4 +218,15 @@ test('the real worker finds a full-day fixed-current split plan while the main t
   assert.equal(result.solver.candidateLimitPerJob, 48);
   assert.equal(result.currentLimits.length, 0);
   t.diagnostic(`96 intervals and six scenarios: ${(performance.now() - started).toFixed(1)} ms, ${beats} main-thread heartbeats`);
+});
+
+test('an adopted program waits between its periods and is released only inside one', () => {
+  const input = splitFixture(), charger = input.chargers[0];
+  const state = periods => forecastFixedPlans({ ...input, chargers: [charger],
+    periodsByCharger: { charger1: periods } }).plans.charger1.state;
+  const elapsed = { startAt: now - 2 * HOUR, endAt: now - HOUR }, last = { startAt: now + 4 * HOUR, endAt: null };
+  assert.equal(state([elapsed, last]), 'waiting', 'An elapsed period does not open the pause that follows it');
+  assert.equal(state([{ ...elapsed, endAt: now + HOUR }, last]), 'release');
+  assert.equal(state([elapsed, { ...last, startAt: now }]), 'release');
+  assert.equal(state([last]), 'waiting');
 });

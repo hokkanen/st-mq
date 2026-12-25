@@ -1312,7 +1312,10 @@ function planChargersAtDeadlines({ now, chargers = [], prices = [], household = 
     // observed native timer still contributes a future load to the forecast.
     const completedRelease = item.preservePermission && plan.state === 'released' && item.charger.requiredGridKwh <= EPS;
     const planPeriods = completedRelease ? [{ startAt: now, endAt: null }] : periods;
-    Object.assign(plan, { state: item.preservePermission ? plan.state : startAt <= now ? 'release' : 'waiting',
+    // An adopted program keeps its elapsed periods. Between two of them the
+    // charger waits, even though the program itself started earlier.
+    const open = periods.some(row => row.startAt <= now && (row.endAt === null || row.endAt > now));
+    Object.assign(plan, { state: item.preservePermission ? plan.state : open ? 'release' : 'waiting',
       startAt: completedRelease ? now : startAt, finishAt: completedRelease ? now : item.finishAt,
       periods: planPeriods, finalStartAt: planPeriods.at(-1).startAt,
       reason: item.preservePermission ? plan.reason : reason, feasible, provisional: !feasible,
