@@ -50,6 +50,7 @@ export function pairIssueHelp(view) {
     journal_peer_format_incompatible: 'A pending delivery uses an unsupported format. Preserve the database and staging files. Complete and acknowledge that delivery with its matching application before updating both computers together. Do not reset history to clear this error.',
     journal_history_expired: 'This operation requires recent transaction history that is no longer retained. Configured-peer catch-up uses its durable shared anchor; review the reported operation before retrying.',
     journal_peer_conflict: 'The shared history checkpoint changed or could not be reconciled. Preserve both histories and check the other computer again. Do not reset pairing to bypass this check.',
+    peer_clock_mismatch: 'The clocks of the two computers differ by more than two minutes. Check that network time works on both. Mirroring and handover continue when the clocks agree.',
     recovery_required: 'The checked history source no longer matches the selected checkpoint. Check the other computer again before recovering history or resuming mirroring.',
     vip_helper_unavailable: 'The virtual-IP helper is unavailable. Check that the address-helper socket service is running on this computer and that its socket path matches the pair configuration.',
     vip_helper_permission: 'The controller cannot access the virtual-IP helper. Check the socket permissions and the group membership of the user running the controller; sign in again after changing groups.',

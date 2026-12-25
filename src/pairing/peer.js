@@ -98,7 +98,7 @@ function requestPeer(url, { method, body, headers, signal }, agents) {
   });
 }
 
-const PUBLIC_ERRORS = new Set(['peer_unavailable', 'peer_authentication_failed', 'peer_message_too_large',
+const PUBLIC_ERRORS = new Set(['peer_unavailable', 'peer_authentication_failed', 'peer_clock_mismatch', 'peer_message_too_large',
   'handover_shutdown_failed', 'action_interrupted',
   'peer_protocol_failed', 'peer_replay', 'peer_busy', 'not_master', 'protected_history', 'invalid_claim',
   'invalid_action', 'snapshot_unavailable', 'snapshot_failed', 'verification_failed', 'integrity_failed',
@@ -177,9 +177,14 @@ export class PairPeer {
       if (Number(req.headers['content-length']) > MAX_BODY) throw pairError('peer_message_too_large');
       request = openEnvelope(await readBounded(req), this.key);
       if (request.pairId !== this.pairId || typeof request.id !== 'string' || request.id.length > 80 ||
-          typeof request.operation !== 'string' || !Number.isSafeInteger(request.at) ||
-          Math.abs(this.clock() - request.at) > WINDOW) throw pairError('peer_authentication_failed');
+          typeof request.operation !== 'string' || !Number.isSafeInteger(request.at)) throw pairError('peer_authentication_failed');
       const now = this.clock();
+      if (Math.abs(now - request.at) > WINDOW) {
+        // The sender holds the pairing key, but this may be a replay. Do nothing
+        // except tell that request's owner the time expected here.
+        this.reply(res, request.id, { ok: false, error: 'peer_clock_mismatch', at: now });
+        return;
+      }
       if (now - this.lastNonceSweep >= 1000 || now < this.lastNonceSweep) {
         for (const [id, expires] of this.nonces) if (expires <= now) this.nonces.delete(id);
         this.lastNonceSweep = now;
@@ -198,22 +203,38 @@ export class PairPeer {
         catch { /* Diagnostics cannot replace the bounded public error reply. */ }
       }
     }
+    this.reply(res, request.id, reply);
+  }
+
+  reply(res, id, reply) {
     if (res.destroyed) return;
-    const body = sealEnvelope({ id: request.id, pairId: this.pairId, ...reply }, this.key, `${CONTEXT}:response:${request.id}`);
+    const body = sealEnvelope({ id, pairId: this.pairId, ...reply }, this.key, `${CONTEXT}:response:${id}`);
     if (Buffer.byteLength(body) > MAX_BODY) { res.writeHead(500); res.end(); return; }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) });
     res.end(body);
   }
 
-  async request(operation, body = {}, { signal, timeoutMs = this.timeoutMs } = {}) {
+  /** A computer can start with a wrong clock after a power cut, before network
+   * time is available. Roles must still be agreed then, so only a status request
+   * repeats itself in the peer's time. Transfers and handover keep requiring
+   * matching clocks. */
+  async request(operation, body = {}, options = {}) {
+    try { return await this.send(operation, body, options); }
+    catch (error) {
+      if (operation !== 'status' || error?.code !== 'peer_clock_mismatch' || !Number.isSafeInteger(error.peerAt)) throw error;
+      return this.send(operation, body, { ...options, at: error.peerAt });
+    }
+  }
+
+  async send(operation, body, { signal, timeoutMs = this.timeoutMs, at = this.clock() }) {
     if (this.closed) throw pairError('stopped');
     const id = randomUUID();
-    const request = sealEnvelope({ id, pairId: this.pairId, at: this.clock(), operation, body }, this.key);
+    const request = sealEnvelope({ id, pairId: this.pairId, at, operation, body }, this.key);
     if (Buffer.byteLength(request) > MAX_BODY) throw pairError('peer_message_too_large');
     const signals = [this.abort.signal, AbortSignal.timeout(timeoutMs)];
     if (signal) signals.push(signal);
     const cancellation = AbortSignal.any(signals);
-    let replied = false, response;
+    let replied = false, response, peerAt;
     try {
       const url = new URL(ROUTE, this.peerUrl);
       if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw pairError('peer_protocol_failed');
@@ -227,11 +248,13 @@ export class PairPeer {
         : response.status === 503 ? 'peer_busy' : 'peer_protocol_failed');
       const result = openEnvelope(await readBounded(response.body), this.key, `${CONTEXT}:response:${id}`);
       if (result.id !== id || result.pairId !== this.pairId) throw pairError('peer_authentication_failed');
+      if (result.error === 'peer_clock_mismatch') peerAt = result.at;
       if (!result.ok) throw pairError(PUBLIC_ERRORS.has(result.error) ? result.error : 'peer_protocol_failed');
       return result.value;
     } catch (error) {
       const reason = cancellation.aborted ? cancellation.reason : error;
-      throw pairError(PUBLIC_ERRORS.has(reason?.code) ? reason.code : replied ? 'peer_protocol_failed' : 'peer_unavailable');
+      throw Object.assign(pairError(PUBLIC_ERRORS.has(reason?.code) ? reason.code : replied ? 'peer_protocol_failed' : 'peer_unavailable'),
+        peerAt === undefined ? {} : { peerAt });
     }
     finally { response?.dispose?.(); }
   }

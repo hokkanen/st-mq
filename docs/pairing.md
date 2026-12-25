@@ -945,6 +945,8 @@ does not clear protection or promote the computer automatically.
 | Network interface missing | On a running master, the LAN connection is down; check the cable, switch and router, and the address returns with the connection. During setup, use the actual LAN interface on this computer; the other computer can use a different interface name. A starting computer first waits up to two minutes for the interface, as after a power cut, and becomes or stays protected only if it is still missing. A starting master then checks the other computer before taking the address. |
 | Address assignment or announcement failed | Check the helper's network capabilities and the installed `iproute2` / `iputils-arping` tools. |
 | Address release failed | Keep this computer protected. Check the helper and address ownership before promoting either computer. |
+| Computer clocks differ | Set the correct time or enable automatic time synchronization on both computers. Mirroring resumes by itself. |
+| Database files could not be read or written | Check free disk space and storage health on both computers. The slave keeps its last verified snapshot and tries again every minute. |
 | MQTT broker must be local | Point this controller at its local broker, such as `mqtt://127.0.0.1`, with credentials in the separate MQTT fields. Devices use the virtual IP. |
 | MQTT name cannot be resolved | Check the local broker hostname; `core-mosquitto` is the Home Assistant app alias. |
 | Device MQTT listener unavailable | Free host port 1883 for the VIP frontend. Bind the Linux broker to loopback and publish HA's broker on a separate fixed host port. |
