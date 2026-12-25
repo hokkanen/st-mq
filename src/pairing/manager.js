@@ -30,6 +30,8 @@ const PEER_OPERATIONS = new Set(['status', 'action-status', 'snapshot', 'checkpo
   'peer-transfer', 'peer-transfer-chunk', 'peer-ack', 'snapshot-hashes', 'snapshot-chunk',
   'handover-prepare', 'handover-stage', 'handover-activate', 'release', 'derived-cache-anchor']);
 const STARTUP_BROKER_ERRORS = new Set(['mqtt_upstream_unavailable', 'mqtt_resolution_failed']);
+// Refusals that a peer can still resolve by itself while this computer starts.
+const STARTUP_RETRIES = new Set(['peer_busy', 'peer_protocol_failed', 'peer_clock_mismatch', 'stopped']);
 const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
 // A setup failure before the first write may retry bootstrap. Protection of
 // received history must never authorize replacing that history with an empty DB.
@@ -104,12 +106,13 @@ export function operationFailureDiagnostics(error) {
 export class PairManager {
   constructor({ config, hooks = {}, clock = Date.now, vip, peer, state, snapshots, announcements,
     interfaces = networkInterfaces,
-    startupInterfaceWait = { timeoutMs: 120_000, retryMs: 2_000 },
+    startupInterfaceWait = { timeoutMs: 120_000, retryMs: 2_000 }, startupConfirmationMs = 120_000,
     reportStartupFailure = diagnostic => runtimeLog.error(diagnostic),
     reportPeerFailure = diagnostic => runtimeLog.error(diagnostic),
     reportHandoverFailure = diagnostic => runtimeLog.error(diagnostic) }) {
     this.config = config;
     this.startupInterfaceWait = startupInterfaceWait;
+    this.startupConfirmationMs = startupConfirmationMs;
     configurePublicationRoots(config.snapshotDirectory, [config.directory,
       config.databasePath ? dirname(config.databasePath) : null]);
     this.hooks = hooks;
@@ -286,48 +289,60 @@ export class PairManager {
     await this.demoting;
   }
 
+  /** Ask a reachable peer before this saved master activates. One slow or refused
+   * reply is retried for a bounded time: the peer may still be starting, stopping
+   * its own control or correcting its clock after a power cut. */
   async checkStartupAuthority() {
     const claim = this.state.claim();
     const timeoutMs = Math.min(this.config.timeoutMs ?? 10000, 10000);
-    const signal = AbortSignal.any([this.abort.signal, AbortSignal.timeout(timeoutMs)]);
-    let observed = false;
+    const confirmBy = performance.now() + this.startupConfirmationMs;
     const current = () => this.state.value.role === 'master' && this.state.value.epoch === claim.epoch;
-    try {
-      let remote = await this.peer.request('status', {}, { signal, timeoutMs });
-      observed = true;
-      if (!validClaim(remote.claim)) throw pairError('invalid_claim');
-      if (!current()) { await this.demoting; return; }
-      const identity = { nodeId: remote.claim.nodeId, epoch: remote.claim.epoch };
-      this.recordPeerStatus(remote.claim, remote.sync);
-      if (remote.claim.role === 'master' && (remote.claim.nodeId === claim.nodeId || compareAuthority(claim, remote.claim) < 0)) {
-        await this.observeClaim(remote.claim, { confirmed: true });
-        return;
-      }
-      // A saved master role does not prove that a reachable peer stopped. The
-      // preferred node announces its claim and waits for successful fencing
-      // before acquiring the address or opening any equipment connection.
-      for (;;) {
-        remote = await this.peer.request('status', { claim }, { signal, timeoutMs });
-        if (!validClaim(remote.claim) || remote.claim.nodeId !== identity.nodeId || remote.claim.epoch !== identity.epoch)
+    const request = body => this.peer.request('status', body, { timeoutMs,
+      signal: AbortSignal.any([this.abort.signal, AbortSignal.timeout(timeoutMs)]) });
+    let identity = null, refused = false, failure = null;
+    for (;;) {
+      try {
+        // Until the first valid reply this asks for identity only. A saved master
+        // role does not prove that a reachable peer stopped, so the preferred node
+        // then announces its claim and waits for successful fencing before
+        // acquiring the address or opening any equipment connection.
+        const remote = await request(identity ? { claim } : {});
+        if (!validClaim(remote.claim)) throw pairError('invalid_claim');
+        if (identity && (remote.claim.nodeId !== identity.nodeId || remote.claim.epoch !== identity.epoch))
           throw pairError('authority_changed');
-        this.recordPeerStatus(remote.claim, remote.sync);
         if (!current()) { await this.demoting; return; }
+        this.recordPeerStatus(remote.claim, remote.sync);
+        if (remote.claim.role !== 'master' && remote.controlReleased === true) return;
+        if (!identity) {
+          if (remote.claim.role === 'master' && (remote.claim.nodeId === claim.nodeId || compareAuthority(claim, remote.claim) < 0)) {
+            await this.observeClaim(remote.claim, { confirmed: true });
+            return;
+          }
+          identity = { nodeId: remote.claim.nodeId, epoch: remote.claim.epoch };
+          failure = null;
+          continue;
+        }
         if (remote.claim.role === 'master') throw pairError('authority_changed');
-        if (remote.controlReleased === true) return;
-        await delay(100, undefined, { signal });
+        failure = pairError('timed_out');
+      } catch (error) {
+        if (this.stopping || this.closed || this.abort.signal.aborted) throw pairError('stopped');
+        failure = ['AbortError', 'TimeoutError'].includes(error?.name) ? pairError('timed_out') : error;
+        // An ordinary saved master remains independent of an offline slave. A
+        // peer observed during this startup, even if its later reply is lost,
+        // must explicitly confirm release before this node can activate.
+        if (['peer_unavailable', 'timed_out'].includes(failure?.code)) {
+          if (!identity && !refused && !this.peerState.reachable) return;
+        } else if (STARTUP_RETRIES.has(failure?.code)) refused = true;
+        else break;
       }
-    } catch (error) {
-      if (this.stopping || this.closed || this.abort.signal.aborted) throw pairError('stopped');
-      // An ordinary saved master remains independent of an offline slave. A
-      // peer observed during this startup, even if its later reply is lost,
-      // must explicitly confirm release before this node can activate.
-      const timeout = signal.aborted && ['AbortError', 'TimeoutError'].includes(error?.name);
-      if (!observed && !this.peerState.reachable && (['peer_unavailable', 'timed_out'].includes(error?.code) || timeout)) return;
-      const code = publicPairError(timeout ? pairError('timed_out') : error);
-      this.error = code;
-      this.reportFailure(error, code);
-      if (current()) await this.state.update({ role: 'protected', reason: 'startup_authority_unconfirmed', activationError: code });
+      if (performance.now() >= confirmBy) break;
+      await delay(Math.min(100, timeoutMs), undefined, { signal: this.abort.signal }).catch(() => {});
+      if (!current()) { await this.demoting; return; }
     }
+    const code = publicPairError(failure);
+    this.error = code;
+    this.reportFailure(failure, code);
+    if (current()) await this.state.update({ role: 'protected', reason: 'startup_authority_unconfirmed', activationError: code });
   }
 
   canControl() { return !this.closed && this.activeAllowed && this.state.value?.role === 'master'; }

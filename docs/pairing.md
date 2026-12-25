@@ -1240,7 +1240,14 @@ higher-priority master claim, the restarting computer stays protected. If the
 restarting computer wins, it waits for the peer to confirm successful control
 shutdown and address release. A failed shutdown or a lost confirmation leaves
 the restarting computer protected for explicit review. Simultaneous restarts
-use the same deterministic rule. This check is bounded to ten seconds.
+use the same deterministic rule. Each request is limited to ten seconds. A peer
+that answers but is busy, still starting or still releasing control is asked
+again for up to two minutes; only its confirmation permits startup.
+
+After a power cut, a computer can start before its clock is correct. The status
+exchange therefore repeats itself once in the peer's time, so roles can still be
+agreed. Synchronization, handover and recovery keep requiring clocks within two
+minutes of each other and resume when the clocks agree.
 
 A saved master can still start when the peer is unavailable and no competing
 claim was observed. This preserves operation without the slave; it cannot prove

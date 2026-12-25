@@ -22,7 +22,7 @@ async function fixture(t) {
       snapshotDirectory: join(directory, `${name}-snapshots`), pairId: 'fixture-pair', platform,
       token: 'synthetic-startup-authority-token-0123456789abcdef', listenHost: '127.0.0.1', port: 0,
       peerUrl: 'http://127.0.0.1:1', timeoutMs, intervalMs: 60000, vip: {} },
-    announcements: () => null, reportStartupFailure: () => {}, ...(startupInterfaceWait ? { startupInterfaceWait } : {}), vip: {
+    announcements: () => null, reportStartupFailure: () => {}, startupConfirmationMs: 200, ...(startupInterfaceWait ? { startupInterfaceWait } : {}), vip: {
       acquire: async () => {
         assert.equal(nodes.some(other => other !== node && other.owned), false, 'no second host may acquire the address');
         node.owned = true; events.push(`${name}:acquire`);
