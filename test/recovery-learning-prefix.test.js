@@ -8,6 +8,7 @@ import { Store } from '../src/storage/store.js';
 import { findLearningPrefix } from '../src/recovery/learning-prefix.js';
 import { previewRecoveryRevision,reviseRecovery } from '../src/recovery/service.js';
 import { addFireplace, removeFireplace } from '../src/app/fireplace.js';
+import { fireplaceLearningContext } from '../src/app/fireplace-inputs.js';
 import { addSensorChange, revertSensorChange } from '../src/app/sensor-changes.js';
 import { decodeLearningCheckpoint, learningCheckpointSampleReferences } from '../src/storage/learning-checkpoint-storage.js';
 import { saveLearningCheckpoint } from '../src/storage/learning-checkpoints.js';
@@ -222,6 +223,33 @@ test(`prefix selection skips unsuitable prepared bodies in ${source}`,async t=>{
   assert.deepEqual(replayLearningJournal(f.master,'mqtt',prefix.checkpoint,{fireplaceRevision:0,persistCheckpoint:false}),
     replayLearningJournal(f.master,'mqtt',null,{rebuild:true,fireplaceRevision:0,persistCheckpoint:false}),
     'metadata filtering preserves exact reconstruction through the affected remainder');
+});
+
+test('a later firewood correction leaves an older checkpoint usable for a recovery that starts after both',async t=>{
+  const f=fixture(t);
+  sample(f.master,start+W);
+  const older=replayLearningJournal(f.master,'mqtt');
+  const load=addFireplace(f.master,'mqtt',{requestId:'synthetic-between-load',kg:2},start+1.5*W);
+  assert(load);
+  sample(f.master,start+2*W);
+  const between=replayLearningJournal(f.master,'mqtt',null,{rebuild:true});
+  f.master.transaction(()=>saveLearningCheckpoint(f.master.db,{input:'mqtt',epoch:'original',checkpoint:between}));
+  const id=f.master.db.prepare("SELECT id FROM fireplace_events WHERE kind='load'").get().id;
+  removeFireplace(f.master,'mqtt',{requestId:'synthetic-between-removal',id},start+3.5*W);
+  sample(f.master,start+3*W);
+  replayLearningJournal(f.master,'mqtt',null,{rebuild:true});
+  const {fireplaceRevision}=fireplaceLearningContext(f.master,'mqtt');
+  const find=earliest=>findLearningPrefix(f.master,{input:'mqtt',epoch:'original',earliest,fireplaceRevision,yieldControl:async()=>{}});
+  f.master.db.prepare('DELETE FROM state WHERE key=?').run('adaptive:mqtt');
+  f.master.db.prepare('DELETE FROM learning_checkpoints WHERE at>=?').run(start+3*W);
+  for(let index=0;index<3;index++) f.master.setState('synthetic-prefix-bookkeeping',{index});
+  f.master.compactJournal({maxCommits:1});
+  const prefix=await find(start+3*W);
+  assert.equal(prefix?.cursor,older.journalCursor,'the boundary before the corrected load is reused, the one after it is not');
+  assert.deepEqual(replayLearningJournal(f.master,'mqtt',prefix.checkpoint,{persistCheckpoint:false}),
+    replayLearningJournal(f.master,'mqtt',null,{rebuild:true,persistCheckpoint:false}),
+    'continuing from it equals a complete replay');
+  assert.equal(await find(start+W),null,'a boundary inside the affected period is never reused');
 });
 
 for(const phase of ['eligibility','hydration'])

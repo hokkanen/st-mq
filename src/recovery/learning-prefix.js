@@ -54,9 +54,12 @@ async function findPinnedLearningPrefix(store,{input,epoch,earliest,fireplaceRev
       return [row?.id??id,row?.at??-Infinity];
     }));
   let expectedSensors;
-  const samePrefixSources=(checkpoint,savedInEpoch,savedSelection)=>{
+  // Earliest time at which the checkpoint's source interpretation differs from
+  // the requested one. Later history is replayed, so only a boundary at or
+  // after this time is unusable, wherever the affected period itself starts.
+  const sourcesDifferFrom=(checkpoint,savedInEpoch,savedSelection)=>{
     const fire=checkpoint.fireplaceRevision??0,sensor=checkpoint.sensorRevision??0;
-    if(![fire,sensor].every(value=>Number.isSafeInteger(value)&&value>=0) || !savedSelection) return false;
+    if(![fire,sensor].every(value=>Number.isSafeInteger(value)&&value>=0) || !savedSelection) return -Infinity;
     const key=JSON.stringify([fire,sensor,savedInEpoch,savedSelection]);
     if(revisions.has(key)) return revisions.get(key);
     let affected=Infinity;
@@ -83,8 +86,7 @@ async function findPinnedLearningPrefix(store,{input,epoch,earliest,fireplaceRev
       for(const [id,at] of saved) if(!expectedSensors.has(id)) affected=Math.min(affected,at);
       for(const [id,at] of expectedSensors) if(!saved.has(id)) affected=Math.min(affected,at);
     }
-    const matches=affected>=earliest;
-    revisions.set(key,matches);return matches;
+    revisions.set(key,affected);return affected;
   };
   const eligible=(compact,savedInEpoch,savedSelection)=>{
     if(!compact || compact.algorithmVersion!==LEARNING_ALGORITHM
@@ -93,8 +95,9 @@ async function findPinnedLearningPrefix(store,{input,epoch,earliest,fireplaceRev
     const row=db.prepare('SELECT * FROM learning_journal_all WHERE epoch=? AND input=? AND id=?').get(epoch,input,compact.journalCursor);
     if(!row || row.at>=earliest || row.algorithm_version!==LEARNING_ALGORITHM) return null;
     const entry=decode(row);
-    if(compact.configVersion!==entry.configVersion || compact.journalEntryHash!==learningVersion(entry)
-      || !samePrefixSources(compact,savedInEpoch,savedSelection)) return null;
+    if(compact.configVersion!==entry.configVersion || compact.journalEntryHash!==learningVersion(entry)) return null;
+    const limit=Math.min(earliest,sourcesDifferFrom(compact,savedInEpoch,savedSelection));
+    if(row.at>=limit) return null;
     const ranges=learningPrefixRanges(db,input,epoch,row.id);
     // A context/episode may be committed after a later-timed sample. Checking
     // only the checkpoint's final entry time would reuse already-affected
@@ -102,7 +105,7 @@ async function findPinnedLearningPrefix(store,{input,epoch,earliest,fireplaceRev
     for(const range of ranges) {
       const latest=db.prepare(`SELECT at FROM learning_journal_entries INDEXED BY learning_entries_epoch_time WHERE epoch=? AND input=?
         AND id>? AND id<=? ORDER BY at DESC LIMIT 1`).get(range.sourceEpoch,input,range.after,range.through)?.at;
-      if(latest>=earliest) return null;
+      if(latest>=limit) return null;
     }
     if(savedInEpoch!==epoch && learningVersion(ranges)!==learningVersion(learningPrefixRanges(db,input,savedInEpoch,row.id))) return null;
     return {entry,cursor:row.id,at:row.at,ranges};
