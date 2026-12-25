@@ -19,12 +19,13 @@ async function until(predicate) {
   const end = performance.now() + testCompletionLimit(3000);
   while (!predicate()) { assert.ok(performance.now() < end, 'Condition did not settle'); await delay(5); }
 }
-async function fixture(t, input = 'mqtt', devices = [], { readbackTimeoutMs = 10_000, confirmationTimeoutMs = 30_000 } = {}) {
+async function fixture(t, input = 'mqtt', devices = [], { readbackTimeoutMs = 10_000, confirmationTimeoutMs = 30_000,
+  connections = {}, monotonicClock } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'stmq-acquisition-contention-'));
   const store = new Store(join(directory, 'recording.sqlite')), writer = new DatabaseSync(store.path);
   let now = START, locked = false, control = true;
   const config = { input, deviceId: DEVICE, h66: { writeEnabled: true, readbackTimeoutMs, confirmationTimeoutMs },
-    garage: { enabled: false }, connections: { mqtt: { address: 'mqtt://fixture.invalid' }, equipment: equipmentConfiguration({ devices }) } };
+    garage: { enabled: false }, connections: { mqtt: { address: 'mqtt://fixture.invalid' }, equipment: equipmentConfiguration({ devices }), ...connections } };
   const engine = new Engine({ store, config, clock: () => now });
   const client = new EventEmitter(), commands = [];
   client.subscribe = (_topic, _options, done) => done();
@@ -33,7 +34,8 @@ async function fixture(t, input = 'mqtt', devices = [], { readbackTimeoutMs = 10
   client._sendPacket = (packet, done) => client._writePacket(packet, done);
   client.publish = (topic, payload, options, done) => client._sendPacket({ cmd: 'publish', topic, payload, qos: options.qos ?? 0 }, done);
   client.end = (_force, _options, done) => done();
-  const reader = input === 'mqtt' ? await startMqtt({ engine, store, config, connect: () => client, canControl: () => control }) : null;
+  const reader = input === 'mqtt' ? await startMqtt({ engine, store, config, connect: () => client, canControl: () => control,
+    ...(monotonicClock ? { monotonicClock } : {}) }) : null;
   client.emit('connect');
   t.after(async () => {
     if (locked) writer.exec('ROLLBACK');
@@ -331,6 +333,36 @@ test('MQTT control recovers after a newer matching observation commits without r
   await until(() => f.commands.some(row => row.topic.endsWith('/SET/0203')));
   f.send('0203', 22); await command;
   assert.equal(f.reader.h66.status().lastManual.status, 'confirmed');
+});
+
+test('an unsaved change-only reading cannot refuse every device command until its value next changes', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let elapsed = 0, dropped = 0;
+  const f = await fixture(t, 'mqtt', [], { connections: { teslamate: { enabled: true } }, monotonicClock: () => elapsed });
+  f.client.stream.destroy = () => { dropped++; f.client.emit('close'); };
+  f.client.subscribe = (topic, _options, done) => done(null, [{ topic, qos: 0 }]);
+  f.client.emit('close'); f.client.emit('connect'); await delay(5);
+  const wait = async ms => { elapsed += ms; f.at(f.clock() + ms); t.mock.timers.tick(5000); await delay(0); };
+  f.send('0203', 20); await delay(0); assert.equal(f.reader.status().brokers.primary.ready, true);
+  failNextCommit(f.store);
+  f.client.emit('message', 'teslamate/cars/1/charge_limit_soc', Buffer.from('80'), {}); await delay(0);
+  f.at(f.clock() + 1000); f.send('0203', 20); await delay(0);
+  assert.equal(f.reader.status().brokers.primary.ready, false);
+  await assert.rejects(f.reader.h66.setSetting({ register: '0203', value: 22 }), /not confirmed/);
+  await wait(5000); await wait(4 * 60_000); assert.equal(dropped, 0, 'A repeated reading normally resolves the failure itself');
+  f.lock(); f.send('0203', 20); await wait(2 * 60_000); assert.equal(dropped, 0, 'Storage must accept saves before reconnecting');
+  f.unlock(); await until(() => f.store.writeQueueStatus().pending === 0);
+  await wait(5000); assert.equal(dropped, 1);
+  f.client.emit('connect'); await delay(5); f.at(f.clock() + 1000); f.send('0203', 20); await delay(0);
+  assert.equal(f.reader.status().brokers.primary.ready, true);
+  const command = f.reader.h66.setSetting({ register: '0203', value: 22 });
+  await until(() => f.commands.some(row => row.topic.endsWith('/SET/0203')));
+  f.send('0203', 22); await command;
+  // A failure that returns cannot turn into a reconnection loop.
+  failNextCommit(f.store);
+  f.client.emit('message', 'teslamate/cars/1/charge_limit_soc', Buffer.from('90'), {}); await delay(0);
+  await wait(5000); await wait(6 * 60_000); assert.equal(dropped, 1);
+  await wait(30 * 60_000); assert.equal(dropped, 2);
 });
 
 test('each failed MQTT input recovers independently and late rejection cannot undo a newer commit', async t => {

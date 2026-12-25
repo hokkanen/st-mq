@@ -111,6 +111,7 @@ for (const type of ['mqtt-error', 'mqtt-ha-error', 'mqtt-offline', 'mqtt-ha-offl
   DEFINITIONS[type] = ['system', type.includes('offline') ? 'MQTT connection lost' : type.includes('subscribe') ? 'MQTT subscription unavailable' : 'MQTT acquisition needs attention',
     'The application recorded an acquisition problem. Current source health is shown on the dashboard.', { severity: 'warning', evidence: 'Recorded acquisition diagnostic' }];
 }
+DEFINITIONS['mqtt-admission-reconnect'] = ['system', 'MQTT reconnected after an unsaved reading', 'A reading that could not be saved kept refusing device commands. The connection was renewed so that every device reports again.', { severity: 'warning', evidence: 'Recorded acquisition diagnostic' }];
 DEFINITIONS['mqtt-connected'] = ['system', 'MQTT connection established', 'The MQTT transport connected. Individual subscriptions and device readiness are checked separately.', { evidence: 'Transport connection' }];
 export const GENERAL_EVENT_TYPES = Object.freeze([...Object.keys(DEFINITIONS), 'decision', 'heating-phase-changed', 'heating-automation-changed', 'heating-pause-changed', 'heating-pause-ended', 'occupancy-changed', 'occupancy-expired', 'charging-control-changed', 'caravan-control-changed', 'caravan-target-humidity-changed', 'caravan-target-humidity-lost', 'heating-recovery-start']);
 

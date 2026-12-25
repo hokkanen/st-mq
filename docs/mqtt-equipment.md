@@ -335,7 +335,11 @@ heating and circulation commands. H66 setting writes, Garage heat-pump commands
 and protection-sender configuration also retain their original deadlines while
 waiting. Before dispatch each adapter rechecks its current authority, connection
 and applicable state, identity, challenge and ownership. Failed observation saves
-remain a fence. Continuous traffic or unavailable storage can exhaust the wait;
+remain a fence until the same reading is saved again. If that takes more than five
+minutes while storage accepts other saves, as with readings that are sent only
+when they change, ST-MQ renews that MQTT connection. Every device then has to
+report again before it is used or commanded. This happens at most every 30 minutes.
+Continuous traffic or unavailable storage can exhaust the wait;
 the request then ends rather than running unexpectedly after recovery.
 For doors, a newer request cancels an older unsent movement, including when Stop
 supersedes Open. A changed door state cancels an unsent Open/Close request; Stop

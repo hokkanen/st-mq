@@ -49,6 +49,10 @@ function observationFailure(cause) {
   return { errorCategory, ...(location ? { location } : {}) };
 }
 
+// A failed save refuses device commands until the same reading is saved again.
+// Periodic readings do that by themselves. Change-only ones might take days.
+const ADMISSION_RECOVERY_MS = 5 * 60_000, ADMISSION_RECOVERY_INTERVAL_MS = 30 * 60_000;
+
 // Each integration owns one explicit MQTT route for observations and commands.
 // Credentials and raw broker errors never enter event logs.
 export async function startMqtt({ engine, store, config, connect = mqtt.connect, canControl = () => true,
@@ -117,6 +121,7 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
       connected: false, generation: 0, ready: false, subscriptionsReady: false, readinessFailed: false, readinessWaiters: new Set(),
       vehicleSubscriptions: new Map(), equipmentSubscriptionBuffer: null, teslaSubscriptionBuffer: null, teslaSubscriptionOverflow: false,
       pendingPublications: new Set(), pendingSubscriptions: new Set(), pendingReceipts: 0, receptionFailed: false,
+      admissionFailed: false, admissionFailedSince: null, admissionRecoveredAt: null,
       recordingPending: 0,
       receiptSequence: 0, receptionOutcomes: new Map(), pendingVehicleReceipts: new Map(), admittingVehicleReceipt: null,
       admittingVehicleReplay: null });
@@ -568,7 +573,7 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
     const connectedHandler = () => {
       if (channel.connected || stopped || stopping) return;
       const generation = ++channel.generation;
-      channel.receptionFailed = false; channel.receptionOutcomes.clear();
+      channel.receptionFailed = channel.admissionFailed = false; channel.receptionOutcomes.clear();
       channel.connected = true; channel.ready = false; channel.subscriptionsReady = false; channel.readinessFailed = false;
       const counts = isPrimary ? channel.startupCounts = startupCounts() : null;
       if (isPrimary) countStartup(startupConnections, 'observedConnections');
@@ -650,7 +655,7 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
             }
           }, { isCurrent: currentSubscription, onFailure: () => {
             countStartup(counts, 'admissionFailures');
-            if (currentSubscription()) finishReadiness(channel, true);
+            if (currentSubscription()) { channel.admissionFailed = true; finishReadiness(channel, true); }
           } });
         };
         try { client.subscribe(topic, options, done); }
@@ -666,7 +671,7 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
             subscription.subscribed = false;
             engine.charging.setMqttStatus({ connected: true, subscribed: false, reason: 'mqtt-subscription-failed', broker: channel.id }, id);
             engine.charging.vehicleAdmissionChanged?.(id);
-            channel.readinessFailed = true; channel.ready = false;
+            channel.admissionFailed ||= !rejected; channel.readinessFailed = true; channel.ready = false;
           };
           store.afterRollback(failedAdmission);
           subscription.subscribed = !rejected;
@@ -743,7 +748,7 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
           } else {
             const failedAdmission = () => {
               chargingTesla.setConnected(false, 'subscription-failed');
-              channel.readinessFailed = true; channel.ready = false;
+              channel.admissionFailed = channel.readinessFailed = true; channel.ready = false;
             };
             store.afterRollback(failedAdmission);
             chargingTesla.setConnected(true);
@@ -979,7 +984,23 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
   shellyMaintenance?.unref?.();
   // The adapter owns its 30-second poll deadline. Check it more often so
   // ordinary timer jitter cannot postpone a due poll for another full period.
+  // Reconnecting discards the unsaved reading with everything else received on
+  // the old connection. Every device then has to report again before it is used.
+  const recoverAdmission = channel => {
+    if (stopped || stopping || !channel.connected || !(channel.receptionFailed || channel.admissionFailed)) {
+      channel.admissionFailedSince = null; return;
+    }
+    const now = monotonicClock();
+    channel.admissionFailedSince ??= now;
+    if (now - channel.admissionFailedSince < ADMISSION_RECOVERY_MS || !canControl() || channel.pendingPublications.size
+      || channel.admissionRecoveredAt !== null && now - channel.admissionRecoveredAt < ADMISSION_RECOVERY_INTERVAL_MS
+      || [...channels.values()].some(row => row.recordingPending > 0) || !(store.canDispatch?.() ?? true)) return;
+    channel.admissionRecoveredAt = now; channel.admissionFailedSince = null;
+    report('mqtt-admission-reconnect');
+    channel.client.stream?.destroy?.();
+  };
   const floorMaintenance = setInterval(() => {
+    for (const channel of channels.values()) recoverAdmission(channel);
     if (!stopped && !stopping) floorOverride.tick(engine.clock()).catch(() => report('mqtt-floor-unavailable'));
   }, 5000);
   floorMaintenance.unref?.();
