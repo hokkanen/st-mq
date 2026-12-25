@@ -106,7 +106,7 @@ test('a slow POST already reading JSON is rejected if its body completes during 
   try {
     const response = await pending.finish({ awayUntil: new Date(Date.now() + 3600_000).toISOString() });
     assert.equal(response.status, 503);
-    assert.match(response.body.error, /being updated/);
+    assert.match(response.body.error, /controller is restarting/);
     assert.equal(app.engine.settings.occupancy.mode, 'occupied');
   } finally { release.resolve(); await reload; }
 });

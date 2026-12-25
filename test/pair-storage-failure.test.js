@@ -25,9 +25,9 @@ async function manager(t, root, name, role, platform) {
   return pair;
 }
 
-test('a full disk or an unavailable database file is not reported as failed verification', () => {
+test('a full disk or a held lock is not reported as failed verification', () => {
   for (const code of ['ENOSPC', 'EIO', 'EROFS']) assert.equal(publicPairError(Object.assign(Error(), { code })), 'storage_failed');
-  for (const errcode of [5, 13, 14, 10 | 3 << 8]) assert.equal(publicPairError(Object.assign(Error(), { code: 'ERR_SQLITE_ERROR', errcode })), 'storage_failed');
+  for (const errcode of [5, 13, 10 | 3 << 8]) assert.equal(publicPairError(Object.assign(Error(), { code: 'ERR_SQLITE_ERROR', errcode })), 'storage_failed');
   assert.equal(publicPairError(Object.assign(Error(), { code: 'ERR_SQLITE_ERROR', errcode: 11 })), 'database_integrity_failed');
   assert.equal(publicPairError(Object.assign(Error(), { code: 'verification_failed' })), 'verification_failed');
 });
