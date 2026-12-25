@@ -4,9 +4,9 @@ import { Store } from '../src/storage/store.js';
 import { Engine } from '../src/app/engine.js';
 import { validateSettings } from '../src/app/config.js';
 
-async function decide(t, { control = {}, automation = true, pause = false } = {}) {
+async function decide(t, { control = {}, automation = true, pause = false, start = '2026-09-07T12:00Z' } = {}) {
   const store = new Store(':memory:'); t.after(() => store.close());
-  let now = Date.parse('2026-09-07T12:00Z');
+  let now = Date.parse(start);
   const engine = new Engine({ store, config: { input: 'simulated', settings: validateSettings(), control }, clock: () => now });
   t.after(() => { clearTimeout(engine.executor.timer); engine.executor.closed = true; });
   engine.automation.set('home', automation);
@@ -28,4 +28,10 @@ test('Pause, disabled automatic control and the disabled setting keep native DHW
     const decision = await decide(t, options);
     assert.deepEqual(decision.dhwPriceHold, { active: false, reason: 'not-applicable' }, JSON.stringify(options));
   }
+});
+
+test('the reduced settings apply at night whatever the prices, and only under automatic control', async t => {
+  const night = '2026-09-07T20:00Z';
+  assert.deepEqual((await decide(t, { start: night })).dhwPriceHold, { active: true, reason: 'outside-service-hours' });
+  assert.equal((await decide(t, { start: night, automation: false })).dhwPriceHold.active, false);
 });

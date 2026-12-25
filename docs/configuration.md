@@ -748,7 +748,10 @@ Optional nonnegative overrides make each monetary policy explicit:
 `controller.economic_uncertainty_floor_cents`. The shared default temperature
 deviation penalty is **5 c/°C²h**: deeper and longer deviation from the normal
 reference costs progressively more, so a cycle uses the permitted drop only where
-the saving still outweighs it. Omitted values use a zero minimum saving, temperature
+the saving still outweighs it. The shared default minimum saving is **5 c**: in
+recorded-weather comparisons, cycles expected to earn only a few cents lost money
+about as often as not, and could leave the house too cool for a better one soon
+after. Omitted values use a zero minimum saving, temperature
 deviation penalty, cycle start and duration penalties, and configured minimum
 uncertainty deduction, independently of strategy. Zero removes the
 corresponding penalty or configured minimum deduction; it does not
@@ -805,9 +808,10 @@ For example, a sparse installation override for that allowance is:
 ```
 
 `controller.dhw_price_hold` (default `true`) lets automatic Home control apply
-the existing reduced DHW thresholds during Normal operation while a cheaper
-published period follows within 12 hours. Threshold values are unchanged; see
-[price-timed hot water](learning-and-control.md#price-timed-hot-water).
+the existing reduced DHW thresholds outside the hot-water hours of 05:45–19:45,
+and within them while a cheaper published period follows within 12 hours.
+Threshold values are unchanged; see
+[timed hot water](learning-and-control.md#timed-hot-water).
 
 Home's shared `controller.max_drop_c` and `controller.max_rise_c` apply to the
 configured indoor average around its single learned normal-temperature reference.

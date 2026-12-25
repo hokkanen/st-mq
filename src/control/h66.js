@@ -650,14 +650,14 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
       await saveResult(result); return result;
     });
   }
-  // A price-timed Normal DHW hold owns only the DHW thresholds: ROOM and the
+  // A timed DHW hold in Normal or recovery owns only the DHW thresholds: ROOM and the
   // operating mode stay native and remain editable while it runs.
   const DHW_HOLD = ['0212', '0208'];
   function manualConflict(pauseId, now = clock(), register) {
     if (state.manualMode && state.pauseId === (pauseId ?? null)
       && (state.expiresAt === null || timestamp(state.expiresAt) > now)) return restoreRequired;
     const owned = Object.keys(state.obligations);
-    if (!restoreRequired && register !== undefined && state.phase === 'normal' && !state.manualMode
+    if (!restoreRequired && register !== undefined && ['normal', 'recovery'].includes(state.phase) && !state.manualMode
       && owned.every(index => DHW_HOLD.includes(index))) return owned.includes(register);
     return restoreRequired || owned.length > 0 || !['normal', 'recovery'].includes(state.phase);
   }
@@ -708,7 +708,7 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
     if (preparation) throw failure('H66_BUSY', 'Wait for Preheat preparation to finish.');
     if (manualConflict(state.pauseId ?? undefined, clock(), register))
       throw failure('H66_MANUAL_CONFLICT', state.obligations[register] && Object.keys(state.obligations).every(index => DHW_HOLD.includes(index))
-        ? 'The price-timed hot-water hold owns this setting until it ends; ROOM and the operating mode remain editable.'
+        ? 'The timed hot-water hold owns this setting until it ends; ROOM and the operating mode remain editable.'
         : 'Wait for the current controller override or restoration before changing a native setting.');
     return exclusive(async () => {
       requireConnection(clock());
@@ -824,7 +824,7 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
       if (phase === 'recovery' || phase === 'normal') {
         // Space heating resumes immediately. DHW demand and AUX have separate
         // ownership so a cold-room fallback can permit AUX without ending the hold.
-        // Normal can hold only the reduced DHW pair, timed by price; the native
+        // Normal can hold only the reduced DHW pair, by time and price; the native
         // tank still starts at that active start threshold.
         // An active recovery start keeps its ROOM obligation; otherwise ROOM returns first.
         for (const index of [...(recoveryStart ? [] : ['0203']), ...(!holdDhwReduced ? ['0212', '0208'] : []), ...(!compressorOnly ? ['2201'] : [])]) if (state.obligations[index])
@@ -1009,7 +1009,7 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
         reason: closing ? 'H66 is closing.' : !live ? 'No recent live H66 publications.' : config.writeEnabled !== true ? 'Native setting writes are disabled.'
           : !current(index, now) ? 'A fresh setting baseline is not available.' : restoreRequired ? 'Restoration is pending.'
             : manualConflict(state.pauseId, now, index) ? state.obligations[index] && Object.keys(state.obligations).every(key => DHW_HOLD.includes(key))
-              ? 'The price-timed hot-water hold owns this setting until it ends.' : 'A controller override is active.'
+              ? 'The timed hot-water hold owns this setting until it ends.' : 'A controller override is active.'
             : preparation ? preparation.reason : active ? 'A setting transition is in progress.' : null,
         unit: H66_REGISTERS[index].unit, min: LIMITS[index][0], max: LIMITS[index][1] }])),
       documentation: H66_DOCUMENTATION,

@@ -105,6 +105,7 @@
         "calibration_id": "thermal-initial-v1"
       },
       "learning_priority_price_cents": 15,
+      "minimum_home_benefit_cents": 5,
       "home_discomfort_cents_per_degree_squared_hour": 5,
       "cycle_start_cost_cents": 0,
       "cycle_hour_cost_cents": 0,

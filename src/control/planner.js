@@ -127,6 +127,8 @@ export function preheatRoomOptions(equipment = {}, config = {}) {
 
 /** Known prices and weather a reduction's end needs after it, to price recovery. */
 export const RECOVERY_OUTLOOK_MS = 2 * HOUR;
+/** Longest ordinary heating considered between known prices and an Away return. */
+const RETURN_OUTLOOK_MS = 240 * HOUR;
 export function forecastIntervals(prices = [], forecast = [], now) {
   const result = [];
   let cursor = now;
@@ -609,6 +611,33 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     discomfort: { ...discomfort }, severe, uncertaintyC, recoverySettledHours, recoveredAt, recoveryFallbackAt,
     indoorTrendCPerHour, withheldHeatKwh, fullLoad, lastPrice,
     violations: [...violations.values()].map(entry => ({ ...entry })) } : null;
+  // Occupied limits resume at the declared return. When known prices end before
+  // it, ordinary heating has only the time in between to bring the room back.
+  // The pump does not react to the room, so a deep shortage takes days. This is
+  // a forecast rule: a streamed assessment of an observed cycle does not apply it.
+  let returnIndoorC = null;
+  const returnAt = at(occupancy.returnAt), lowerC = targetC - maxDropC;
+  if (includeTail && !resumable && schedule && occupancy.mode === 'away' && number(returnAt) && previousEnd !== null && returnAt > previousEnd) {
+    returnIndoorC = state.indoorC;
+    if (state.indoorC < lowerC) {
+      // The last known day's average weather stands in for the unknown days.
+      const known = intervals.filter(row => row.end > previousEnd - 24 * HOUR);
+      const hours = known.reduce((sum, row) => sum + row.end - row.start, 0);
+      const weather = { outdoorC: known.reduce((sum, row) => sum + row.outdoorC * (row.end - row.start), 0) / hours, solarRadiationWm2: null };
+      const until = Math.min(returnAt, previousEnd + RETURN_OUTLOOK_MS);
+      let room = { ...state };
+      for (let time = previousEnd; time < until && room.indoorC < lowerC;) {
+        const dt = Math.min(until - time, HOUR) / HOUR;
+        const { indoorC, reserveC, slabC } = predict(room, 'normal', 0, weather, dt, projection(elapsed + dt), true);
+        room = { indoorC, reserveC, slabC: slabC ?? null };
+        elapsed += dt; time += dt * HOUR;
+      }
+      returnIndoorC = room.indoorC;
+      if (returnIndoorC < lowerC) {
+        severe = true; violation('indoor-drop-limit', returnAt, returnIndoorC, lowerC, lowerC - returnIndoorC);
+      }
+    }
+  }
   // Explicitly price an unsettled thermal tail; this is not evidence that recovery completed.
   const heatGap = storedHeatGap(model, nativeState, state);
   const deficitKwh = schedule ? Math.max(0, heatGap.roomKwh) + Math.max(0, heatGap.reserveKwh) : 0;
@@ -627,7 +656,7 @@ function evaluateCyclePartition({ schedule = null, intervals, model, initialStat
     + (equipment.h66Available ? 0 : auxiliaryKwh * terminalPrice * 0.5));
   const result = { costCents, electricityKwh, auxiliaryKwh, recoveryCostCents, recoveryEnergyKwh, recoveryAuxKwh, preheatCostCents,
     penalty, discomfort, score: costCents + penalty * 17.5, severe, endState: state, terminalKwh, terminalCostCents,spaceHeatingCostCents,spaceHeatingKwh,
-    uncertaintyCents, trajectory, recoveredAt, nativeEndState: nativeState,
+    uncertaintyCents, trajectory, recoveredAt, ...(returnIndoorC === null ? {} : { returnIndoorC }), nativeEndState: nativeState,
     violations: [...violations.values()].map(({ excess, ...entry }) => entry),
     integralBasis: 'Native trend projection is limited to its observed span and phase; later native demand is estimated',
     auxiliaryBasis: 'Estimated space-heating auxiliary risk; DHW costs need separate observed attribution',

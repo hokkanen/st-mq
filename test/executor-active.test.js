@@ -199,6 +199,27 @@ test('a Normal DHW hold takes over a recovery hold without keeping AUX restricte
   assert.deepEqual(Object.keys(r.h66.status().obligations).sort(),['0208','0212']);
 });
 
+test('thermal recovery after its own hold can keep only the reduced DHW pair while ROOM stays editable',async t=>{
+  const r=rig(t);
+  await r.run('reduction');
+  await r.run('recovery',1800000,{recoveryHoldActive:true,recoveryCompressorOnly:true,owner:'synthetic-cycle'});
+  assert.equal(r.values['2201'],2);
+  r.advance(60*60000);
+  const night={recoveryHoldActive:false,recoveryCompressorOnly:false,owner:'synthetic-cycle',dhwPriceHold:{active:true,reason:'outside-service-hours'}};
+  const held=await r.run('recovery',1800000,night);
+  assert.equal(held.phase,'recovery');
+  assert.deepEqual(r.values,{'0203':19,'0212':45,'0208':50,'2201':1});
+  assert.equal(r.h66.status().phase,'recovery');
+  assert.deepEqual(Object.keys(r.h66.status().obligations).sort(),['0208','0212']);
+  assert.deepEqual([r.h66.status().controls['0203'].available,r.h66.status().controls['0212'].available],[true,false]);
+  const writes=r.log.filter(row=>row.native).length;
+  r.advance(15*60000);await r.run('recovery',1800000,night);
+  assert.equal(r.log.filter(row=>row.native).length,writes,'Renewal neither restores nor rewrites the hold');
+  r.advance(15*60000);await r.run('recovery',1800000,{...night,dhwPriceHold:{active:false}});
+  assert.deepEqual(r.values,{'0203':19,'0212':47,'0208':62,'2201':1},'Morning restores the native pair during recovery too');
+  assert.deepEqual(r.h66.status().obligations,{});
+});
+
 test('a Normal DHW hold needs writable native settings and never blocks base Normal',async t=>{
   const r=rig(t,{native:false});
   const result=await r.run('normal',1800000,{dhwPriceHold:{active:true}});

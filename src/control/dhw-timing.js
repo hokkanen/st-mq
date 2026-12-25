@@ -1,4 +1,6 @@
-/** Price-timed reduced DHW thresholds during Normal operation.
+import { dhwServiceHours } from './dhwr.js';
+
+/** Timed reduced DHW thresholds during Normal operation and thermal recovery.
  *
  * The native H66 start and stop thresholds are never changed: this only decides
  * when the existing reduced pair (REDUCED_DHW_TARGETS) is active. The tank always
@@ -15,12 +17,14 @@ export const DHW_PRICE_HOLD = Object.freeze({
   minimumSpreadCents: 3,
 });
 
-/** Hold the reduced thresholds while a published all-in price at least the
- * minimum spread cheaper starts within the lookahead window. Native thresholds
- * return in that cheaper period, so a tank that coasted reheats there. Missing
- * current or later prices never start a hold. */
+/** Hold the reduced thresholds outside the hot-water service hours, when nothing
+ * circulates and a cooler tank loses less heat. Within them, hold while a published
+ * all-in price at least the minimum spread cheaper starts within the lookahead
+ * window: native thresholds return in that cheaper period, so a tank that coasted
+ * reheats there. Missing current or later prices never start a price hold. */
 export function dhwPriceHold({ now, prices = [] } = {}) {
   if (!finite(now)) return { active: false, reason: 'time-unavailable' };
+  if (!dhwServiceHours(now)) return { active: true, reason: 'outside-service-hours' };
   const priced = prices.filter(price => finite(at(price.start)) && finite(at(price.end))
     && at(price.end) > at(price.start) && finite(price.allInCentsPerKWh));
   const current = priced.find(price => at(price.start) <= now && now < at(price.end));

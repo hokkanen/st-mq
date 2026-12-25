@@ -5,7 +5,7 @@ import { planRecoveryStart, RECOVERY_START_POLICY } from '../domain/recovery-sta
 import { createWriteScope } from '../storage/write-scope.js';
 
 const REFRESH_MS = 600_000;
-/** DHW start and stop registers, the only settings a price-timed Normal hold owns. */
+/** DHW start and stop registers, the only settings a timed hold outside a reduction owns. */
 const DHW_PRICE_HOLD_SETTINGS = Object.freeze(['0212', '0208']);
 const copy = value => structuredClone(value);
 const time = value => typeof value === 'number' ? value : Date.parse(value);
@@ -690,7 +690,7 @@ export class Executor {
       ...(phase === 'recovery' ? { recoveryHoldActive: false, recoveryHoldUntil: decision.recoveryHoldUntil,
         recoveryCompressorOnly: false, recoveryFallbackReason: decision.recoveryFallbackReason
         ?? (decision.recoveryCompressorOnly ? 'native-settings-unavailable' : null) } : {}),
-    }, decision.commands, { dhwPriceHoldUntil: phase === 'normal' && decision.dhwPriceHold?.active === true
+    }, decision.commands, { dhwPriceHoldUntil: decision.dhwPriceHold?.active === true
       && actionExpired() === false ? expiresAt : null });
     if (phase === 'preheat') {
       const status = phaseReadiness;
@@ -788,14 +788,14 @@ export class Executor {
       ...(native ? {} : { nativeSettings: 'unavailable; base tariff reduction only' }) });
   }
   async normal(now, phase = 'normal', detail = {}, commands = [], { dhwPriceHoldUntil = null } = {}) {
-    // A price-timed DHW hold keeps only its own reduced DHW thresholds; any
+    // A timed DHW hold keeps only its own reduced DHW thresholds; any
     // other native ownership is restored first. The hold renews its bounded
     // lease each update and lapses to native thresholds if updates stop.
     // Readiness is read at dispatch time, like the other phases: a periodic
     // report that arrived after the tick captured its time is current evidence,
     // not a reason to restore and reapply the hold.
     const native0 = this.h66?.status(this.clock());
-    const holdDhw = phase === 'normal' && Number.isFinite(dhwPriceHoldUntil) && native0?.controlsReady === true
+    const holdDhw = Number.isFinite(dhwPriceHoldUntil) && native0?.controlsReady === true
       && native0.writesEnabled === true && native0.restorationPending !== true;
     const owned = Object.keys(native0?.obligations ?? {}).filter(index => !holdDhw || !DHW_PRICE_HOLD_SETTINGS.includes(index));
     if (this.state.legacyOutstanding || owned.length) {

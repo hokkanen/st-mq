@@ -1903,11 +1903,13 @@ export class Engine {
     decision.expiresAt = decision.phase === 'preheat' ? cycleSchedule.preheatEnd
       : decision.phase === 'reduction' ? cycleSchedule.reductionEnd
         : decision.recoveryHoldActive ? decision.recoveryHoldUntil : now+1800000;
-    // Price-timed DHW: only while automatic Home control runs Normal outside a
-    // cycle. Reduction and recovery already hold the reduced DHW pair; preheat
-    // and every forced or manual Normal keep native DHW service.
-    decision.dhwPriceHold = decision.phase === 'normal' && !forceNormal && !override && !holdManualSettings
-      && this.control.dhwPriceHold === true && this.automation.features.home.enabled && !this.cycles.active()
+    // Timed DHW: while automatic Home control runs Normal outside a cycle, or a
+    // cycle's thermal recovery after its own hold. Reduction and the recovery hold
+    // already own the reduced DHW pair; preheat and every forced or manual Normal
+    // keep native DHW service.
+    decision.dhwPriceHold = (decision.phase === 'normal' && !this.cycles.active()
+      || decision.phase === 'recovery' && !decision.recoveryHoldActive) && !forceNormal && !override && !holdManualSettings
+      && this.control.dhwPriceHold === true && this.automation.features.home.enabled
       ? dhwPriceHold({ now, prices: outlook.prices }) : { active: false, reason: 'not-applicable' };
     const lastPulseAt = this.store.getState(`dhwr:${input}`)?.lastPulseAt;
     // A new pulse holds tariff reduction until circulation finishes. Let the

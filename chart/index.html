@@ -171,7 +171,7 @@
                       <label for="away-until">Away until</label>
                       <div class="temporary-input-row"><input id="away-until" type="text" data-date-picker="datetime-local" aria-describedby="away-status away-help"><button id="home-now" class="secondary-button" type="button" disabled>Home now</button></div>
                       <p id="away-status" class="temporary-status">At home.</p>
-                      <p id="away-help" class="muted">Allow longer price-based reductions while away. The occupied temperature-drop and rise limits do not apply until your return; planning includes reheating costs.</p>
+                      <p id="away-help" class="muted">Allow longer price-based reductions while away. The occupied temperature-drop and rise limits do not apply until your return. Planning includes reheating costs and the time normal heating needs to bring the house back within the limits by then.</p>
                     </div>
                     <div class="temporary-actions"><button id="temporary-submit" type="submit" disabled>Apply changes</button><p id="temporary-message" class="muted" role="status"></p></div>
                     <p id="override-scope" class="muted">Away changes the automatic plan; it does not resume paused heating.</p>
@@ -215,7 +215,7 @@
                       </dl>
                       <p id="home-policy-indoor-average">Comfort limits use the configured indoor sensor weights.</p>
                       <p>Individual room temperatures remain visible, but do not impose separate limits.</p>
-                      <p class="heating-policy-note">Both limits constrain the occupied indoor-average forecast, including temperature uncertainty and any missing-sensor allowance. Away mode lifts these occupied limits until your return; the plan includes reheating costs and checks the limits again from the return time.</p>
+                      <p class="heating-policy-note">Both limits apply to the predicted indoor average, and a plan must also keep within them if the house loses heat faster or slower than estimated. Away mode lifts these occupied limits until your return; the plan includes reheating costs and leaves enough time for normal heating to bring the house back within the limits by the return time.</p>
                       <p class="heating-policy-note">Configured comfort limits apply from startup, including while the normal-temperature reference is still being learned. The initial planning reference and a supported learned Normal reference remain distinct.</p>
                     </section>
                     <section class="heating-policy-section" aria-labelledby="home-decision-process-title">
@@ -233,7 +233,7 @@
                         <summary>Learning trials &amp; forecast limits</summary>
                         <p id="home-policy-trials" class="heating-policy-note">Learning-trial settings are unavailable.</p>
                         <p class="heating-policy-note">Enabled learning trials supplement economic planning during initialization and later operation, with separate cost-exposure, cold and delayed-overheating checks. An initial estimate reserves allowance; an active trial can reserve more within its funding limits. An unfunded overrun is reported and reduces later automatic allowance; it does not by itself end the accepted cycle. A trial may cost money, and missing evidence can leave its outcome unassessed.</p>
-                        <p class="heating-policy-note">The forecast and comfort limits use the same configured indoor average. A bounded estimate can bridge one unavailable room, with an extra uncertainty allowance. No new learning trial starts with an estimated room, and inferred readings never train the model or fill measured history.</p>
+                        <p class="heating-policy-note">The forecast and comfort limits use the same configured indoor average. The remaining rooms can estimate one or two unavailable rooms; the wider uncertainty is shown but does not tighten the limits. No new learning trial starts with an estimated room, and inferred readings never train the model or fill measured history.</p>
                       </details>
                     </section>
                     <section class="heating-policy-section" aria-labelledby="home-control-choices-title">
@@ -241,9 +241,10 @@
                       <p>Automatic heating uses the following phases when their equipment and prediction checks pass.</p>
                       <dl class="heating-policy-values heating-policy-actions">
                         <div><dt>Normal heating</dt><dd>Release price-based changes and use the heat pump’s saved settings. The heat pump decides when heat is needed.</dd></div>
-                        <div><dt>Preheat</dt><dd>Restore normal hot-water and auxiliary settings, then raise the saved ROOM demand setting by up to <strong id="home-preheat-setting">—</strong>, subject to device limits. Commissioned floor overrides may open the configured circuits together. ROOM is a demand setting, not a room-air target.</dd></div>
+                        <div><dt>Preheat</dt><dd>Restore normal hot-water settings, then raise the saved ROOM demand setting by up to <strong id="home-preheat-setting">—</strong>, subject to device limits. A planned preheat runs on the compressor only; a manual one leaves the electric heater to the heat pump. Commissioned floor overrides may open the configured circuits together. ROOM is a demand setting, not a room-air target.</dd></div>
                         <div><dt>Reduced heating</dt><dd>Request tariff reduction. With native heat-pump control available, also lower hot-water settings and restrict auxiliary heating. Automatic hot-water circulation is held back; a run already in progress finishes before reduction starts. A reduction request does not prove that the compressor stopped.</dd></div>
                         <div><dt>Recovery</dt><dd>Request an end to tariff reduction and a return to the saved ROOM setting. A timed hold can retain reduced hot-water settings and restrict auxiliary heat. Indoor-average protection can release the auxiliary restriction early. When the hold ends, the controller requests restoration of held settings and can schedule circulation when its checks pass.</dd></div>
+                        <div><dt>Hot water</dt><dd>Outside 05:45–19:45, and while a clearly cheaper period is coming, automatic control lowers the hot-water settings. Automatic circulation runs only within the same hours. Pause restores normal hot-water settings.</dd></div>
                       </dl>
                       <p id="home-policy-durations" class="heating-policy-note">Configured duration limits are unavailable.</p>
                       <p class="heating-policy-note">Manual heating override requests the same equipment actions as the corresponding automatic phase, bypassing savings and forecast selection. Reduced heating also applies the available hot-water and auxiliary restrictions and holds back automatic circulation. In Automatic, Normal and Reduced are reassessed on the next controller update. Pause holds them until you select Automatic or the scheduled resume time. The controller requests ROOM restoration at the Preheat deadline or when Normal or Reduced ends Preheat sooner. Equipment availability, native limits and restoration checks still apply.</p>

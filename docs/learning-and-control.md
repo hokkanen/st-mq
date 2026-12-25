@@ -574,6 +574,11 @@ During Home **Away**, native heat-pump protection supplies temperature protectio
 The application adds no absolute indoor minimum, for either economic plans or
 learning trials. Occupied average-temperature limits resume at the configured
 return time; trial screening includes the recovery period around that return.
+A return can lie beyond the known prices. A cycle that would leave the house below
+the limit then has to let ordinary heating restore it by the return, using the last
+known day's average weather for the unknown days. The same forecast ends a running
+reduction. The heat pump does not react to the room, so a deep shortage takes days
+to repay and successive Away reductions become shorter as the return approaches.
 Equipment readiness, bounded trial costs and restoration remain required.
 Lower service during Away is not counted as evidence of occupied-operation savings.
 
@@ -633,7 +638,7 @@ recovery or savings. The recorded evidence and original forecast remain intact.
 | No accepted schedule and insufficient inputs | No new economic action; ordinary service and owned restoration remain available. |
 | Search/worker/provider/model input unavailable | Retain the accepted schedule and its original deadlines. |
 | Complete search finds a better time for a savings cycle that has not started | Move the whole cycle and record the change. |
-| Complete search before the start expects the planned cycle to lose at least one cent, and finds no better one | Withdraw the planned cycle and heat normally. |
+| Complete search before the start values the planned cycle at least one cent below what a new cycle needs, and finds no better one | Withdraw the planned cycle and heat normally. |
 | Complete comparison finds a better end for a running savings reduction | Move the end within the configured length; the start stays. |
 | Full remaining preheat would exceed its allowance | Search a shorter or differently placed remaining window; retain reduction. |
 | Heat already delivered predicts exceeding the upper limit after removing preheat now | End the boost, retain reduction and use Normal during any scheduled gap. |
@@ -913,7 +918,8 @@ not exclusively to space heating. `recovery_compressor_only: false` disables
 the AUX restriction while retaining the timed hot-water hold.
 
 At the original deadline, the controller requests restoration of normal DHW and
-operating-mode settings. Scheduled DHWR can resume when restoration and the
+operating-mode settings; [timed hot water](#timed-hot-water) can keep DHW reduced.
+Scheduled DHWR can resume when restoration and the
 ordinary circulation checks allow it, including while thermal recovery assessment
 continues. The deadline does not restart on each controller update. Restoration
 obligations survive interruption. Loss of control can require earlier full
@@ -937,22 +943,28 @@ cannot make an older cycle complete. Missing thermal evidence prevents a reserve
 claim. Gaps/timeouts produce incomplete attempts, which remain visible with their
 covered costs and missing-data counts.
 
-## Price-timed hot water
+## Timed hot water
 
-During automatic Home control in Normal operation, outside a Home cycle, ST-MQ
-can apply the same reduced DHW pair while a cheaper published period is close
-(`controller.dhw_price_hold`, default on). The hold is active while a published
-all-in price at least **3 cents/kWh** lower starts within the next **12 hours**.
+During automatic Home control, in Normal operation and in thermal recovery after
+its own hold, ST-MQ can apply the same reduced DHW pair
+(`controller.dhw_price_hold`, default on). One schedule covers hot water:
+
+- **Outside 05:45–19:45** Finnish time, when no automatic circulation starts, the
+  hold is always active. A cooler tank loses less heat, and the pump no longer ends
+  each heating run with a short tank top-up.
+- **Within those hours** the hold is active while a published all-in price at least
+  **3 cents/kWh** lower starts within the next **12 hours**.
+
 DHW start then stays at the lower of 45 °C and its normal setting, and the stop
-register stays at 50 °C. The native thresholds return in the cheaper period, so a
-tank that has cooled reheats there. The tank always starts heating when it
+register stays at 50 °C. The native thresholds return in the morning or in the
+cheaper period, so a tank that has cooled reheats there. The tank always starts heating when it
 reaches the active start threshold, whether reduced or native. Neither threshold
 value changes; only the timing of the reduced pair does. Missing current or
-later prices never start a hold.
+later prices never start a price hold.
 
 Preheat, Pause, manual settings, forced Normal, disabled automatic control and
 unavailable writable native settings keep native DHW service. Reduction and the
-recovery hold already apply the reduced pair. The hold uses the existing
+recovery hold already apply the reduced pair. The timed hold uses the existing
 restoration obligation with a 30-minute lease renewed by each controller update.
 If updates stop, the native thresholds return when the lease expires. The ROOM
 setting and operating mode stay native, so the Normal ROOM reference continues

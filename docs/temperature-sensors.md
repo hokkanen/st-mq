@@ -278,7 +278,10 @@ inference. Weather inference cannot replace known evidence of no space heating.
 
 Preheat, reduction, recovery, Away and material logged fireplace influence pause
 reference updates. Two hours of Normal settling after the controller's heating
-interventions keep their residual effects out of the reference. Small observation
+interventions keep most of their effect out of the reference. The house needs days
+to repay a deep reduction, so frequent reductions can hold the learned reference
+slightly low, by roughly 0.1 °C in replays of recorded cycles. The offset is
+bounded and does not accumulate. Small observation
 outages pause updates without clearing the reference or earned progress; missing
 time and cached readings earn no evidence. Genuine unchanged reports do count
 as source support. Reference support time refreshes even when the numerical

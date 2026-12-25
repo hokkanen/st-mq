@@ -488,8 +488,8 @@ test('an owner can correct a native setting while a restored cycle is still bein
   assert.equal(native.values['0203'], 20);
 });
 
-test('ending a price-control pause preserves permanent native edits made during it', async t => {
-  const r = setup(t, { automationEnabled: false }), native = r.native();
+for (const night of [false, true]) test(`ending a price-control pause preserves permanent native edits made during it (${night ? 'night' : 'day'})`, async t => {
+  const r = setup(t, { automationEnabled: false, initialAt: Date.parse(night ? '2026-09-07T21:00Z' : '2026-09-07T12:00Z') }), native = r.native();
   r.engine.setTemporary({ pauseUntil: new Date(r.engine.clock() + 15 * 60_000).toISOString() }); await r.settle();
   await r.engine.setH66Setting({ register: '0212', value: 46 });
   assert.equal(native.values['0212'], 46);
@@ -498,8 +498,16 @@ test('ending a price-control pause preserves permanent native edits made during 
   for (const [register, value] of Object.entries(native.values)) native.receive(register, value);
   r.engine.tick(); await r.settle();
   assert.equal(r.engine.status().override, null);
+  // Outside the hot-water hours the timed hold lowers the setting for the night,
+  // and the owner's value is the one that returns.
+  assert.equal(native.values['0212'], night ? 45 : 46);
+  assert.equal(native.h66.status().obligations['0212']?.baseline ?? 46, 46);
+  assert.equal(Object.hasOwn(native.h66.status().obligations, '0212'), night);
+  if (!night) return;
+  r.advance(6 * HOUR);
+  for (const [register, value] of Object.entries(native.values)) native.receive(register, value);
+  await native.h66.reconcile({ now: r.now });
   assert.equal(native.values['0212'], 46);
-  assert.deepEqual(native.h66.status().obligations, {});
 });
 
 test('a late rescheduled first preheat does not spend its duration allowance before delivering heat', async t => {

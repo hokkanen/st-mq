@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialAdaptiveModel, predictEquipmentDuty, ROOM_DEMAND_PER_C } from '../src/control/adaptive-learning.js';
-import { evaluateCyclePair, chooseCycle } from '../src/control/planner.js';
+import { evaluateCycle, evaluateCyclePair, chooseCycle } from '../src/control/planner.js';
+import { deliveredHeatLimit } from '../src/control/heating-continuation.js';
 import { heatingDemandHistory } from '../src/control/heating-trials.js';
 import { initialHomeState } from '../src/domain/home-model.js';
 import { planningSupplyC } from '../src/domain/heat-pump-performance.js';
@@ -75,4 +76,36 @@ test('a cool house still uses a shorter reduction when every long one could exce
   assert(plans[0] >= plans[1] && plans[1] >= plans[2] && plans[2] > 0, JSON.stringify(plans));
   assert(plans[2] < plans[0], JSON.stringify(plans));
   assert.equal(plans[3], 0, 'Beyond the limit there is no reduction');
+});
+
+test('an Away cycle must let ordinary heating restore the limit by a return after the known prices', () => {
+  const model = initialAdaptiveModel(), level = initialHomeState(model, 21, -5), days = 24 * HOUR;
+  const intervals = Array.from({ length: 96 }, (_, i) => ({ start: start + i * HOUR / 4,
+    end: start + (i + 1) * HOUR / 4, outdoorC: -5, solarRadiationWm2: 0, price: 5 }));
+  const cycle = (returnAt, { hours = 20, shortage = 0, mode = 'away' } = {}) => ({ model, targetC: 21, maxDropC: .5, maxRiseC: 1,
+    now: start, intervals, config: {}, equipment: { h66Available: true, nativeAuxAllowed: true }, occupancy: { mode, returnAt },
+    initialState: { ...level, indoorC: 21 - shortage, reserveC: level.reserveC - shortage },
+    schedule: { preheatStart: start, preheatEnd: start, reductionStart: start, reductionEnd: start + hours * HOUR,
+      roomBoostC: 0, treatmentKey: 'reduction-only-v1' } });
+  const soon = evaluateCycle(cycle(start + 1.25 * days)), later = evaluateCycle(cycle(start + 9 * days));
+  assert(soon.endState.indoorC < 20.5, 'The reduction leaves the house below the limit');
+  assert.equal(soon.severe, true);
+  assert.deepEqual(soon.violations.map(({ code, at }) => [code, at]), [['indoor-drop-limit', start + 1.25 * days]]);
+  assert(soon.returnIndoorC < 20.5);
+  const middle = evaluateCycle(cycle(start + 2 * days));
+  assert(middle.returnIndoorC > soon.returnIndoorC && middle.severe, 'Ordinary heating restores it only slowly');
+  assert(!Object.hasOwn(evaluateCycle(cycle(null)), 'returnIndoorC'));
+  assert.equal(later.severe, false, 'More days of ordinary heating restore the limit');
+  assert(later.returnIndoorC >= 20.5);
+  assert.equal(later.costCents, soon.costCents, 'The return changes the limit, not the estimated cost');
+  assert.equal(evaluateCycle(cycle(null)).severe, false, 'Without a declared return there is no occupied limit to restore');
+  const short = evaluateCycle(cycle(start + 1.25 * days, { hours: 1 }));
+  assert.equal(short.severe, false); assert.equal(short.returnIndoorC, short.endState.indoorC);
+  // A house already too cold for the return gets no further reduction.
+  assert.equal(evaluateCycle(cycle(start + 1.25 * days, { hours: 1, shortage: 3 })).severe, true);
+  // A running reduction ends on the same forecast.
+  const { schedule, ...running } = cycle(start + 1.25 * days, { shortage: 3 });
+  assert.equal(deliveredHeatLimit(running, schedule).cold, true);
+  const { schedule: long, ...early } = cycle(start + 9 * days, { shortage: 1 });
+  assert.equal(deliveredHeatLimit(early, long).cold, false);
 });

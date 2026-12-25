@@ -553,6 +553,7 @@ test('add-on schema has explicit VAT basis, public database mount and no old sch
   assert.equal(addon.options.controller.max_rise_c, 1.0);
   assert.equal(addon.options.controller.max_reduction_hours, 8);
   assert.equal(addon.options.controller.home_discomfort_cents_per_degree_squared_hour, 5);
+  assert.equal(addon.options.controller.minimum_home_benefit_cents, 5);
   assert.equal(addon.options.easee.charger_id, '');
   assert.equal(addon.schema.easee.charger_id, 'str?');
 });

@@ -156,7 +156,8 @@ when reduction ends, followed by a bounded recovery hold
 restrictions retained. AUX shares that deadline when
 `controller.recovery_compressor_only` is enabled, with independent early release
 for indoor-average comfort. At expiry, native DHW settings and circulation eligibility return;
-a circulation pulse is not forced. To restore normal hot-water settings earlier,
+a circulation pulse is not forced. The [timed hot-water hold](learning-and-control.md#timed-hot-water)
+can keep the DHW settings reduced after that. To restore normal hot-water settings earlier,
 pause price control; this selects Normal heating and restores the captured native
 settings. A timed circulation run can then be started if needed. The deadline is not extended by ongoing estimated
 thermal recovery.

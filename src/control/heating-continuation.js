@@ -85,6 +85,8 @@ export function deliveredHeatLimit(args, schedule) {
   const returnAt = typeof args.occupancy?.returnAt === 'number' ? args.occupancy.returnAt : Date.parse(args.occupancy?.returnAt);
   const values = prediction.trajectory.filter(row => occupied || finite(returnAt) && row.at >= returnAt).map(row => row.indoorC);
   if (occupied) values.push(args.initialState.indoorC);
+  // A return after the known prices is judged by the room ordinary heating reaches.
+  else if (finite(prediction.returnIndoorC)) values.push(prediction.returnIndoorC);
   if (!values.length) return null;
   return { hot: Math.max(...values) > args.targetC + args.maxRiseC,
     cold: Math.min(...values) < args.targetC - args.maxDropC,

@@ -45,7 +45,7 @@ export function coefficientCalculation(key, model = {}) {
     equation('Bounded weather correction', 'δ_weather = clamp(d_weather − d_balance, −0.02, 0.02)',
       'This applies only with a positive configured q. The correction adjusts duty by at most two percentage points; it does not replace current heat balance.')]),
     balanceTemperatureC: calculation([equation('Weather balance point', 'd_weather = q × max(0, T_balance − T_out)',
-      `T_balance = ${initialModelValue(model, 'balanceTemperatureC')} °C outdoors; q = ${initialModelValue(model, 'dutyPerDegree')} duty per °C. This curve is zero at or above the balance point. The separate indoor reference still governs comfort and heat-balance demand.`)]),
+      `T_balance = ${initialModelValue(model, 'balanceTemperatureC')} °C outdoors; q = ${initialModelValue(model, 'dutyPerDegree')} duty per °C. This curve is zero at or above the balance point. The normal indoor reference still governs comfort and heat-balance demand.`)]),
     trajectoryErrorC: calculation([equation('Initial trajectory allowance', 'U_initial(h) = max(0.25, e_initial × √(h / 6))',
       `h is forecast hours; e_initial = ${initialModelValue(model, 'trajectoryErrorC')} °C. Checked trajectory errors replace this base when available; other engineering allowances remain additional.`)]),
   };
@@ -136,7 +136,7 @@ export function recoveryHoldCalculation() {
     equation('Reduced hot-water settings', `start_hold = min(start_normal, ${REDUCED_DHW_TARGETS.startMaximumC} °C); stop_hold = ${REDUCED_DHW_TARGETS.stopC} °C`,
       'These native settings remain reduced during tariff reduction and the recovery hold. The stop register may govern AUX operation only; 50 °C is not an established compressor hot-water cutoff.'),
   ], ['During the hold, normal ROOM and tariff operation allow compressor recovery and automatic DHWR starts are suppressed. The AUX restriction applies when enabled; cold-average protection can release AUX permission early while reduced DHW settings and DHWR suppression retain their original deadline.',
-    'At the deadline, captured normal DHW and operating-mode settings are restored and normal DHWR eligibility resumes. This does not force an immediate circulation pulse or end the thermal recovery assessment. Native AUX permission applies to the heat pump as a whole; it is not a space-heating-only command.',
+    'At the deadline, captured normal DHW and operating-mode settings are restored and normal DHWR eligibility resumes. The reduced DHW settings return outside the hot-water hours of 05:45–19:45 and while a clearly cheaper period is coming. This does not force an immediate circulation pulse or end the thermal recovery assessment. Native AUX permission applies to the heat pump as a whole; it is not a space-heating-only command.',
     'For hot water before the deadline, pause price control: this selects Normal heating and restores the captured native DHW settings. Start a timed circulation run if needed. A setting changed directly on the heat pump is respected; app parameter edits are available after pausing. The hold is an engineering setting, not a learned recovery time.']);
 }
 
@@ -180,10 +180,10 @@ export function dutyCalculation(model = {}) {
     ? `Configured initial ratios: reduction ${initial.reductionRatio}, preheat ${initial.preheatRatio}.`
     : `Shared initial defaults: reduction ${DEFAULT_HOME_MODEL.reductionRatio}, preheat ${DEFAULT_HOME_MODEL.preheatRatio}. Current configured initial ratios are unavailable.`;
   return calculation([
-    equation('Heat-balance demand', 'd_balance = [k × (T_in − T_out) − J − I_internal] / [g × Q(T_water)]',
-      'Temperatures are in °C; J is solar warming and I_internal is the configured internal-gain estimate, both in °C/h.'),
-    equation('Native-demand prior', 'd_native = clamp(d_balance + δ_weather + [0.25 × (T_ref + b − T_in) + 0.25 × a × (T_res,ref − T_res)] / [g × Q(T_water)], 0, 1)',
-      'b is the requested ROOM increase during preheat; a is reserve exchange. The weather/runtime curve can adjust duty by at most 0.02. The fixed 0.25/h feedback responds to room and reserve deviations. clamp limits duty to 0–1; latent reserve is an estimate.'),
+    equation('Heat-balance demand', 'd_balance = [k × (T_ref − T_out) − J − I_internal] / [g × Q(T_water)]',
+      'The demand follows the weather at the normal indoor reference T_ref. Temperatures are in °C; J is solar warming and I_internal is the configured internal-gain estimate, both in °C/h.'),
+    equation('Native-demand prior', 'd_native = clamp(d_balance + δ_weather + 0.15 × (T_ref − T_in) + 0.25 × b / [g × Q(T_water)], 0, 1)',
+      'b is the requested ROOM increase during preheat. The weather/runtime curve can adjust duty by at most 0.02. The heat pump has no room sensor: a house 1 °C cooler than the reference only adds an estimated 0.15 of compressor duty. Modeled stored heat does not change Normal demand. clamp limits duty to 0–1.'),
     equation('Requested-mode response', 'd = clamp(r_phase × d_native, 0, 1)',
       `r_phase is the episode-weighted response ratio for the matching treatment. Without an available matching ratio the configured initial response is used. ${response} Requested reduction does not prove that heating stopped.`),
   ], ['Fresh native demand can replace this estimate for a short step of at most one hour. Current-state thermal fitting instead uses observed routed duty whenever available.']);

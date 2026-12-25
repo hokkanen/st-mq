@@ -63,6 +63,17 @@ changes from published 0.9.5.
   temperature sensor steps; it uses the change over at least 30 minutes.
 - A slightly cool house can still use a shorter safe reduction when the longer ones
   would exceed the comfort limit.
+- A long Away period plans reductions that ordinary heating can repay before the
+  declared return, also when the return lies beyond the known prices. Repeated
+  daily reductions could previously leave the house several degrees cold on return
+  in severe weather.
+- A cycle must be expected to save at least 5 cents, after the comfort penalty, before
+  it starts. Cycles expected to earn less often lost money and could spoil a better
+  one soon after. `controller.minimum_home_benefit_cents` sets the amount.
+- Hot water and its circulation follow one schedule. Outside 05:45–19:45 the
+  reduced hot-water settings apply during automatic control, also while the house
+  recovers from a reduction. They still apply in the daytime when a clearly cheaper
+  period is coming.
 - Heat still missing when recovery ends is priced when it is bought. Savings
   already recorded for finished cycles are not recalculated.
 - Accepted cycles survive restart, missing inputs and model reconstruction. When
@@ -75,7 +86,7 @@ changes from published 0.9.5.
   reads and releases allow ten seconds for replies, with a separate 1.8-second
   activation window.
 - Planning tests each phase against the comfort limit it pushes towards. Hard
-  limits apply to the predicted temperature plus indoor sensor uncertainty; the
+  limits apply to the predicted temperature; the
   live delivered-heat stop re-predicts from fresh measurements, so model error no
   longer blocks reductions the stop would keep within limits. Preheat compares a
   +2 °C ROOM increase with the configured maximum.
@@ -100,7 +111,7 @@ changes from published 0.9.5.
   is restored as ST-MQ's own delayed write. It no longer becomes the native
   setting, the normal ROOM reference or an external change that cancels the
   cycle; a delayed recovery-start boost previously left ROOM raised for hours.
-- ROOM and the operating mode stay editable during the price-timed hot-water
+- ROOM and the operating mode stay editable during the timed hot-water
   hold, which owns only the two DHW thresholds. Previously any controller
   obligation, including this frequent hold, blocked every native setting.
 - Admins can record a dated AUX stage power correction for a past interval

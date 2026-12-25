@@ -461,7 +461,9 @@ for (const mode of ['unknown', 'partial']) test(`actual Engine keeps an unassess
   assert.equal(result.decision.phase, 'normal');
   assert.equal(r.engine.cycles.active(), null);
   assert.equal(r.commands.some(row => row.batch.includes('reduction')), false);
-  assert.equal(native.writes.length, 0, 'An unavailable experiment grants no native heating write');
+  // Midnight is outside the hot-water hours, so only the hot-water hold may write.
+  assert.deepEqual(native.writes.filter(write => !['0212', '0208'].includes(write.register)), [],
+    'An unavailable experiment grants no native heating write');
 });
 
 for (const trial of [false, true]) for (const missing of ['treatment', 'recovery']) test(`actual Engine retains ${trial ? 'trial' : 'validated'} continuation when ${missing} coverage disappears`, async t => {

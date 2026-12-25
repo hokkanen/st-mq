@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dhwPriceHold, DHW_PRICE_HOLD } from '../src/control/dhw-timing.js';
+import { dhwrEligible } from '../src/control/dhwr.js';
 
 const HOUR = 3_600_000, start = Date.parse('2026-01-05T06:00:00Z');
 const prices = values => values.map((allInCentsPerKWh, hour) => ({
@@ -38,4 +39,17 @@ test('missing or unusable prices never start a hold', () => {
   assert.equal(dhwPriceHold({ now: start, prices: prices([20, null, Number.NaN]) }).active, false);
   assert.equal(dhwPriceHold({ now: Number.NaN, prices: prices([20, 5]) }).reason, 'time-unavailable');
   assert.equal(dhwPriceHold({ now: start, prices: [{ start: start + HOUR, end: start, allInCentsPerKWh: 20 }, ...prices([20, 5]).slice(1)] }).active, false);
+});
+
+test('the reduced settings and automatic circulation share one schedule', () => {
+  const day = Date.parse('2026-01-05T00:00:00+02:00'), dearerLater = prices([10, 20, 30]);
+  for (let minute = 0; minute < 1440; minute += 5) {
+    const now = day + minute * 60_000, hold = dhwPriceHold({ now, prices: dearerLater });
+    assert.equal(hold.active, !dhwrEligible(now, null), `minute ${minute}`);
+    if (hold.active) assert.equal(hold.reason, 'outside-service-hours');
+  }
+  assert.equal(dhwPriceHold({ now: day + 2 * HOUR, prices: [] }).active, true, 'The schedule needs no prices');
+  // Summer time moves the hours with the household's clock.
+  assert.equal(dhwPriceHold({ now: Date.parse('2026-07-05T05:44:00+03:00'), prices: [] }).active, true);
+  assert.equal(dhwPriceHold({ now: Date.parse('2026-07-05T05:45:00+03:00'), prices: [] }).active, false);
 });
