@@ -172,8 +172,10 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
       if (code >= 400 && unreadBody) {
         // A refusal does not own a long upload budget. Flush the error and
         // release clients that leave their declared body unfinished.
+        // A body refused partway has already detached the request's socket.
+        const { socket } = req;
         res.setHeader('Connection', 'close');
-        res.once('finish', () => req.socket.destroySoon());
+        res.once('finish', () => socket?.destroySoon());
       }
       res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
       res.end(JSON.stringify(value));

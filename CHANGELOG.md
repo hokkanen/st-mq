@@ -172,6 +172,8 @@ changes from published 0.9.5.
   then checks the other computer before it resumes control.
 - The Home Assistant app waits up to two minutes for a Supervisor that is not
   answering yet, instead of staying in configuration recovery without control.
+- A dashboard request or backup upload that ST-MQ refuses partway, for example
+  because the disk is full, no longer stops the application.
 - The price-timed hot-water hold no longer flaps. A heat-pump report that
   arrived while a control update was running made the pump look not ready, so
   the hold was restored and reapplied every few minutes.

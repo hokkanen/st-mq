@@ -175,3 +175,26 @@ test('unauthorized unfinished request bodies receive an error and promptly relea
   const active = await new Promise((resolve, reject) => server.getConnections((error, count) => error ? reject(error) : resolve(count)));
   assert.equal(active, 0, 'A rejected client cannot retain one of the bounded listener slots');
 });
+
+test('a signed-in request body refused partway receives its error and leaves the server running', async t => {
+  const { createAppServer } = await import('../src/app/server.js');
+  const server = createAppServer({ token, engine: { status: () => ({ environment: 'history' }) }, store: {},
+    chartService: { overview: async () => ({}) },
+    historyRecovery: { async upload(input) {
+      for await (const _chunk of input) throw Object.assign(new Error('Synthetic refused upload'), { statusCode: 400 });
+    } } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  for (const [path, type] of [['/api/temporary', 'application/json'], ['/api/history-recovery/upload', 'application/octet-stream']]) {
+    const socket = await tcp(t, server);
+    let response = '';
+    const closed = new Promise(resolve => socket.once('close', resolve));
+    socket.on('data', chunk => { response += chunk.toString(); });
+    socket.write(`POST ${path} HTTP/1.1\r\nHost: 127.0.0.1:${server.address().port}\r\nAuthorization: Bearer ${token}\r\n`
+      + `Content-Type: ${type}\r\nContent-Length: 20000\r\n\r\n${'x'.repeat(9000)}`);
+    await bounded(closed);
+    assert.match(response, /^HTTP\/1\.1 400/, path);
+  }
+  const active = await new Promise((resolve, reject) => server.getConnections((error, count) => error ? reject(error) : resolve(count)));
+  assert.equal(active, 0);
+});
