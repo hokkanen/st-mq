@@ -33,7 +33,8 @@ export function setJournalControllerBounds(db, enabled = true) {
  * proves it. Keeping these steps separate lets the owner reconcile a lost reply. */
 export function prepareJournalCommit(db) {
   const state = connections.get(db);
-  if (!state?.transaction || !db.isTransaction || state.commitPrepared) fail('journal_transaction_boundary_invalid');
+  if (state?.transaction && !db.isTransaction) throw endedTransaction(state);
+  if (!state?.transaction || state.commitPrepared) fail('journal_transaction_boundary_invalid');
   const timing = { journalSealMs: null, nativeCommitMs: null, journal: null };
   state.preparedTiming = timing;
   try { state.commitTiming = timing; } catch { /* Diagnostics never own durability. */ }
@@ -55,6 +56,10 @@ export function commitPreparedJournal(db, sql = 'COMMIT') {
     try { state.preparedTiming.nativeCommitMs = performance.now() - started; } catch { /* Diagnostics never own durability. */ }
   }
 }
+// A full disk or an I/O error can make SQLite roll back the whole transaction by
+// itself. Its later statements must not commit on their own, unjournaled.
+const endedTransaction = state => state.endedBy ?? Object.assign(
+  new Error('SQLite ended this transaction after a storage error. None of its changes were saved.'), { code: 'journal_transaction_ended' });
 export function journalExclusive(db,operation) { return exclusive(db,operation); }
 export function journalReadRow(db,change) { return readRow(db,change); }
 export function journalApplyRow(db,change,reverse=false) { return applyRow(db,change,reverse); }
@@ -260,14 +265,19 @@ export function installJournal(db, options = {}) {
     prepareJournalCommit(db);
     return commitPreparedJournal(db, sql);
   };
+  const settle = () => { state.transaction=false; state.commitPrepared=false; state.endedBy=null; };
   const atomic = operation => {
-    if (state.transaction) return operation();
+    if (state.transaction) {
+      if (!db.isTransaction) throw endedTransaction(state);
+      try { return operation(); }
+      catch (error) { if (!db.isTransaction) state.endedBy=error; throw error; }
+    }
     state.commitTiming=null;
     state.resetCaptureBudget();
     state.exec('BEGIN IMMEDIATE'); state.transaction=true;
     try { const result = operation(); commit('COMMIT'); return result; }
     catch (error) { try { state.exec('ROLLBACK'); } catch {} throw error; }
-    finally { state.transaction=false; state.commitPrepared=false; }
+    finally { settle(); }
   };
   db.exec = sql => {
     const start = sqlStart(sql);
@@ -282,6 +292,9 @@ export function installJournal(db, options = {}) {
     if(parts.length>1 && parts.some(part=>/^PRAGMA\s+query_only\b/i.test(part)) && parts.some(part=>!/^PRAGMA\b/i.test(part)))
       fail('journal_transaction_boundary_invalid');
     if(/^SAVEPOINT\b/i.test(start) && !state.transaction) fail('journal_transaction_boundary_invalid');
+    const ended=state.transaction && !db.isTransaction;
+    if(ended && /^SAVEPOINT\b/i.test(start)) throw endedTransaction(state);
+    if(ended && /^BEGIN\b/i.test(start)) settle();
     if (/^(?:BEGIN|SAVEPOINT)\b/i.test(start)) {
       if(!state.transaction) { state.commitTiming=null; state.resetCaptureBudget(); }
       const result = state.exec(sql); state.transaction=true; return result;
@@ -290,7 +303,7 @@ export function installJournal(db, options = {}) {
       const result=commit(sql); state.transaction=false; return result;
     }
     if (/^ROLLBACK\b/i.test(start) && !/^ROLLBACK\s+TO\b/i.test(start)) {
-      const result=state.exec(sql); state.transaction=false; state.commitPrepared=false; state.commitTiming=null; return result;
+      const result=ended ? undefined : state.exec(sql); settle(); state.commitTiming=null; return result;
     }
     if (/^(?:RELEASE|ROLLBACK\s+TO)\b/i.test(start) || parts.every(part=>/^PRAGMA\b/i.test(part))) return state.exec(sql);
     return atomic(() => state.exec(sql));

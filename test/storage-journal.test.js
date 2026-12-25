@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { Store, validateWalHeader } from '../src/storage/store.js';
-import { verifyJournal, resolveChange } from '../src/storage/journal.js';
+import { verifyJournal, resolveChange, prepareJournalCommit, commitPreparedJournal } from '../src/storage/journal.js';
 
 async function fixture(t) {
   const dir=await mkdtemp(join(tmpdir(),'stmq-journal-'));
@@ -142,6 +142,22 @@ test('raw transaction-control batches and outer savepoints fail before mutation'
   assert.throws(()=>s.db.prepare('COMMIT'),{code:'journal_transaction_boundary_invalid'});
   assert.deepEqual(s.checkpoint(),before);assert.equal(s.events().length,0);
   s.setState('still-writable',true);assert.equal(s.getState('still-writable'),true);
+});
+test('a commit that SQLite rolled back itself releases the journal boundary',async t=>{
+  const {source:s}=await fixture(t);s.setState('saved',1);
+  const before=s.checkpoint();
+  // OR ROLLBACK ends the native transaction exactly as a full disk does.
+  const insert=s.db.prepare("INSERT OR ROLLBACK INTO state(key,value,updated_at) VALUES(?,'2',2)");
+  s.db.exec('BEGIN IMMEDIATE');insert.run('lost');
+  prepareJournalCommit(s.db);
+  assert.throws(()=>insert.run('saved'),{errcode:1555});
+  assert.throws(()=>commitPreparedJournal(s.db));
+  s.db.exec('ROLLBACK');
+  assert.deepEqual(s.checkpoint(),before);
+  s.setState('next',1);s.transaction(()=>s.setState('last',1));
+  assert.equal(s.checkpoint().sequence,before.sequence+2);
+  assert.equal(s.getState('lost'),null);
+  verifyJournal(s.db);
 });
 test('JSON SQL subtypes are captured as stored text and CTE reads require no writer transaction',async t=>{
   const {source:s}=await fixture(t);

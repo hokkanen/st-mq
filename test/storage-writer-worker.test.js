@@ -271,3 +271,26 @@ test('writer activation is shared and shutdown joins an activation already admit
   assert.equal(store.writer, undefined);
   assert.equal(store.db.isOpen, false);
 });
+
+// A full disk or an I/O error can make SQLite end the whole transaction itself.
+// OR ROLLBACK takes the same native path without needing a broken disk.
+const endTransaction = store => store.db.prepare("INSERT OR ROLLBACK INTO state(key,value,updated_at) VALUES('saved','2',2)").run();
+
+test('a transaction ended by SQLite saves nothing and does not fail the next save', async t => {
+  const store = await fixture(t);
+  await store.runWrite(() => store.setState('saved', 1));
+  const before = store.checkpoint();
+  await assert.rejects(store.runWrite(() => {
+    store.setState('first', true);
+    assert.throws(() => endTransaction(store), { errcode: 1555 });
+    // A caller that carries on must not leave unjournaled rows behind.
+    assert.throws(() => store.setState('later', true), { errcode: 1555 });
+    assert.throws(() => store.transaction(() => store.setState('nested', true)), { errcode: 1555 });
+  }), { errcode: 1555 });
+  assert.deepEqual(store.checkpoint(), before);
+  assert.deepEqual(store.db.prepare('SELECT key FROM state').all().map(row => row.key), ['saved']);
+  assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM journal_pending').get().n, 0);
+  await store.runWrite(() => store.setState('next', true));
+  assert.deepEqual(store.db.prepare('SELECT key FROM state ORDER BY key').all().map(row => row.key), ['next', 'saved']);
+  assert.equal(store.canDispatch(), true);
+});

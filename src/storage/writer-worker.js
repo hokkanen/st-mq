@@ -87,7 +87,10 @@ function commit(synchronous) {
   return { checkpoint, timing: journalCommitTiming(store.db), changes: store.databaseChanges() };
 }
 function rollback() {
-  if (store.db.isTransaction) store.db.exec('ROLLBACK');
+  // SQLite may already have ended the transaction itself. The journal boundary
+  // still has to be released, or the next save would fail as well.
+  try { store.db.exec('ROLLBACK'); }
+  catch (error) { if (store.db.isTransaction) throw error; }
   phase = 'idle';
   return { rolledBack: true };
 }

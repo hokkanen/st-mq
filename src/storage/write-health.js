@@ -28,6 +28,7 @@ export function storageFailureCode(error) {
   if (['STORAGE_WRITER_FAILED', 'STORAGE_WRITER_UNAVAILABLE', 'STORAGE_WRITER_TIMEOUT'].includes(error?.code)) return 'database-unavailable';
   if (error?.code === 'STORAGE_QUEUE_FULL') return 'write-queue-full';
   if (error?.code === 'ENOSPC' || error?.code === 'EDQUOT') return 'disk-full';
+  if (error?.code === 'journal_transaction_ended') return 'database-io';
   const code = Number.isInteger(error?.errcode) ? error.errcode & 0xff : null;
   return ({ 5: 'database-busy', 6: 'database-busy', 8: 'database-read-only',
     10: 'database-io', 11: 'database-corrupt', 13: 'disk-full', 14: 'database-unavailable',
