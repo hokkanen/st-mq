@@ -1,7 +1,7 @@
 import { validateSettings } from './config.js';
 import { unavailableElectricityForecast } from '../acquisition/electricity-forecast.js';
 import { validateHeatingAutomationState } from './automation.js';
-import { assembleOutlook } from './contract.js';
+import { assembleOutlook, configuredRatesDiffer } from './contract.js';
 import { Recorder } from '../storage/recorder.js';
 import { H66_DOCUMENTATION, H66_REGISTERS } from '../domain/telemetry.js';
 import { GARAGE_FIELDS } from '../garage/contract.js';
@@ -368,6 +368,7 @@ export function replicaReadModel(snapshot, config) {
     decision: { ...(snapshot?.decision ?? {}), recorded: true, readOnly: true, snapshotAt: at },
     execution: { status: 'read-only', reason }, override: copy(automationState?.features.home.pause ?? null),
     ...outlook, providers, configuredPrices: null,
+    electricityRatesDiffer: at !== null && configuredRatesDiffer(state(`contract:${input}`), config.priceSettings, at),
     equipment: equipmentSnapshot(config, read, snapshot),
     equipmentTests: { ...unavailable, active: null }, equipmentControls: { ...unavailable },
     heatingTests: { ...unavailable, commands: [], lastResult: state(`heating-test:${input}`),

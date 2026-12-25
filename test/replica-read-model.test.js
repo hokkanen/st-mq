@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { configuredPriceSettings, reconcileConfiguredContract } from '../src/app/contract.js';
 import { createHash } from 'node:crypto';
 import { Store } from '../src/storage/store.js';
 import { Recorder } from '../src/storage/recorder.js';
@@ -131,6 +132,15 @@ test('replicas retain separate heating and circulation reports without granting 
   assert.equal(view.dhwr.actualOn, null);
   assert.equal(view.dhwr.confirmed, false);
   assert.equal(hash(snapshot.path), snapshot.digest);
+});
+
+test('a slave reports price options that would change the master’s saved rates', t => {
+  const saved = reconcileConfiguredContract(null, configuredPriceSettings(), at - 86_400_000);
+  const snapshot = fixture(t, store => store.setState('contract:mqtt', saved));
+  const differs = options => replicaReadModel(snapshot, { ...config, priceSettings: configuredPriceSettings(options) }).electricityRatesDiffer;
+  assert.equal(differs({}), false);
+  assert.equal(differs({ margin_ct_per_kwh_ex_vat: 0.5 }), true);
+  assert.equal(replicaReadModel(fixture(t), { ...config, priceSettings: configuredPriceSettings() }).electricityRatesDiffer, false);
 });
 
 test('replica garage temperatures keep rear/front names and primary-first order without live authority', t => {

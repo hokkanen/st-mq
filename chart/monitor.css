@@ -138,6 +138,7 @@ header > .header-actions { grid-area: actions; justify-self: end; display: flex;
 main { max-width: 1428px; margin: auto; padding: 0 24px 8px; }
 .read-only-help { padding: 10px var(--ui-inset); margin: -6px 0 20px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-soft); color: var(--muted); font-size: 12px; }
 #page-version-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.pairing-rates-notice { color: var(--stale); }
 .context { margin: 20px 0; color: var(--muted); font-size: 12px; }
 .context[data-state="attention"] { color: var(--stale); }
 .eyebrow { font-size: 10px; letter-spacing: 1.5px; font-weight: 650; color: var(--muted); margin: 0 0 12px; }

@@ -917,6 +917,7 @@ function render(s) {
   chargingDiagnostics.update(s); chargingTests.update(s); chargingSetup.render(s);
   $('error').hidden = true;
   pairPanel.update(pairPanelView(status));
+  $('pairing-rates-notice').hidden = status.electricityRatesDiffer !== true;
   ++pairStatusRevision;
   historyRecovery.update({ ...status, webAccess });
   databaseVerification.update({ ...status, webAccess });

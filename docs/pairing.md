@@ -129,6 +129,11 @@ configured MQTT devices and H66. Keep the intended configuration on each machine
 used for pair mode. Pairing controls whether
 that runtime may start; copied active settings cannot activate a slave.
 
+Use the same `electricity` options on both computers. The new master applies its
+own, so different options change the electricity rates at every role change. The
+slave compares its options with the rates in the last snapshot and shows a notice
+under **Paired computers** when they differ.
+
 On the second machine, also select `controller.topology: "pair"`. Point
 `peer_url` back to the first machine; `listen_host` belongs to the computer
 being configured. Use the same pair ID, private token and virtual IP.

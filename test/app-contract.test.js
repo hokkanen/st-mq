@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contractWithPeriod, assembleOutlook, configuredPriceSettings, missedEffectiveDate, reconcileConfiguredContract } from '../src/app/contract.js';
+import { contractWithPeriod, assembleOutlook, configuredPriceSettings, configuredRatesDiffer, missedEffectiveDate, reconcileConfiguredContract } from '../src/app/contract.js';
 import { allInPrice } from '../src/domain/prices.js';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -118,6 +118,19 @@ test('configured rate changes snapshot transfers and VAT without repricing saved
   assert.deepEqual(missed.periods.slice(0, 2), revised.periods.slice(0, 2));
   assert.deepEqual(missed.periods[2], { ...revised.periods[2], to: now + 7200000 });
   assert.equal(missed.periods[3].from, now + 7200000);
+});
+
+test('a second computer can tell whether its own price options would change the saved rates', () => {
+  const now = Date.parse('2026-09-07T12:00:00Z');
+  const saved = JSON.parse(JSON.stringify(reconcileConfiguredContract(null, configuredPriceSettings(), now)));
+  assert.equal(configuredRatesDiffer(saved, configuredPriceSettings(), now + 3600000), false);
+  assert.equal(configuredRatesDiffer(saved, configuredPriceSettings({ vat_percent: 20 }), now), true);
+  assert.equal(configuredRatesDiffer(saved, configuredPriceSettings({ vat_percent: 20, effective_date: '2026-09-01' }), now), true);
+  const planned = reconcileConfiguredContract(saved, configuredPriceSettings({ vat_percent: 20, effective_date: '2027-01-01' }), now);
+  assert.equal(configuredRatesDiffer(planned, configuredPriceSettings({ vat_percent: 20, effective_date: '2027-01-01' }), now), false);
+  assert.equal(configuredRatesDiffer(planned, configuredPriceSettings(), now), true, 'Taking over would cancel the planned change');
+  assert.equal(configuredRatesDiffer(null, configuredPriceSettings(), now), false, 'Nothing is saved before the first snapshot');
+  assert.equal(configuredRatesDiffer(saved, null, now), false);
 });
 
 test('explicit configuration effective dates retain Finnish DST boundaries and do not fill uncovered history', () => {

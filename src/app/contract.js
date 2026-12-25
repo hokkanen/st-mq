@@ -85,6 +85,14 @@ export function missedEffectiveDate(existing, contract, settings, now) {
     && contract.periods.at(-1).from === now && existing.periods.at(-1)?.from !== now ? settings.effectiveDate : null;
 }
 
+/** Whether starting control with these settings would change the saved rates. */
+export function configuredRatesDiffer(existing, settings, now) {
+  if (!existing || !settings) return false;
+  try {
+    return JSON.stringify(reconcileConfiguredContract(existing, settings, now).periods) !== JSON.stringify(validateContract(existing).periods);
+  } catch { return true; }
+}
+
 export function contractWithPeriod(existing, input) {
   const from = effectiveDateMs(input?.effectiveDate);
   const periods = existing ? validateContract(existing).periods.map(p => ({ ...p, to: Number.isFinite(p.to) ? p.to : null })) : [];
