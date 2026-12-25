@@ -23,7 +23,9 @@ readback. Both views omit older batch records without confirmed registers. The
 original records remain in the database.
 
 The Charging area includes Charger 2 RPC reply timeouts and late replies, with
-operation, timing and original session context. An existing original session
+operation, timing and original session context. While the charger does not answer,
+each kind of read is recorded once until its next reply; the statistics in a later
+entry count the repeats. Every unanswered command is recorded. An existing original session
 report owns these entries; otherwise they are operational events. Report-owned
 entries inherit their data context from the retained report namespace. Simulation
 is explicitly labelled in both the summary and details. A late reply

@@ -20,6 +20,8 @@ export function shellyRpcReplyOutcome(frame) {
 
 export function createShellyRpcDiagnostics({ clock, monotonicClock, record }) {
   const startedAt = clock(), expired = new Map(), series = new Map();
+  // Reads already reported as unanswered since the device last replied.
+  const silent = new Set();
   let expiredReferences = 0, evictedReferences = 0, seriesOverflowed = false;
   const prune = now => {
     for (const [id, trace] of expired) {
@@ -60,13 +62,20 @@ export function createShellyRpcDiagnostics({ clock, monotonicClock, record }) {
       if (expired.size >= SHELLY_RPC_LATE_LIMIT) { expired.delete(expired.keys().next().value); evictedReferences++; }
       expired.set(trace.id, trace);
       const row = stats(trace); if (row) row.timeouts++;
+      // Polling goes on through an outage. Record its first unanswered read of
+      // each kind; the counts above keep the rest. Commands are always recorded.
+      if (!trace.mutation) {
+        const read = `${trace.method}:${trace.role}`;
+        if (silent.has(read)) return;
+        silent.add(read);
+      }
       const elapsedMs = elapsed(trace.started, now);
       publish('shelly-rpc-timeout', trace, { at, timedOutAt: at, elapsedMs,
         timerOverrunMs: elapsedMs === null ? null : Math.max(0, elapsedMs - trace.replyBudgetMs) });
     },
     reply(trace, failed, now) {
       if (trace.finished) return;
-      trace.finished = true;
+      trace.finished = true; silent.clear();
       const row = stats(trace); if (!row) return;
       row.replies++; row[failed ? 'errors' : 'successes']++;
       const ms = elapsed(trace.started, now);
@@ -82,7 +91,7 @@ export function createShellyRpcDiagnostics({ clock, monotonicClock, record }) {
       const trace = expired.get(id);
       const outcome = shellyRpcReplyOutcome(frame);
       if (!trace || outcome === null) return false;
-      expired.delete(id);
+      expired.delete(id); silent.clear();
       const row = stats(trace); if (row) row.lateReplies++;
       publish('shelly-rpc-late-reply', trace, { at, receivedAt: at, timedOutAt: trace.timedOutAt,
         elapsedMs: elapsed(trace.started, now), afterTimeoutMs: elapsed(trace.expiredMonotonic, now),

@@ -84,3 +84,16 @@ test('recording failure and close cannot change transport results or retain expi
   assert.doesNotThrow(() => d.timeout(trace, NOW + 5000, 5000)); d.close();
   assert.equal(d.late('fixture-id', { result: {} }, NOW + 6000, 6000, {}), false);
 });
+
+test('an outage records each unanswered read once while commands stay individually recorded', () => {
+  const f = fixture(), read = (method, id) => f.diagnostics.request({ id, method, role: null, mutation: false,
+    requestedAt: NOW, started: 0, replyBudgetMs: 5000, context: { ...f.scope } });
+  for (let i = 0; i < 50; i++) for (const method of ['Sys.GetStatus', 'Schedule.List']) f.timeout(read(method, `${method}-${i}`));
+  assert.deepEqual(f.events.map(event => event.method), ['Sys.GetStatus', 'Schedule.List']);
+  f.timeout(f.request('first')); f.timeout(f.request('second'));
+  assert.equal(f.events.filter(event => event.mutation).length, 2);
+  f.diagnostics.reply(read('Sys.GetStatus', 'recovered'), false, 0);
+  f.timeout(read('Sys.GetStatus', 'next-outage'));
+  assert.equal(f.events.length, 5);
+  assert.equal(f.events.at(-1).normalReplies.timeouts, 51, 'The unrecorded repeats remain counted');
+});
