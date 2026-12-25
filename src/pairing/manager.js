@@ -769,7 +769,11 @@ export class PairManager {
         const target=transfer.metadata.target;
         if(target.sequence<publication.checkpoint.sequence) throw pairError('verification_failed');
         const caughtUp=target.sequence>=metadata.checkpoint.sequence;
-        const boundary=peerPublicationBoundary({...metadata,...(!caughtUp?{sequence:publication.sequence}:{}),
+        // An older pending delivery reaches less than the queried sequence. The
+        // previous publication's number counts only within the same epoch: under
+        // a newer one it would make this copy look ahead of its own master.
+        const reached=caughtUp?metadata.sequence:publication.claim?.epoch===metadata.claim.epoch?publication.sequence:0;
+        const boundary=peerPublicationBoundary({...metadata,sequence:reached,
           generation:sameCheckpoint(target,metadata.checkpoint)?metadata.generation:randomUUID()},transfer.metadata);
         transferredBytes+=transfer.metadata.bytes;
         await this.state.update({pendingSnapshot:boundary});

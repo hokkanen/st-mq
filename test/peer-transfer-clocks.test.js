@@ -156,6 +156,32 @@ test('pair catch-up retains an older pending delivery clock before installing th
   await assertReadableCharging(t, publication);
 });
 
+test('an interrupted first delivery after a role change keeps the slave on the new master', async t => {
+  const f = await fixture(t), write = seconds => f.source.event('synthetic-write', {}, f.at + seconds * 1000);
+  const query = (claim, sequence) => checkpointMetadata({ dbPath: f.source.path, checkpoint: f.source.checkpoint(), claim: { ...claim, sequence }, sequence });
+  const previous = { ...f.claim, platform: 'ubuntu', ancestors: [] };
+  const { result } = manager(f);
+  delete result.assertReplica;
+  f.claim = previous; write(1);
+  await result.installCheckpoint(await query(previous, 40));
+  assert.equal(result.state.value.accepted.sequence, 40);
+  // The new epoch counts from the start, and its first delivery was never confirmed.
+  const next = f.claim = { ...previous, epoch: randomUUID(), ancestors: [{ epoch: previous.epoch, sequence: 40 }] };
+  f.peer.request = (original => async (operation, value) => operation === 'status' ? { claim: next } : original(operation, value))(f.peer.request);
+  write(2); preparePeerTransfer(f.source.db, { after: result.state.value.accepted.checkpoint });
+  write(3);
+  const publication = await result.installCheckpoint(await query(next, 2));
+  assert.equal(result.state.value.role, 'slave');
+  assert.deepEqual([publication.claim.epoch, publication.sequence], [next.epoch, 2]);
+  // Within one epoch an older delivery still keeps the number already reached.
+  write(4); preparePeerTransfer(f.source.db, { after: publication.checkpoint });
+  write(5);
+  const reached = [], update = result.state.update;
+  result.state.update = value => { if (value.accepted) reached.push(value.accepted.sequence); return update(value); };
+  await result.installCheckpoint(await query(next, 7));
+  assert.deepEqual(reached, [2, 7]);
+});
+
 test('pending transfer clocks and wire bytes survive source writes, compaction and source reopen', async t => {
   const f = await fixture(t);
   f.source.setState('synthetic-current', 1);
