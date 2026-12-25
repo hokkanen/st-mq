@@ -15,6 +15,7 @@ import { classifySourceTime, validateAdmittedSourceTime, sourceTimeAdmission } f
 import { createSourceTimePending } from '../acquisition/source-time-pending.js';
 import { createControlAttempt } from '../storage/control-attempt.js';
 import { createShellyRpcDiagnostics, shellyRpcReplyOutcome } from './shelly-rpc-diagnostics.js';
+import { shellyCommandChecked, shellyCommandCheckDelay, shellySettingSince, shellyUnansweredEcho } from './shelly-command-check.js';
 import { validShellyCommandClock, shellyCommandWindow, shellyCommandEventTime,
   shellyCommandSettingTime } from './shelly-command-clock.js';
 const finite = Number.isFinite;
@@ -122,29 +123,29 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
   const rpcRecording = { pending: 0, failed: 0, dropped: 0 };
   const rpcScope = () => ({ generation, bootEpoch: bootCandidate ? null : state.boot?.epoch ?? null,
     reportId: engine.charging?.sessionDiagnostics?.rpcReportId(association, state.connection) ?? null });
-  const rpcDiagnostics = createShellyRpcDiagnostics({ clock, monotonicClock,
-    record(code, payload) {
-      if (rpcRecording.pending >= 64) { rpcRecording.dropped++; return; }
-      rpcRecording.pending++;
-      // Persist transport evidence independently of acquisition admission. A
-      // reply from an older connection may be diagnostic evidence but can never
-      // resolve a current request. Failed diagnostics do not revoke readiness.
-      queueMicrotask(() => {
-        const action = () => {
-          // The report ID belongs to the request's original physical session,
-          // including when that report has closed before the reply arrives.
-          if (!engine.charging?.sessionDiagnostics?.recordRpcDiagnostic(code, payload))
-            store.event(code, { input: engine.config?.input ?? 'mqtt', chargerId: 'charger2', ...payload }, payload.at);
-        };
-        const current = () => !closed && canControl();
-        try {
-          const recording = store.runWrite ? store.runWrite(action, { signal: cancellation.signal, isCurrent: current,
-            priority: 'background', bytes: Buffer.byteLength(JSON.stringify(payload)) + Buffer.byteLength(code) })
-            : current() ? action() : Promise.reject(fail('evse-offline'));
-          Promise.resolve(recording).catch(() => { rpcRecording.failed++; }).finally(() => { rpcRecording.pending--; });
-        } catch { rpcRecording.failed++; rpcRecording.pending--; }
-      });
-    } });
+  const recordRpc = (code, payload) => {
+    if (rpcRecording.pending >= 64) { rpcRecording.dropped++; return; }
+    rpcRecording.pending++;
+    // Persist transport evidence independently of acquisition admission. A
+    // reply from an older connection may be diagnostic evidence but can never
+    // resolve a current request. Failed diagnostics do not revoke readiness.
+    queueMicrotask(() => {
+      const action = () => {
+        // The report ID belongs to the request's original physical session,
+        // including when that report has closed before the reply arrives.
+        if (!engine.charging?.sessionDiagnostics?.recordRpcDiagnostic(code, payload))
+          store.event(code, { input: engine.config?.input ?? 'mqtt', chargerId: 'charger2', ...payload }, payload.at);
+      };
+      const current = () => !closed && canControl();
+      try {
+        const recording = store.runWrite ? store.runWrite(action, { signal: cancellation.signal, isCurrent: current,
+          priority: 'background', bytes: Buffer.byteLength(JSON.stringify(payload)) + Buffer.byteLength(code) })
+          : current() ? action() : Promise.reject(fail('evse-offline'));
+        Promise.resolve(recording).catch(() => { rpcRecording.failed++; }).finally(() => { rpcRecording.pending--; });
+      } catch { rpcRecording.failed++; rpcRecording.pending--; }
+    });
+  };
+  const rpcDiagnostics = createShellyRpcDiagnostics({ clock, monotonicClock, record: recordRpc });
   let systemSample = null, systemMonotonic = null, verifiedSystem = null, bootCandidate = null, rebootRound = null, firstRebootRound = null;
   let rebootIntent = null;
   const rebootPending = () => Boolean(bootCandidate || state.boot?.incident && state.boot.incident.phase !== 'ready');
@@ -1386,6 +1387,12 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
         || clock() - verifiedSystem.sample.receivedAt > config.maxAgeMs) return null;
       return copy(verifiedSystem);
     },
+    recordCommandCheck({ role, value, requestedAt, outcome, attempt, nextCheckMs }) {
+      const at = clock();
+      recordRpc('shelly-command-checked', { at, ...rpcScope(), method: `${TYPES[role]}.Set`, role, requestedValue: value, requestedAt,
+        checkOutcome: outcome, attempt, ...(nextCheckMs === undefined ? {} : { nextCheckMs }),
+        ...(device?.model ? { model: device.model } : {}), ...(device?.firmware ? { firmware: device.firmware } : {}) });
+    },
     observeRebootIntent(value) {
       if (!validShellyRebootIntent(value)) throw fail('invalid-evse-command');
       rebootIntent = copy(value);
@@ -1642,6 +1649,9 @@ export function createShellyController({ adapter, initialState, saveState = () =
   let closed = false, revision = 0, planningRevision = null, identification = null, enabled = false, queue = Promise.resolve(),
     takeoverResult = null, takeoverAttemptToken = null, takeoverAttemptRevision = null;
   let planningWait = null, requestedSessionPause = null, dueStopPass = null;
+  // Commands in a row that were not carried out. The unresolved command itself
+  // is saved; after a restart only the interval starts again from its minimum.
+  let failedCommands = 0, refusedCommandAt = null, firstEcho = null;
   const sessionPauseScope = snapshot => requestedSessionPause
     && snapshot.session?.connected === true && requestedSessionPause.connectedAt === snapshot.session.connectedAt;
   const pauseSupersededAt = snapshot => sessionPauseScope(snapshot) && state.manual?.kind === 'enable'
@@ -1695,6 +1705,27 @@ export function createShellyController({ adapter, initialState, saveState = () =
       && time(state.lastCurrentAtSource) && field.measuredAt > state.lastCurrentAtSource
       && currentInstructionAt(field) > (state.lastCurrentInstructionAt ?? state.lastCurrentAtSource)
       && acceptedReadback(field, pending);
+  // An explicit refusal is an answer and keeps its own rules.
+  const commandChecked = (field, pending) => refusedCommandAt !== pending.dispatchedAt && fresh(field)
+    && shellyCommandChecked(field, pending, failedCommands);
+  // A clock that cannot be checked just now delays the decision. It must not
+  // turn our own command into someone else's instruction.
+  // The same value set again two seconds or more later is a second instruction.
+  const unansweredEcho = (field, pending, role) => {
+    if (!shellyUnansweredEcho(field, pending, pending.nativeClock?.epoch, role)) return false;
+    // A status reading can date the same change to its whole second.
+    if (firstEcho?.dispatchedAt !== pending.dispatchedAt || field.measuredAt < firstEcho.at)
+      firstEcho = { dispatchedAt: pending.dispatchedAt, at: field.measuredAt };
+    return field.measuredAt - firstEcho.at < 2000;
+  };
+  const commandClockVerified = pending => !pending.nativeClock || adapter.commandClock?.()?.epoch === pending.nativeClock.epoch;
+  const commandCheckResult = (pending, outcome, role = pending.role) => {
+    const attempt = failedCommands + 1;
+    if (outcome === 'applied') failedCommands = 0;
+    else if (outcome !== 'superseded') failedCommands++;
+    adapter.recordCommandCheck?.({ role, value: pending.value, requestedAt: pending.dispatchedAt, outcome, attempt,
+      ...(outcome === 'applied' || outcome === 'superseded' ? {} : { nextCheckMs: shellyCommandCheckDelay(failedCommands) }) });
+  };
   const scheduleToken = snapshot => snapshot.nativeScheduleFingerprint ?? (snapshot.nativeScheduleActive ? 'active' : null);
   const systemEcho = (field, value) => field?.commandSource === 'sys' && field.value === value;
   const rememberCurrent = field => {
@@ -1834,7 +1865,12 @@ export function createShellyController({ adapter, initialState, saveState = () =
           : (event.valueUpdatedAt ?? event.eventAt) >= command.dispatchedAt
             && (event.valueUpdatedAt ?? event.eventAt) <= command.acceptedAt || confirmedCommandEcho);
       const systemPermission = event.value !== null && event.commandSource === 'sys';
-      if (own || systemPermission) continue;
+      // Without a reply this may be our own command. The check after the wait
+      // decides; until then it is neither ours nor someone else's instruction.
+      const unanswered = !external && pending?.role === 'start_charging' && pending.stage === 'dispatched'
+        && pending.sessionId === event.sessionId && unansweredEcho({ ...event, measuredAt: event.valueUpdatedAt ?? event.eventAt,
+          bootEpoch: pending.bootEpoch }, pending);
+      if (own || unanswered || systemPermission) continue;
       external = true;
       state.deviceHold = null;
       state.manual = event.value === null
@@ -2073,9 +2109,21 @@ export function createShellyController({ adapter, initialState, saveState = () =
       } else if (currentInstructionAt(current) > pending.dispatchedAt && (current.value !== pending.value
         || time(pending.acceptedAt) && laterCurrentInstruction(current, pending))) {
         test.phase = 'superseded'; test.pending = null; await persist();
+      } else if (commandChecked(current, pending) && commandClockVerified(pending) && unansweredEcho(current, pending, 'current_limit')) {
+        commandCheckResult(pending, 'applied', 'current_limit');
+        test.permissionAt = current.measuredAt; test.pending = null;
+        test.phase = test.restoreCurrentA === null ? 'active' : 'restored';
+        test.confirmedAt ??= clock(); rememberCurrent(current); await persist();
+      } else if (commandChecked(current, pending) && !shellySettingSince(current, pending, 'current_limit')) {
+        commandCheckResult(pending, 'not-applied', 'current_limit');
+        test.pending = null; test.phase = test.restoreCurrentA === null ? 'proposed' : 'restoring'; await persist();
+      } else if (commandChecked(current, pending) && !unansweredEcho(current, pending, 'current_limit')) {
+        // A later selection of the same value is a native choice.
+        commandCheckResult(pending, 'superseded', 'current_limit');
+        test.phase = 'superseded'; test.pending = null; await persist();
       } else {
         // An absent acknowledgement cannot be replaced by matching amperage.
-        // Preserve the duty and expose uncertainty; never repeat the write.
+        // Preserve the duty and expose uncertainty until the check decides.
         test.phase = 'uncertain'; await persist(); return;
       }
     }
@@ -2168,12 +2216,14 @@ export function createShellyController({ adapter, initialState, saveState = () =
       await refreshCommandReadback('current_limit', snapshot);
       const confirmedSnapshot = adapter.snapshot(), actual = confirmedSnapshot.fields.current_limit;
       if (!fresh(actual) || !shellyCurrentCommandReadback(actual, test.pending, adapter.commandClock?.()?.epoch)) throw fail('evse-command-unconfirmed');
+      failedCommands = 0;
       test.pending = null; test.phase = restoring ? 'restored' : 'active';
       test.confirmedAt ??= clock(); test.permissionAt = actual.measuredAt; rememberCurrent(actual);
       await persist();
       return { before: snapshot, command };
     } catch (cause) {
       attempt.fail(cause);
+      if (cause.code === 'evse-rpc-rejected') refusedCommandAt = test.pending?.dispatchedAt ?? null;
       if (['evse-control-unavailable', 'evse-command-revoked', 'invalid-evse-command',
         'unsupported-evse-method', 'evse-request-limit'].includes(cause.code)) {
         test.pending = null; test.phase = restoring ? 'restoring' : 'proposed';
@@ -2271,6 +2321,7 @@ export function createShellyController({ adapter, initialState, saveState = () =
         const changedSession = snapshot.session?.connected === true && sessionId && state.sessionId !== sessionId
           || snapshot.session?.connected === false && state.sessionId != null;
         if (changedSession) {
+          failedCommands = 0;
           state.deviceHold = null;
           state.manual = null; state.manualCurrentA = null; state.ownedPause = false; state.sessionId = sessionId;
           state.execution = null; state.provisional = false;
@@ -2493,15 +2544,61 @@ export function createShellyController({ adapter, initialState, saveState = () =
           }
         }
         // A publish timeout/restart is an uncertain physical outcome. Reconcile
-        // its exact native setting before accepting another intent; never replay it.
+        // its exact native setting before accepting another intent. The command
+        // itself is never replayed: once a reading taken after the wait settles
+        // its outcome, ordinary planning decides whether anything is sent.
         if (state.pending) {
-          const pending = state.pending, readback = snapshot.fields[pending.role];
+          const pending = state.pending, readback = snapshot.fields[pending.role], checked = commandChecked(readback, pending);
           if (pending.stage === 'proposed') state.pending = null;
           else if (snapshot.reboot?.incident && pending.bootEpoch !== snapshot.reboot.epoch) {
             // A new boot cannot attribute its initialization to an uncertain
-            // earlier command. Preserve that record and any physical duty;
-            // existing explicit takeover remains available on its own terms.
-            state.phase = 'uncertain'; state.reason = 'evse-command-unconfirmed'; await persist(); return;
+            // earlier command. Preserve that record and any physical duty
+            // through the wait, then plan from the settings of the new boot.
+            if (!checked) { state.phase = 'uncertain'; state.reason = 'evse-command-unconfirmed'; await persist(); return; }
+            commandCheckResult(pending, 'restarted');
+            if (pending.owned && readback.value === false) state.owned ??= copy(pending.owned);
+            state.pending = null;
+          }
+          else if (pending.stage === 'dispatched' && unansweredEcho(readback, pending)
+            && !(pending.role === 'start_charging' && pending.value === true && settingReadback(readback, pending))) {
+            // The setting changed to our value while our command could have
+            // been carried out, and nobody changed it since. Accept it as ours
+            // after the wait, without inventing the missing acknowledgement.
+            const instructed = pending.role === 'start_charging' && state.manual && !(state.manual.kind === 'stop' && state.manual.origin === 'unknown')
+              && shellySettingSince({ measuredAt: state.manual.detectedAt }, pending);
+            if (!checked || !commandClockVerified(pending)) {
+              state.phase = 'uncertain'; state.reason = 'evse-command-unconfirmed'; await persist(); return;
+            }
+            commandCheckResult(pending, instructed ? 'superseded' : 'applied');
+            if (pending.role === 'current_limit') {
+              state.currentExecutionStage = 'read-back'; state.currentCommandAt = pending.dispatchedAt;
+              rememberCurrent(readback);
+            } else {
+              state.lastStart = pending.value; state.lastStartAt = readback.measuredAt;
+              state.permissionCommand = null; state.deviceHold = null;
+              if (instructed) { state.manual = manualEvent(readback); state.ownedPause = false; state.automaticPermission = null; }
+              else {
+                if (state.manual?.kind === 'stop' && state.manual.origin === 'unknown') state.manual = null;
+                state.executionStage = 'read-back'; state.ownedPause = pending.value === false;
+                if (state.automaticPermission) state.automaticPermission = { value: pending.value, measuredAt: readback.measuredAt };
+                if (pending.owned) state.owned = { ...pending.owned,
+                  ...(readback.measuredAt >= pending.owned.requestedAt ? { confirmedAt: clock(), permissionAt: readback.measuredAt } : {}) };
+                else if (pending.value === true) state.owned = null;
+              }
+            }
+            state.pending = null;
+          }
+          else if (checked && (!shellySettingSince(readback, pending)
+            || pending.role === 'start_charging' && pending.stage !== 'accepted' && readback.commandSource === 'sys')) {
+            // Nothing changed the setting after the command, or the charger's
+            // own system did. The latter keeps its hold and grants no pause.
+            const unchanged = !shellySettingSince(readback, pending);
+            commandCheckResult(pending, unchanged ? 'not-applied' : 'superseded');
+            state.pending = null;
+            if (!unchanged) {
+              if (pending.owned && readback.value === false) state.owned ??= copy(pending.owned);
+              state.ownedPause = false; state.lastStart = readback.value; state.lastStartAt = readback.measuredAt;
+            }
           }
           else if (pending.role === 'start_charging' && pending.value === false && fresh(readback) && readback.value === false
             && (pending.stage !== 'accepted' || !time(pending.acceptedAt) || laterPermissionInstruction(readback, pending) && !systemEcho(readback, false))) {
@@ -2510,7 +2607,12 @@ export function createShellyController({ adapter, initialState, saveState = () =
             if (pending.owned) state.owned ??= copy(pending.owned);
             if (readback.commandSource !== 'sys') state.manual = manualEvent(readback, pending);
             state.execution = null; state.provisional = false;
-            state.phase = 'uncertain'; state.reason = pending.owned ? 'identification-resume-required' : 'evse-command-unconfirmed'; await persist(); return;
+            if (!checked || pending.owned) {
+              state.phase = 'uncertain'; state.reason = pending.owned ? 'identification-resume-required' : 'evse-command-unconfirmed'; await persist(); return;
+            }
+            commandCheckResult(pending, 'superseded');
+            state.pending = null; state.ownedPause = false;
+            state.lastStart = false; state.lastStartAt = readback.measuredAt;
           }
           else if (pending.role === 'start_charging' && pending.value === false && pending.stage === 'accepted'
             && devicePermission(snapshot).held && fresh(readback) && readback.value === false && readback.commandSource === 'sys') {
@@ -2532,6 +2634,7 @@ export function createShellyController({ adapter, initialState, saveState = () =
             state.phase = 'uncertain'; state.reason = 'evse-command-unconfirmed'; await persist(); return;
           }
           else if (fresh(readback) && readback.value === pending.value && settingReadback(readback, pending)) {
+            failedCommands = 0;
             if (pending.role === 'start_charging') {
               state.executionStage = 'read-back';
               rememberPermissionCommand(pending);
@@ -2566,13 +2669,15 @@ export function createShellyController({ adapter, initialState, saveState = () =
             state.pending = null; state.owned = null; state.ownedPause = false;
             state.manual = manualEvent(readback);
             state.lastStart = true; state.lastStartAt = readback.measuredAt;
-          } else if (pending.role === 'start_charging' && fresh(readback) && readback.measuredAt > pending.dispatchedAt) {
+          } else if (pending.role === 'start_charging' && fresh(readback)
+            && (checked && commandClockVerified(pending) || readback.measuredAt > pending.dispatchedAt)) {
             // A newer native instruction supersedes the uncertain command. A
             // automatic preference alone cannot establish its physical outcome.
             state.pending = null; state.ownedPause = false;
             state.manual = manualEvent(readback);
             state.lastStart = readback.value; state.lastStartAt = readback.measuredAt;
-          } else if (pending.role === 'current_limit' && fresh(readback) && currentInstructionAt(readback) > pending.dispatchedAt) {
+          } else if (pending.role === 'current_limit' && fresh(readback)
+            && (checked && commandClockVerified(pending) || currentInstructionAt(readback) > pending.dispatchedAt)) {
             state.pending = null;
             state.manualCurrentA = readback.value < adapter.config.maximumCurrentA ? readback.value : null;
           }
@@ -2936,6 +3041,7 @@ export function createShellyController({ adapter, initialState, saveState = () =
             rememberCurrent(readback); expectedCurrent = copy(readback);
           }
           expectedNotificationRevision = adapter.snapshot().notificationRevision;
+          failedCommands = 0;
           state.pending = null;
           await persist();
           if (stopPass && role === 'start_charging' && value === false) stopPass.stopped = true;
@@ -3057,6 +3163,7 @@ export function createShellyController({ adapter, initialState, saveState = () =
           // A native negative reply is a confirmed refusal, unlike a lost ACK.
           // A rejected ordinary Start may end its immediate request. Stop,
           // current-setting and restoration evidence retain their existing duties.
+          if (cause.code === 'evse-rpc-rejected') refusedCommandAt = state.pending?.dispatchedAt ?? null;
           if (cause.code === 'evse-rpc-rejected' && state.pending?.role === 'start_charging'
             && state.pending.value === true && !state.pending.owned) state.pending = null;
           state.phase = 'uncertain'; state.reason = cause.code ?? 'command-unconfirmed';

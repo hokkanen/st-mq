@@ -827,7 +827,7 @@ export class ChargingSessionDiagnostics {
   }
   recordRpcDiagnostic(code, rpc) {
     this.writable();
-    if (!['shelly-rpc-timeout', 'shelly-rpc-late-reply'].includes(code)
+    if (!['shelly-rpc-timeout', 'shelly-rpc-late-reply', 'shelly-command-checked'].includes(code)
       || !time(rpc?.at) || typeof rpc.reportId !== 'string' || !/^[a-f0-9]{64}$/.test(rpc.reportId)) return false;
     const row = this.store.db.prepare('SELECT checkpoint FROM charging_reports WHERE namespace=? AND charger_id=? AND report_id=?')
       .get(this.key, 'charger2', rpc.reportId);

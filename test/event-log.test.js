@@ -89,6 +89,22 @@ test('RPC timeout and late reply evidence is readable and private in report and 
     { kind: 'evidence', code: 'shelly-rpc-late-reply', rpc }).summary, /simulation/);
 });
 
+test('the check of an unanswered charger command is one plain, private event', t => {
+  const { store, read } = fixture(t), reportId = 'b'.repeat(64);
+  const rpc = { at: NOW - 1000, input: 'mqtt', reportId, method: 'Boolean.Set', role: 'start_charging', requestedValue: true,
+    requestedAt: NOW - 400_000, checkOutcome: 'not-applied', attempt: 1, nextCheckMs: 600_000, src: 'fixture-private-native-id' };
+  store.event('shelly-command-checked', rpc, NOW - 1000);
+  const [row] = read('area=charging').events;
+  assert.match(row.title, /Instruction not carried out · planning again/); assert.equal(row.severity, 'warning');
+  assert.match(row.summary, /did not confirm the instruction.*not carried out.*planned again from current conditions/i);
+  assert(row.details.some(item => item.label === 'Requested permission' && item.value === 'Start charging'));
+  assert(row.details.some(item => item.label === 'Wait after another lost reply' && item.value === '10 min'));
+  assert.doesNotMatch(JSON.stringify(row), /fixture-private/);
+  for (const [checkOutcome, title] of [['applied', /reply lost/], ['superseded', /another change/], ['restarted', /restarted/], ['future', /Unanswered instruction checked/]])
+    assert.match(presentCharging({ charger_id: 'charger2', report_id: reportId, namespace: 'charging:mqtt:session-diagnostics' },
+      { kind: 'evidence', code: 'shelly-command-checked', rpc: { ...rpc, checkOutcome } }).title, title);
+});
+
 test('timeline is sanitized, readable and scoped while Important omits routine decisions', t => {
   const { store, read } = fixture(t);
   store.event('controller-error', { input: 'mqtt', message: 'synthetic-sensitive-password broker://private.invalid', path: '/private/fixture' }, NOW - 1000);

@@ -57,7 +57,7 @@ export function chargingPhysicalLabel(row) {
 
 // One public explanation for transport diagnostics in reports and the event log.
 export function chargingRpcDiagnostic(code, payload = {}, formatTime = value => new Date(value).toISOString()) {
-  if (!['shelly-rpc-timeout', 'shelly-rpc-late-reply'].includes(code)) return null;
+  if (!['shelly-rpc-timeout', 'shelly-rpc-late-reply', 'shelly-command-checked'].includes(code)) return null;
   const p = payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : {};
   const details = [];
   const detail = (label, value) => value === null || value === undefined ? [] : [{ label, value: String(value) }];
@@ -75,6 +75,8 @@ export function chargingRpcDiagnostic(code, payload = {}, formatTime = value => 
     if (Number.isFinite(p[key]) && p[key] >= 0) details.push(...detail(label, reading(p[key], 'ms')));
   for (const [key, label] of [['requestedAt', 'Request started'], ['timedOutAt', 'Timed out'], ['receivedAt', 'Reply received'], ['statisticsStartedAt', 'Timing statistics began']])
     if (validTime(p[key])) details.push(...detail(label, formatTime(p[key])));
+  if (Number.isSafeInteger(p.attempt) && p.attempt > 0) details.push(...detail('Check number', p.attempt));
+  if (Number.isFinite(p.nextCheckMs) && p.nextCheckMs > 0) details.push(...detail('Wait after another lost reply', reading(p.nextCheckMs / 60_000, 'min')));
   details.push(...detail('Reply result', lookup({ success: 'Success response', error: 'Error response' }, p.outcome)));
   if (Number.isSafeInteger(p.errorCode)) details.push(...detail('Native error code', p.errorCode));
   for (const [key, label] of [['sameConnection', 'Same MQTT connection'], ['sameBoot', 'Same confirmed boot'], ['sameSession', 'Same recorded session']])
@@ -94,6 +96,15 @@ export function chargingRpcDiagnostic(code, payload = {}, formatTime = value => 
     if (Number.isSafeInteger(tracking?.[key]) && tracking[key] >= 0) details.push(...detail(label, tracking[key]));
   if (tracking?.seriesOverflowed === true) details.push(...detail('Normal reply timings', 'Additional operation/firmware series exceeded the statistics capacity'));
 
+  if (code === 'shelly-command-checked') {
+    const [label, severity, description] = lookup({
+      'not-applied': ['Instruction not carried out · planning again', 'warning', 'The charger did not confirm the instruction, and its later settings show that it was not carried out. Charging is planned again from current conditions.'],
+      applied: ['Instruction carried out · reply lost', 'info', 'The charger did not reply, but its later settings show that the instruction was carried out. It counts as an instruction from ST-MQ.'],
+      superseded: ['Instruction replaced by another change', 'info', 'The charger did not confirm the instruction, and its settings changed again afterwards. The later change keeps its priority.'],
+      restarted: ['Charger restarted · planning again', 'warning', 'The charger restarted before it confirmed the instruction. Charging is planned again from its current settings.'],
+    }, p.checkOutcome) ?? ['Unanswered instruction checked', 'info', 'The charger settings were read again after an instruction without a reply.'];
+    return { label, severity, description, details };
+  }
   const timeout = code === 'shelly-rpc-timeout';
   return { label: timeout ? 'Reply deadline exceeded' : 'Late reply received', severity: timeout ? 'warning' : 'info',
     description: timeout ? 'No matching reply was received before the request timed out. A later reply may be recorded separately. This does not establish a physical outcome.'

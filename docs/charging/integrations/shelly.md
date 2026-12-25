@@ -45,8 +45,10 @@ active power and explicitly estimated phase-energy intervals.
 
 An active native command withholds takeover until its readback or command
 deadline. After an uncertain command expires, a new explicit takeover can
-supersede it only with fresh native state and the normal session/token checks;
-the old command remains unconfirmed and is never automatically replayed.
+supersede it only with fresh native state and the normal session/token checks.
+Without a takeover, the
+[check of an unanswered command](../execution-and-recovery.md#unanswered-shelly-commands)
+settles it after at least five minutes; the old command is never resent.
 
 ## Reported device information
 
@@ -441,14 +443,15 @@ native permission confirmation plus fresh physical noncharging evidence.
 A reply to an already dispatched command is retained even if replanning revokes
 that command's intent while the reply is in flight. Revocation stops further
 work; the next reconciliation still requires native readback, preserves newer
-external instructions and never replays the old command. An acknowledgement
+external instructions and never resends the old command. An acknowledgement
 alone does not confirm the setting or its physical effect.
 
-Commands use QoS 0, `retain:false`, no offline queue and no automatic application
-retry. Durable intent records association, session, revision and absolute expiry;
+Commands use QoS 0, `retain:false` and no offline queue. A command without a reply
+is planned again only after the
+[check of an unanswered command](../execution-and-recovery.md#unanswered-shelly-commands). Durable intent records association, session, revision and absolute expiry;
 authority and scope are rechecked after awaits immediately before publication.
 
-Status distinguishes proposed, dispatched, accepted, read-back and physical-effect stages. A successful RPC response alone proves no current reduction. A possible dispatch followed by timeout/restart remains uncertain until a compatible fresh native reading reconciles it. Manual changes survive priority changes and current-format restart within their connection scope.
+Status distinguishes proposed, dispatched, accepted, read-back and physical-effect stages. A successful RPC response alone proves no current reduction. A possible dispatch followed by timeout/restart remains uncertain until a compatible fresh native reading reconciles it, or until the check of an unanswered command. Manual changes survive priority changes and current-format restart within their connection scope.
 
 ## Identification command support
 
@@ -469,10 +472,11 @@ original Start as an external command. The notification publication clock does
 not replace its setting update timestamp or a matching queried setting clock.
 An opposite instruction, a setting update outside the command bounds, an unknown
 RPC source or a missing acknowledgement cannot
-acquire command ownership or permit a second write after an uncertain result.
+acquire command ownership or permit a second write before the
+[check of an unanswered command](../execution-and-recovery.md#unanswered-shelly-commands).
 Original source and receipt timestamps remain unchanged.
 A matching same-second Stop without sufficient acknowledgement/readback remains
-stopped and unresolved; RPC provenance alone does not label its sender external.
+stopped and unresolved until that check; RPC provenance alone does not label its sender external.
 An owned identification pause retains the original whole-second permission
 timestamp, which can precede dispatch within that second; confirmation still
 follows the acknowledged command. Its separate physical stop evidence must follow

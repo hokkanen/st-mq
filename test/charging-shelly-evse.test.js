@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { chargingConfiguration } from '../src/charging/config.js';
 import { createShellyEvseAdapter, createShellyController, shellyAssociation, validateShellyAcquisitionState, validateShellyOwnershipState } from '../src/charging/shelly-evse.js';
 import { shellyProfile } from '../src/charging/shelly-profile.js';
+import { shellyCommandCheckDelay, shellyUnansweredEcho } from '../src/charging/shelly-command-check.js';
 import { shellyCurrentLimit } from '../src/charging/shelly-limit.js';
 import { matchTeslaSession } from '../src/charging/vehicle.js';
 import { createChargingTeslaCapture } from '../src/charging/teslamate.js';
@@ -4428,4 +4429,237 @@ test('session Pause on an externally stopped Shelly reports coherent physical co
   assert.equal(view.sessionPause.confirmed, true); assert.equal(view.sessionPause.reason, null);
   assert.equal(view.manual.kind, 'stop'); assert.equal(view.ownsInstruction, false);
   assert.equal(f.writes.filter(row => row.method === 'Boolean.Set').length, 0);
+});
+
+// Unanswered commands: checked from a reading after the wait, then planned again.
+async function unanswered(t, { want, clocked = true, limiterEnabled = false, role = 'start_charging' }) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture(t, { limiterEnabled });
+  if (clocked) f.setBootAt(NOW - 100_000);
+  f.sources.set('start_charging', 'rpc'); f.sources.set('current_limit', 'rpc');
+  if (role === 'start_charging') f.fields.start_charging = !want;
+  const draw = charging => {
+    f.fields.work_state = charging ? 'charger_charging' : 'charger_insert'; f.fields.phase_info.total_power = charging ? 8.28 : 0;
+    for (const phase of ['phase_a', 'phase_b', 'phase_c']) Object.assign(f.fields.phase_info[phase], { current: charging ? 12 : 0, power: charging ? 2.76 : 0 });
+  };
+  draw(f.fields.start_charging); await f.ready();
+  const session = f.adapter.snapshot().session, initial = f.fields.start_charging, method = role === 'current_limit' ? 'Number.Set' : 'Boolean.Set';
+  let lose = 'request', silent = false, controller, saved = { version: 1, association: f.adapter.association, sessionId: session.sessionId, phase: 'waiting',
+    manual: null, ownedPause: !initial, pending: null, lastStart: initial, lastStartAt: NOW, automaticPermission: { value: initial, measuredAt: NOW } };
+  const publish = f.client.publish, sent = [], late = [];
+  f.client.publish = (topic, payload, options, callback) => {
+    const frame = JSON.parse(payload), current = lose;
+    if (frame.method !== method) return publish(topic, payload, options, callback);
+    sent.push({ value: frame.params.value, at: f.now() });
+    if (current === 'request') { callback?.(); return undefined; }
+    if (current === 'reply') f.holdReplies((held, reply) => held.id === frame.id && (late.push(reply), true));
+    try { return publish(topic, payload, options, callback); }
+    finally { if (role === 'start_charging') draw(f.fields.start_charging); f.holdReplies(null); }
+  };
+  const input = { enabled: true, plan: { id: 'unanswered', deadlineAt: NOW + 24 * 3600_000,
+    periods: [{ startAt: want ? NOW : NOW + 20 * 3600_000, endAt: null }] } };
+  const start = () => { controller = createShellyController({ adapter: f.adapter, clock: f.now, canControl: () => true,
+    getIdentification: () => h.request, initialState: saved, saveState: value => { saved = structuredClone(value); } }); };
+  t.after(() => controller.close());
+  const h = { request: null, f, session, input, sent, late, draw, get saved() { return saved; }, get status() { return controller.status(); },
+    lose(value) { lose = value; }, silence(value) { silent = value; },
+    checks: () => f.events.filter(row => row.type === 'shelly-command-checked').map(row => row.payload.checkOutcome),
+    async pass(extra = {}) {
+      const before = sent.length, updating = controller.update({ ...input, ...extra });
+      for (let index = 0; index < 60; index++) await new Promise(resolve => setImmediate(resolve));
+      for (let index = 0; silent && index < 12; index++) {
+        t.mock.timers.tick(10_000); for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setImmediate(resolve));
+      }
+      if (sent.length > before && lose) { t.mock.timers.tick(10_000); f.setNow(f.now() + 10_000); }
+      await updating.catch(() => {}); await new Promise(resolve => setImmediate(resolve));
+      return controller.status();
+    },
+    async minutes(count, extra) { let status; for (let index = 0; index < count; index++) { f.setNow(f.now() + 60_000); status = await h.pass(extra); } return status; },
+    async restart() {
+      await controller.close(); f.restartAdapter(); validateShellyOwnershipState(saved, f.adapter.association);
+      await f.ready(); start();
+    } };
+  start(); f.setNow(NOW + 2000);
+  return h;
+}
+
+for (const clocked of [true, false]) for (const want of [true, false])
+test(`a lost ${want ? 'Start' : 'Stop'} request is checked after five minutes and planned again${clocked ? '' : ' without a charger clock'}`, async t => {
+  const h = await unanswered(t, { want, clocked }); let status = await h.pass();
+  assert.equal(status.pending.stage, 'dispatched'); assert.equal(h.sent.length, 1); h.lose(null);
+  status = await h.minutes(4);
+  assert.equal(h.sent.length, 1, 'nothing is sent during the wait'); assert.equal(status.reason, 'evse-command-unconfirmed');
+  status = await h.minutes(3);
+  assert.deepEqual(h.sent.map(row => row.value), [want, want]); assert.equal(h.f.fields.start_charging, want);
+  assert.equal(status.pending, null); assert.equal(status.manual, null);
+  assert.deepEqual(h.checks(), ['not-applied']);
+  await h.minutes(60); assert.equal(h.sent.length, 2);
+});
+
+test('a lost request is planned again from current conditions, not resent', async t => {
+  const h = await unanswered(t, { want: true }); await h.pass(); h.lose(null);
+  h.input.plan = { ...h.input.plan, id: 'later', periods: [{ startAt: NOW + 3 * 3600_000, endAt: null }] };
+  const status = await h.minutes(30);
+  assert.equal(h.sent.length, 1); assert.equal(status.pending, null); assert.equal(h.f.fields.start_charging, false);
+  assert.deepEqual(h.checks(), ['not-applied']);
+});
+
+for (const clocked of [true, false])
+test(`a Stop whose reply was lost stays our own and charging resumes on plan${clocked ? '' : ' without a charger clock'}`, async t => {
+  const h = await unanswered(t, { want: false, clocked }); h.lose('reply'); let status = await h.pass(); h.lose(null);
+  // The charger reports the change it made; that notification is not a person.
+  h.f.delta('start_charging', { value: false, source: 'rpc' }, { eventAt: NOW + 2000 });
+  status = await h.minutes(3);
+  assert.equal(status.manual, null, 'our own Stop is never a manual stop'); assert.equal(status.pending.value, false);
+  status = await h.minutes(4);
+  assert.equal(status.pending, null); assert.equal(status.manual, null); assert.equal(status.ownedPause, true);
+  assert.equal(h.sent.length, 1); assert.deepEqual(h.checks(), ['applied']);
+  h.input.plan = { ...h.input.plan, periods: [{ startAt: h.f.now(), endAt: null }] };
+  await h.minutes(10); assert.deepEqual(h.sent.map(row => row.value), [false, true]); assert.equal(h.f.fields.start_charging, true);
+});
+
+test('a Start whose reply was lost stays under automatic control', async t => {
+  const h = await unanswered(t, { want: true }); h.lose('reply'); await h.pass(); h.lose(null);
+  let status = await h.minutes(8);
+  assert.equal(status.manual, null); assert.equal(status.pending, null); assert.equal(h.sent.length, 1);
+  h.input.plan = { ...h.input.plan, periods: [{ startAt: NOW + 10 * 3600_000, endAt: null }] };
+  status = await h.minutes(3);
+  assert.deepEqual(h.sent.map(row => row.value), [true, false]); assert.equal(status.manual, null);
+});
+
+test('a charger silent for hours gets nothing until it answers again', async t => {
+  const h = await unanswered(t, { want: true }); const publish = h.f.client.publish; await h.pass(); h.lose(null);
+  h.f.client.emit('message', 'test/evse/online', Buffer.from('false'), { retain: true });
+  h.f.client.publish = (topic, payload, options, callback) => { callback?.(); }; h.silence(true);
+  for (let hour = 0; hour < 6; hour++) { h.f.setNow(h.f.now() + 3600_000); await h.pass(); }
+  assert.equal(h.sent.length, 1); assert.equal(h.saved.pending.stage, 'dispatched');
+  h.f.client.publish = publish; h.silence(false); h.f.client.emit('message', 'test/evse/online', Buffer.from('true'), { retain: true });
+  const status = await h.minutes(3);
+  assert.equal(h.sent.length, 2); assert.equal(h.f.fields.start_charging, true); assert.equal(status.pending, null);
+});
+
+test('a late reply after the decision changes nothing', async t => {
+  const h = await unanswered(t, { want: false }); h.lose('reply'); await h.pass(); h.lose(null);
+  const before = await h.minutes(8); h.late.forEach(reply => reply()); const status = await h.minutes(5);
+  assert.equal(h.sent.length, 1); assert.equal(status.manual, null); assert.equal(status.ownedPause, true);
+  assert.equal(status.phase, before.phase); assert.deepEqual(h.checks(), ['applied']);
+});
+
+for (const reply of ['request', 'reply'])
+test(`a person's Stop during the wait keeps its priority after a lost ${reply}`, async t => {
+  const h = await unanswered(t, { want: reply === 'request' ? true : false }); h.lose(reply); await h.pass(); h.lose(null);
+  await h.minutes(1);
+  h.f.delta('start_charging', { value: true, source: 'rpc' }); await h.minutes(1);
+  h.f.delta('start_charging', { value: false, source: 'rpc' }); h.draw(false);
+  h.input.plan = { ...h.input.plan, periods: [{ startAt: NOW, endAt: null }] };
+  const status = await h.minutes(60);
+  assert.equal(h.sent.length, 1); assert.equal(status.manual.kind, 'stop'); assert.equal(status.manual.origin, 'external-command');
+  assert.equal(h.f.fields.start_charging, false);
+});
+
+test('the wait and its decision survive an application restart', async t => {
+  const h = await unanswered(t, { want: false }); h.lose('reply'); await h.pass(); h.lose(null);
+  await h.minutes(2); await h.restart(); let status = await h.minutes(1);
+  assert.equal(status.manual, null); assert.equal(status.pending.stage, 'dispatched');
+  status = await h.minutes(5);
+  assert.equal(status.pending, null); assert.equal(status.manual, null); assert.equal(status.ownedPause, true); assert.equal(h.sent.length, 1);
+});
+
+test('repeated losses are retried at growing intervals without an end', async t => {
+  const h = await unanswered(t, { want: true }); await h.pass(); await h.minutes(200);
+  const gaps = h.sent.slice(1).map((row, index) => Math.round((row.at - h.sent[index].at) / 60_000));
+  assert.ok(gaps.length >= 6, JSON.stringify(gaps)); assert.ok(gaps[0] >= 5 && gaps[0] <= 7); assert.ok(gaps[1] >= 10 && gaps[1] <= 12);
+  assert.ok(gaps.slice(2).every(gap => gap >= 30 && gap <= 32), JSON.stringify(gaps));
+  h.lose(null); const status = await h.minutes(35);
+  assert.equal(status.pending, null); assert.equal(h.f.fields.start_charging, true);
+  assert.equal(h.checks().length, gaps.length + 1, 'one event for each check');
+});
+
+test('Charge now works again after a lost Start', async t => {
+  const h = await unanswered(t, { want: true }); await h.pass(); h.lose(null);
+  h.input.plan = { ...h.input.plan, periods: [{ startAt: NOW + 10 * 3600_000, endAt: null }] };
+  await h.minutes(8, { chargeNow: { connectedAt: h.session.connectedAt, requestedAt: h.f.now() } });
+  assert.equal(h.sent.length, 2); assert.equal(h.f.fields.start_charging, true);
+});
+
+test('unplugging during the wait ends the unanswered command', async t => {
+  const h = await unanswered(t, { want: true }); await h.pass(); h.lose(null);
+  h.f.fields.work_state = 'charger_free'; const status = await h.minutes(30);
+  assert.equal(h.sent.length, 1); assert.equal(status.pending, null); assert.deepEqual(h.checks(), []);
+});
+
+test('a refused Stop is an answer and keeps its own rules', async t => {
+  const h = await unanswered(t, { want: false }); const publish = h.f.client.publish; let refusals = 0;
+  h.f.client.publish = (topic, payload, options, callback) => {
+    const frame = JSON.parse(payload); if (frame.method !== 'Boolean.Set') return publish(topic, payload, options, callback);
+    refusals++; callback?.();
+    queueMicrotask(() => h.f.client.emit('message', `${frame.src}/rpc`, Buffer.from(JSON.stringify({ id: frame.id, src: 'synthetic-evse',
+      dst: frame.src, error: { code: -103, message: 'refused' } })), {}));
+    return undefined;
+  };
+  await h.pass(); await h.minutes(60); assert.equal(refusals, 1); assert.deepEqual(h.checks(), []);
+});
+
+for (const lost of ['request', 'reply'])
+test(`a current limit with a lost ${lost} is settled without a native ceiling`, async t => {
+  const h = await unanswered(t, { want: true, limiterEnabled: true, role: 'current_limit' });
+  h.f.fields.current_limit = 16; h.lose(lost);
+  h.input.allocation = { property: null, easee: null };
+  await h.pass(); assert.equal(h.sent.length, 1, 'the fallback limit was sent'); const target = h.sent[0].value; h.lose(null);
+  const status = await h.minutes(12);
+  assert.equal(h.sent.length, lost === 'request' ? 2 : 1); assert.equal(h.f.fields.current_limit, target);
+  assert.equal(status.pending, null); assert.equal(status.manualCurrentA ?? null, null);
+  assert.equal(h.checks()[0], lost === 'request' ? 'not-applied' : 'applied');
+});
+
+test('a lost identification current does not keep the car from charging', async t => {
+  const h = await unanswered(t, { want: false, role: 'current_limit' });
+  h.input.plan = { ...h.input.plan, periods: [{ startAt: NOW, endAt: null }] };
+  h.request = { id: 'lost-comparison', connectedAt: h.session.connectedAt, phase: 'charging', minimumCurrent: true };
+  let status = await h.pass(); assert.equal(status.currentTest.phase, 'uncertain'); h.request = null; h.lose(null);
+  status = await h.minutes(4); assert.equal(status.currentTest.phase, 'uncertain');
+  status = await h.minutes(3); assert.equal(status.currentTest.phase, 'restored'); assert.equal(status.phase, 'released');
+  assert.equal(h.sent.length, 1, 'the comparison is over and is not repeated'); assert.deepEqual(h.checks(), ['not-applied']);
+});
+
+for (const lost of ['request', 'reply'])
+test(`the current setting is restored after a comparison despite a lost ${lost}`, async t => {
+  const h = await unanswered(t, { want: false, role: 'current_limit' }); h.lose(null);
+  h.input.plan = { ...h.input.plan, periods: [{ startAt: NOW, endAt: null }] };
+  h.request = { id: 'comparison', connectedAt: h.session.connectedAt, phase: 'charging', minimumCurrent: true };
+  let status = await h.pass(); assert.equal(status.currentTest.phase, 'active'); assert.equal(h.f.fields.current_limit, 6);
+  h.request = null; h.lose(lost); await h.minutes(1); assert.equal(h.sent.length, 2); h.lose(null);
+  status = await h.minutes(8); assert.equal(status.currentTest.phase, 'restored'); assert.equal(h.f.fields.current_limit, 16);
+  assert.equal(h.sent.length, lost === 'request' ? 3 : 2); assert.equal(status.manualCurrentA ?? null, null);
+});
+
+for (const lost of ['request', 'reply'])
+test(`an identification pause with a lost ${lost} ends in charging, not in a manual stop`, async t => {
+  const h = await unanswered(t, { want: false });
+  h.input.plan = { ...h.input.plan, periods: [{ startAt: NOW, endAt: null }] };
+  h.request = { id: 'lost-pause', connectedAt: h.session.connectedAt, phase: 'pausing', pauseUntil: h.f.now() + 90_000 };
+  h.lose(lost); let status = await h.pass(); assert.equal(status.pending.owned.purpose, 'identification'); h.request = null; h.lose(null);
+  status = await h.minutes(12);
+  assert.equal(status.pending, null); assert.equal(status.manual, null); assert.equal(status.owned, null);
+  assert.equal(h.f.fields.start_charging, true); assert.equal(h.sent.length, lost === 'request' ? 1 : 2);
+});
+
+test('a charger restart during the wait does not leave the car without a plan', async t => {
+  const h = await unanswered(t, { want: true }); await h.pass(); h.lose(null);
+  h.f.setBootAt(h.f.now() + 20_000); h.f.setNow(h.f.now() + 30_000);
+  for (const role of ['work_state', 'start_charging', 'current_limit']) { h.f.setSourceTime(role, NOW); h.f.sources.set(role, 'sys'); }
+  const status = await h.minutes(8);
+  assert.equal(h.f.adapter.snapshot().reboot.incident.phase, 'ready'); assert.equal(status.pending, null);
+  assert.equal(h.sent.length, 2); assert.equal(h.f.fields.start_charging, true); assert.deepEqual(h.checks(), ['restarted']);
+});
+
+test('unanswered commands are attributed only inside their own reply deadline', () => {
+  const pending = { role: 'start_charging', value: false, stage: 'dispatched', dispatchedAt: NOW + 500, expiresAt: NOW + 10_000 };
+  const field = (at, extra) => ({ value: false, measuredAt: at, receivedAt: NOW + 60_000, commandSource: 'rpc', ...extra });
+  assert.equal(shellyUnansweredEcho(field(NOW), pending), true, 'whole-second charger clocks');
+  assert.equal(shellyUnansweredEcho(field(NOW - 1000), pending), false);
+  assert.equal(shellyUnansweredEcho(field(NOW + 20_000), pending), false, 'later than the reply deadline');
+  assert.equal(shellyUnansweredEcho(field(NOW + 1000, { commandSource: 'sys' }), pending), false);
+  assert.equal(shellyUnansweredEcho(field(NOW + 1000, { value: true }), pending), false);
+  assert.deepEqual([0, 1, 2, 9].map(shellyCommandCheckDelay), [5, 10, 30, 30].map(value => value * 60_000));
 });

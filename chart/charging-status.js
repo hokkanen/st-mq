@@ -255,7 +255,7 @@ const CONTROL_DETAILS = {
   'identification-charging': 'Charging is being observed to identify the connected vehicle.',
   'economic-wait': 'Waiting for the next planned charging period.',
   'charge-now': 'Immediate charging is requested for this connection. Charger and vehicle restrictions still apply.',
-  'evse-command-unconfirmed': 'The charger has not confirmed the instruction. Its outcome is still unknown; a fresh reading alone may not establish whether the instruction was accepted.',
+  'evse-command-unconfirmed': 'The charger has not confirmed the last instruction. Its settings are read again after a wait of 5 to 30 minutes; if the instruction was not carried out, charging is planned again.',
   'evse-read-timeout': 'The charger did not answer a reading request in time. Waiting for fresh readings before sending another instruction.',
   'conflicting-evse-reading': 'The charger returned a reading that conflicts with newer recorded evidence. Waiting for consistent readings or verified restart recovery.',
   'evse-reboot-checking': 'A possible charger restart is being checked. Saved charging choices remain in effect while current charger readings are verified.',
@@ -311,7 +311,7 @@ export function chargingUnconfirmedDetail(charger) {
     return 'Current vehicle connection and charging permission cannot be confirmed. Waiting for fresh charger readings; check the charger connection in Charging setup.';
   }
   return chargingControlReason(control.reason === 'device-permission-held' && control.errorCode ? control.errorCode
-    : control.pending && !control.errorCode ? 'evse-command-unconfirmed' : control.reason || control.errorCode);
+    : control.pending && !control.errorCode ? charger.id === 'charger1' ? 'command-unconfirmed' : 'evse-command-unconfirmed' : control.reason || control.errorCode);
 }
 
 /** Feed loss affects battery evidence, separately from charger communication. */

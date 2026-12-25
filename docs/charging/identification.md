@@ -227,6 +227,7 @@ The current test saves the original setting, equipment/session scope and fixed
 the setting to the original value, bounded by current native and applicable
 limiter restrictions. Restart never renews the test. A newer external current
 instruction supersedes restoration; uncertain dispatch/readback remains visible
+until the [check of an unanswered command](execution-and-recovery.md#unanswered-shelly-commands)
 instead of triggering a blind retry. Shelly has no native expiry for this setting:
 an application or MQTT outage can prolong the reduction until safe recovery.
 The recovery display distinguishes an unresolved start/stop command from a
@@ -258,8 +259,9 @@ current restoration. Keep the already-owned BMW pause through that in-flight
 operation without treating the pending setting as confirmed restoration or
 permission to start. New external instructions and uncertain outcomes retain
 their existing priority. An unconfirmed current command blocks application Start
-even after the identification deadline or restart, and remains visibly unconfirmed;
-Charge now does not resolve its outcome or repeat the command.
+even after the identification deadline or restart, and remains visibly unconfirmed
+until that check settles it; Charge now does not resolve its outcome or repeat the
+command.
 
 ## BMW physical correlation
 
@@ -589,7 +591,9 @@ connection fails, the temporary stop can last beyond the 90–91 second deadline
 On recovery, fresh native readings must confirm the same equipment and physical
 connection before the controller resolves its saved command and returns to the
 current charging choice. An unconfirmed stop that cannot be distinguished from
-a manual instruction stays uncertain until explicitly resumed. Restarting does not create another attempt or extend
+a manual instruction stays uncertain until explicitly resumed. A Shelly stop inside
+its own reply deadline is settled by the
+[check of an unanswered command](execution-and-recovery.md#unanswered-shelly-commands). Restarting does not create another attempt or extend
 the test deadline. An explicit manual Stop, an active native schedule or an
 electrical restriction still prevents starting; an old identification pause
 cannot authorize starting a different connection.

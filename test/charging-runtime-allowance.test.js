@@ -207,14 +207,15 @@ test('uncertain Charger 2 commands keep recording fresh capacity without replay 
   f.advance(6 * 3600_000); await recordHistory();
   assert.equal(rows().at(-1).raw.allowance.mode, 'unknown');
   await f.restart(); await recordHistory();
-  assert.deepEqual(control().pending, pending, 'Restart retains the uncertain command');
+  assert.equal(control().pending.value, 12, 'After the wait the limit is planned again; the old command is not resent');
+  assert(control().pending.dispatchedAt > pending.dispatchedAt);
   assert.equal(rows().at(-1).value, 12);
   assert(rows().some(row => row.raw.allowance.mode === 'unknown'), 'Restart does not backfill the gap');
   f.household.feedsSynchronized = false;
   f.advance(5000); await f.settle(); await recordHistory();
   assert.equal(rows().at(-1).raw.allowance.mode, 'fallback');
   assert.equal(rows().at(-1).value, 12);
-  assert.equal(f.commands.length, commands, 'No uncertain write is retried and no Start is sent');
+  assert(f.commands.slice(commands).every(row => row.role === 'current_limit'), 'No Start is sent');
   assert.equal(f.runtime.limiterHistoryError, null);
 });
 

@@ -391,7 +391,8 @@ See [modularity and removal](shelly-compatibility.md).
 
 Other native instructions, current reductions, schedules, faults, authorization,
 vehicle restrictions and electrical limits retain their existing authority.
-Unknown command outcomes remain fenced; a system event cannot retroactively
+Unknown command outcomes remain fenced until the
+[check of an unanswered command](#unanswered-shelly-commands); a system event cannot retroactively
 acknowledge an uncertain application write. Queue and persistence failures retain
 their conservative command gates.
 An already acknowledged Start can be reconciled by fresh, matching native
@@ -600,9 +601,46 @@ The [compatibility module](shelly-compatibility.md) owns the exceptional
 interpretation, and [session reports](evidence-and-reporting.md#session-reports)
 retain separate boot, baseline, control-reconciliation and physical evidence.
 
+### Unanswered Shelly commands
+
+Under the owner-approved change of 2026-12-25, a Shelly Start, Stop or current
+command without a reply no longer waits for a person. Nothing is sent for at
+least five minutes. This is far beyond the ten-second reply deadline and beyond
+the time in which a silent MQTT connection is dropped, so the old command cannot
+arrive afterwards. The decision then uses only a fresh reading requested after
+the wait, in the same car session and in one confirmed charger boot:
+
+- The setting has not changed since the command: it was not carried out. The
+  unresolved command is cleared and charging is planned again from current
+  prices, limits, permissions and deadline. That can give the same command,
+  another one or none. The old command itself is never resent.
+- The setting has the commanded value and changed inside the command's own reply
+  deadline, through a command, with no other instruction after it: it was
+  carried out and only the reply was lost. It counts as our own command, so our
+  Stop is not a manual stop and our limit is not a charger limit. The missing
+  acknowledgement stays missing in the saved record.
+- The setting changed later, or through the charger's own system: the later
+  change keeps its usual priority. A person's Stop therefore stays a manual stop.
+  The same applies to a repeated selection of the same value two seconds or more
+  after the first, and to a command that the charger carried out only after its
+  reply deadline: neither can be told apart from a person's action.
+- The charger does not answer, or its clock cannot be checked: nothing is sent
+  and the command stays unresolved until a usable reading arrives.
+
+A charger restart during the wait ends it with the verified settings of the new
+boot. Commands that keep failing are checked after 5, 10 and then every
+30 minutes, without a final limit while the car is connected. A confirmed command
+or a new car session returns the wait to five minutes. The unresolved command is
+saved, so the wait survives an application restart and a handover; only the
+growth of the interval starts again. Each decision is one event in the session
+report. A command that the charger refused is answered and is not repeated by this
+rule. Unplugging, a person's action, an explicit takeover, native protection and
+faults keep their priority. The temporary identification current follows the same
+rule for its command and its restoration.
+
 ### Saved scope
 
-Current-format sessions, requests, assignments, costs and uncertain commands recover only within the same physical/source association. Device, MQTT broker/root, integration profile/service or phase association changes cannot borrow old ownership. A potentially dispatched command is reconciled with native readback before another intention; it is never blindly replayed.
+Current-format sessions, requests, assignments, costs and uncertain commands recover only within the same physical/source association. Device, MQTT broker/root, integration profile/service or phase association changes cannot borrow old ownership. A potentially dispatched command is reconciled with native readback before another intention; it is never blindly replayed. [Unanswered Shelly commands](#unanswered-shelly-commands) are planned again after a wait.
 
 Cloud-to-native setup validates the existing native ownership slot against its
 actual target scope before releasing a cloud instruction. A positively known

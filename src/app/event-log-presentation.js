@@ -105,7 +105,7 @@ for (const [type, area, subject] of [
   ['caravan-shutdown-restoration-pending', 'caravan', 'Caravan'], ['floor-shutdown-restoration-pending', 'home', 'Floor-heating'],
   ['h66-shutdown-restoration-pending', 'home', 'Heat-pump'],
 ]) DEFINITIONS[type] = [area, `${subject} restoration was unconfirmed at shutdown`, 'Restoration remained unconfirmed when the application stopped. Check current equipment status for its present state.', { severity: 'warning', evidence: 'Recorded restoration obligation' }];
-for (const code of ['shelly-rpc-timeout', 'shelly-rpc-late-reply']) {
+for (const code of ['shelly-rpc-timeout', 'shelly-rpc-late-reply', 'shelly-command-checked']) {
   const rpc = chargingRpcDiagnostic(code);
   DEFINITIONS[code] = ['charging', `Charger 2 · ${rpc.label}`, rpc.description, { severity: rpc.severity, evidence: 'RPC transport evidence' }];
 }
@@ -122,7 +122,8 @@ export function presentGeneral(type, payload) {
   let out = Object.hasOwn(DEFINITIONS, type) ? fixed(...DEFINITIONS[type]) : fixed('system', 'Other recorded event', 'An event without a supported public explanation was recorded. Private payload details are omitted.', { important: false });
   const rpc = chargingRpcDiagnostic(type, p);
   if (rpc) {
-    out = fixed('charging', `Charger 2 · ${rpc.label}`, rpc.description, { severity: rpc.severity, evidence: 'RPC transport evidence' });
+    out = fixed('charging', `Charger 2 · ${rpc.label}`, rpc.description, { severity: rpc.severity,
+      evidence: type === 'shelly-command-checked' ? 'Charger settings read after the wait' : 'RPC transport evidence' });
     out.details = rpc.details;
     if (typeof p.reportId === 'string' && /^[a-f0-9]{64}$/.test(p.reportId))
       out.related = { kind: 'charging-report', chargerId: 'charger2', reportId: p.reportId };
@@ -297,7 +298,7 @@ const CHARGING_CODES = {
 const IMPORTANT_CHARGING_CODES = {
   session: ['connected', 'observation-started', 'unplugged', 'interrupted'],
   physical: ['charging-started', 'charging-stopped'],
-  evidence: ['physical-evidence-lost', 'physical-evidence-restored', 'observation-gap', 'shelly-rpc-timeout', 'shelly-rpc-late-reply'],
+  evidence: ['physical-evidence-lost', 'physical-evidence-restored', 'observation-gap', 'shelly-rpc-timeout', 'shelly-rpc-late-reply', 'shelly-command-checked'],
   vehicle: ['identified'], identification: ['failed', 'inconclusive'],
 };
 function importantCharging(p) {

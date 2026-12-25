@@ -1613,7 +1613,7 @@ test('both charger popups explain manual priority and unconfirmed instructions w
       ['manual-stop', { kind: 'stop' }, /stop instruction is preventing automatic scheduling/i],
       ['device-permission-held', null, /charger withdrew charging permission.*no replacement Start is sent/i],
       ['native-schedule', { kind: 'schedule' }, /charger’s own schedule has priority/i],
-      ['evse-command-unconfirmed', null, /outcome is still unknown.*fresh reading alone may not establish.*accepted/i],
+      ['evse-command-unconfirmed', null, /not confirmed the last instruction.*read again after a wait.*planned again/i],
       ['telemetry-fallback', null, /configured fallback.*usable load measurements/i],
       ['future-control-condition', null, /Check the charger controls for details/],
       ['unsupported', null, /Check the charger controls for details/],

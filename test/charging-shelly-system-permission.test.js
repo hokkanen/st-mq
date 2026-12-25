@@ -999,10 +999,8 @@ test(`a Stop with ${stopOutcome} stays uncertain without replay or confirmed own
   f.advance(1000); await f.update();
   assert.equal(f.writes.filter(row => row.role === 'start_charging' && row.value === false).length, 1);
   assert.equal(f.item().controller.status().ownsInstruction, false);
-  if (stopOutcome === 'no acknowledgement') {
-    assert.equal(f.item().controller.status().manual?.kind, 'stop');
-    assert.equal(f.item().controller.status().manual?.origin, 'unknown', 'RPC provenance cannot prove who sent a Stop while our same-second write remains unresolved');
-  }
+  if (stopOutcome === 'no acknowledgement')
+    assert.equal(f.item().controller.status().manual, null, 'our own unanswered Stop is not a manual stop while its check is due');
 });
 
 test('a matching notification without a Stop acknowledgement remains uncertain while a later distinct Stop is external', async t => {
@@ -1014,8 +1012,7 @@ test('a matching notification without a Stop acknowledgement remains uncertain w
   f.permission(false, 'rpc', { eventAt: pending.dispatchedAt - 31 });
   await f.update();
   assert.equal(f.item().controller.status().pending.stage, 'dispatched');
-  assert.equal(f.item().controller.status().manual?.kind, 'stop');
-  assert.equal(f.item().controller.status().manual?.origin, 'unknown');
+  assert.equal(f.item().controller.status().manual, null);
   assert.equal(f.item().controller.status().ownsInstruction, false);
   assert.equal(f.writes.filter(row => row.role === 'start_charging' && row.value === false).length, 1);
   f.advance(2000); f.permission(false, 'rpc'); await f.update();
