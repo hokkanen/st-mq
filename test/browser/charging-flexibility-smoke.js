@@ -196,7 +196,7 @@ try {
     await evaluate(() => document.querySelector('#charging-flexibility-price-details > summary').focus());
     await key('Enter');
     assert.equal(await evaluate("document.getElementById('charging-flexibility-price-details').open"), true);
-    assert.match(await evaluate("document.getElementById('charging-flexibility-price-details').textContent"), /Published prices always take precedence.*2 c\/kWh.*not an electricity charge/);
+    assert.match(await evaluate("document.getElementById('charging-flexibility-price-details').textContent"), /Published prices always take precedence.*about 2\.5–10 c\/kWh.*not an electricity charge/);
     assert.equal(await evaluate("(() => { const d = document.getElementById('charging-flexibility-dialog'); return d.scrollWidth <= d.clientWidth + 1; })()"), true, `Forecast disclosure fits ${width}/${theme}`);
     await evaluate(() => window.panel.update({ ...window.fixture }));
     assert.equal(await evaluate("document.activeElement === document.querySelector('#charging-flexibility-price-details > summary')"), true);
@@ -208,7 +208,7 @@ try {
       document.getElementById('charger1-explanation-details').open = true;
     });
     assert.match(await evaluate("document.getElementById('charger1-plan-readings').textContent"), /Plan pricesIncludes forecast prices/);
-    assert.match(await evaluate("document.getElementById('charger1-explanations').textContent"), /Prices & uncertainty.*Ordinary planning and one extra day.*2 c\/kWh/);
+    assert.match(await evaluate("document.getElementById('charger1-explanations').textContent"), /Prices & uncertainty.*Ordinary planning and one extra day.*about 2\.5–10 c\/kWh/);
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true, `Schedule and help fit ${width}/${theme}`);
     const helpAlignment = await evaluate(() => {
       const help = document.getElementById('charger1-help');
