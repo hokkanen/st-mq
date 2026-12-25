@@ -260,7 +260,15 @@ function valueOf(row, flags) {
 export function knownIntervals(market, store, range, now) {
   // Stored market snapshots preserve historical intervals after the rolling
   // provider cache has moved on. Receipt eligibility precedes publication authority.
-  const rows = [];
+  // Every download repeats the same day, so resolve each UTC day as soon as its
+  // downloads have passed instead of holding a year of repeated rows in memory.
+  // Authority is decided separately for each instant; day boundaries change nothing.
+  const pending = new Map(), resolved = new Map();
+  const settle = day => {
+    resolved.set(day, resolveMarketIntervals([...(resolved.get(day) ?? []), ...pending.get(day)],
+      { from: Math.max(range.from, day * DAY), to: Math.min(range.to, (day + 1) * DAY) }));
+    pending.delete(day);
+  };
   const accept = (snapshot, fetchedAt) => {
     if (!Number.isFinite(fetchedAt) || fetchedAt > now || !Array.isArray(snapshot?.intervals)) return;
     for (const interval of snapshot.intervals) {
@@ -268,8 +276,13 @@ export function knownIntervals(market, store, range, now) {
         || interval.end - interval.start > 25 * HOUR
         || interval.end <= range.from || interval.start >= range.to || !Number.isFinite(interval.spotCtPerKwh)
         || interval.unit !== 'c/kWh' || interval.vatIncluded !== false) continue;
-      rows.push({ ...interval, fetchedAt });
+      const row = { ...interval, fetchedAt };
+      for (let day = Math.floor(Math.max(range.from, row.start) / DAY); day * DAY < Math.min(range.to, row.end); day++) {
+        if (!pending.has(day)) pending.set(day, []);
+        pending.get(day).push(row);
+      }
     }
+    for (const day of pending.keys()) if ((day + 3) * DAY < fetchedAt) settle(day);
   };
   // Acquisition currently requests 48 hours; seven days also covers the adapter's
   // maximum accepted horizon. Future fetched revisions cannot rewrite this view.
@@ -279,7 +292,8 @@ export function knownIntervals(market, store, range, now) {
     try { accept(JSON.parse(row.payload), row.fetched_at); } catch { /* Reject corrupt snapshots independently. */ }
   }
   if (market && now >= market.fetchedAt && now - market.fetchedAt <= 36 * HOUR) accept(market, market.fetchedAt);
-  const result = resolveMarketIntervals(rows, range);
+  for (const day of [...pending.keys()]) settle(day);
+  const result = [...resolved].sort((a, b) => a[0] - b[0]).flatMap(([, rows]) => rows);
   // Historical scalar slots fill only gaps in explicit provider intervals.
   // Merge sorted intervals in linear time instead of expanding years of CSV
   // slots into the provider-revision event map above.

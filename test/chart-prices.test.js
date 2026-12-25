@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { createHistoricalPricing } from '../src/app/chart-prices.js';
 import { allInPrice, validateContract } from '../src/domain/prices.js';
+import { knownIntervals } from '../src/app/chart-data.js';
+import { resolveMarketIntervals } from '../src/domain/market-authority.js';
 
 const HOUR = 3_600_000;
 // Invented values exercise the arithmetic without using household configuration.
@@ -112,4 +116,45 @@ test('large history is priced in bounded batches without relaxing domain input c
   assert.throws(() => pricing.intervals([rows[0], rows[0]]), /nonoverlapping/);
   assert.throws(() => pricing.intervals([{ ...rows[0], vatIncluded: true }]), /normalized/);
   assert.throws(() => pricing.total(start, NaN), /finite/);
+});
+
+test('day-by-day price selection equals one selection over every stored download', () => {
+  const DAY = 24 * HOUR, start = Date.parse('2026-12-30T23:00:00Z');
+  let seed = 7; const random = n => (seed = seed * 48271 % 2147483647) % n;
+  const snapshots = [];
+  for (let at = start - DAY; at < start + 6 * DAY; at += 2 * HOUR + random(HOUR)) {
+    const source = random(4) ? 'entsoe' : 'elering', day = Math.floor((at - start) / DAY) * DAY + start;
+    const issuedAt = at - random(5 * HOUR), document = random(3) ? `d${at}` : `day${day}`;
+    const hours = 24 + random(25), step = random(2) ? HOUR : HOUR / 4, intervals = [];
+    for (let t = day; t < day + hours * HOUR; t += step) if (random(9)) intervals.push({ start: t, end: t + step, source, issuedAt,
+      spotCtPerKwh: Math.floor(t / HOUR) % 24 - 3 + (random(20) ? 0 : 1), unit: 'c/kWh', vatIncluded: false,
+      ...(source === 'entsoe' ? { documentId: document, revision: 1 + random(2) } : {}) });
+    snapshots.push({ payload: JSON.stringify({ intervals }), fetched_at: at });
+  }
+  const range = { from: start + 5 * HOUR, to: start + 5 * DAY }, now = start + 7 * DAY;
+  const store = { db: { prepare: sql => ({ iterate: () => sql.includes('provider_snapshots') ? snapshots : [] }) } };
+  const all = resolveMarketIntervals(snapshots.flatMap(row => JSON.parse(row.payload).intervals
+    .map(interval => ({ ...interval, fetchedAt: row.fetched_at }))), range).filter(row => !row.authorityConflict);
+  assert.ok(all.length > 200);
+  assert.deepEqual(knownIntervals(null, store, range, now), all);
+});
+
+test('a long range does not hold every repeated price download in memory', () => {
+  setFlagsFromString('--expose-gc');
+  const collect = runInNewContext('gc'), from = Date.parse('2026-10-01T00:00:00Z'), days = 60, perDay = 48;
+  let held = 0;
+  function* downloads() {
+    collect(); const before = process.memoryUsage().heapUsed;
+    for (let index = 0; index < days * perDay; index++) {
+      const day = from + Math.floor(index / perDay) * 24 * HOUR, fetched = from + index * HOUR / 2;
+      yield { fetched_at: fetched, payload: JSON.stringify({ intervals: Array.from({ length: 96 }, (_, quarter) => ({
+        start: day + quarter * HOUR / 4, end: day + (quarter + 1) * HOUR / 4, spotCtPerKwh: quarter, unit: 'c/kWh',
+        vatIncluded: false, source: 'entsoe', issuedAt: fetched, documentId: `download-${index}`, revision: 1 })) }) };
+    }
+    collect(); held = process.memoryUsage().heapUsed - before;
+  }
+  const store = { db: { prepare: sql => ({ iterate: () => sql.includes('provider_snapshots') ? downloads() : [] }) } };
+  const to = from + days * 24 * HOUR;
+  assert.equal(knownIntervals(null, store, { from, to }, to).length, days * 96);
+  assert.ok(held < 30 * 1024 * 1024, `${Math.round(held / 1048576)} MiB held`);
 });
