@@ -257,6 +257,28 @@ test(`new automatic circulation respects the accepted reduction in ${secondsUnti
   assert.equal(r.engine.cycles.active().plan.schedule.reductionStart, plan.schedule.reductionStart);
 });
 
+for (const available of [false, true])
+test(`${available ? 'an available circulation relay receives its scheduled run' : 'an offline circulation relay gets no run whose OFF duty would block reduction'}`, async t => {
+  const r = setup(t, { initialAt: Date.parse('2026-09-07T12:00Z') }), circulation = [], plan = r.plan();
+  Object.assign(plan.schedule, { preheatStart: r.now - 60_000, preheatEnd: r.now - 60_000,
+    reductionStart: r.now + 12 * 60_000, reductionEnd: r.now + HOUR });
+  r.engine.cycles.start(plan, { timestamp: r.now, indoorC: 21.2, phase: 'normal' }, r.now, { executed: true });
+  r.engine.pendingPlan = null;
+  r.engine.heatingPlanning.continue = () => null;
+  const equipmentStatus = r.engine.equipmentStatus.bind(r.engine);
+  r.engine.equipmentStatus = () => ({ ...equipmentStatus(), devices: [{ id: 'dhwr', kind: 'switch', available, readings: {} }] });
+  r.transport.publishDhwr = async on => {
+    circulation.push(on);
+    if (!available) throw Object.assign(new Error('Synthetic relay offline'), { code: 'SHELLY_CONTROL_FAILED' });
+    return { sent: true, confirmed: true };
+  };
+  r.engine.tick(); await r.settle();
+  assert.deepEqual(circulation, available ? [true] : []);
+  assert.equal(Boolean(r.engine.executor.status().dhwrOutstanding), available);
+  r.advance(12 * 60_000); r.engine.tick(); await r.settle();
+  assert.equal(r.engine.executor.status().phase, 'reduction');
+});
+
 for (const [start, follows] of [['2026-09-07T21:00Z', true], ['2026-09-07T09:00Z', false]])
 test(`a recovery hold ${follows ? 'at night' : 'in service hours'} ${follows ? 'keeps' : 'returns'} the reduced hot water at its end`, async t => {
   const r = setup(t, { initialAt: Date.parse(start) }); r.plan();

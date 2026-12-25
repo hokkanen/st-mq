@@ -1924,7 +1924,11 @@ export class Engine {
     // run. An independent or already active pulse keeps its own service duty.
     const pulseFits = !cycleSchedule || cycleSchedule.reductionStart <= now
       || now + this.executor.pulseMs + 2 * this.executor.deliveryBoundMs <= cycleSchedule.reductionStart;
-    const pulse = pulseFits && !override && !decision.reasons.includes('heating-planning-in-progress')
+    // A pulse to a relay known to be offline cannot run, but its saved OFF duty
+    // would hold back reduction and hot-water holds until the relay returned.
+    const circulation = this.dhwrStatus().feedback;
+    const pulse = pulseFits && (!circulation.configured || circulation.available)
+      && !override && !decision.reasons.includes('heating-planning-in-progress')
       && (['normal', 'preheat'].includes(decision.phase)
       || decision.phase === 'recovery' && !decision.recoveryHoldActive) && dhwrEligible(now,lastPulseAt,'normal');
     decision.commands = decision.phase === 'reduction' ? ['reduction'] : pulse ? ['circulation','normal'] : ['normal'];
