@@ -16,6 +16,7 @@ import { rememberContribution, rejectedContribution, sourceFingerprint, pinnedSo
 import { verifyCycleEvidencePages } from './cycle-validation.js';
 
 import { ScratchMap, ScratchList, initializeScratch } from './scratch.js';
+import { learningJournalRow } from './incremental-source.js';
 
 export const RECOVERY_POLICY = 'current-wins-reversible-gaps-v2';
 const json = JSON.stringify;
@@ -1044,9 +1045,10 @@ export class HistoryMerge {
           const target = this.known('learning_journal', value.sensorRevert.id);
           this.require(row.kind === 'context' && Number.isSafeInteger(value.sensorRevert.id) && value.sensorRevert.id > 0
             && target?.id != null && ['duplicates', 'missing'].includes(target.disposition));
-          this.require(this.donor.db.prepare(`SELECT 1 FROM learning_journal WHERE input=? AND id=? AND kind='context'
-            AND algorithm_version=? AND json_type(payload,'$.value.sensorChange')='object'`)
-            .get(this.input, value.sensorRevert.id, LEARNING_ALGORITHM));
+          const reverted = learningJournalRow(this.donor.db, value.sensorRevert.id);
+          const change = reverted && decode(reverted.payload).value?.sensorChange;
+          this.require(reverted?.input === this.input && reverted.kind === 'context'
+            && reverted.algorithm_version === LEARNING_ALGORITHM && change && typeof change === 'object' && !Array.isArray(change));
           value = { ...value, sensorRevert: { ...value.sensorRevert, id: target.id } };
         }
         // Local provenance IDs change when source history is imported and

@@ -1,11 +1,12 @@
 import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
 import { writeFile, readFile, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { fixture, observation, recover, start } from './helpers/recovery-fixture.js';
+import { fixture, observation, recover, sample, start } from './helpers/recovery-fixture.js';
 import { recoveryPreview, recoverHistory, previewRecoveryRevision, reviseRecovery } from '../src/recovery/service.js';
 import { Store } from '../src/storage/store.js';
-import { scopeIncrementalSource,openJournalSource } from '../src/recovery/incremental-source.js';
+import { scopeIncrementalSource,openJournalSource,learningJournalRow } from '../src/recovery/incremental-source.js';
 import { commonCheckpoint, changedRecordKeys } from '../src/storage/journal.js';
 import { enrollJournalPeer, acceptPeerCheckpoint } from '../src/storage/journal-peer.js';
 import { PeerTransfers } from '../src/replication/coalesced.js';
@@ -137,6 +138,30 @@ test('divergent peer journal overlays common evidence without replacing local ro
   assert.equal(result.report.counts.duplicates,1);
   assert.deepEqual(await readdir(f.directory),before);
   assert.equal(f.master.db.prepare('PRAGMA foreign_key_check').get(),undefined);
+});
+
+test('reading changed learning records from a peer never copies the shared learning journal',async t=>{
+  const f=fixture(t);
+  for(let i=0;i<4;i++) sample(f.master,start+i*900000);
+  const donor=await peerDonor(f);
+  sample(f.master,start+5*900000);
+  for(let i=6;i<9;i++) sample(donor,start+i*900000);
+  const donorJournalPath=await journalSource(f,donor),prepare=DatabaseSync.prototype.prepare,queries=new Set();
+  const plan=(db,sql)=>prepare.call(db,`EXPLAIN QUERY PLAN ${sql}`).all().map(row=>row.detail);
+  t.mock.method(DatabaseSync.prototype,'prepare',function(sql) {queries.add(sql);return prepare.call(this,sql);});
+  const source=await openJournalSource({masterPath:f.master.path,journalPath:donorJournalPath,yieldControl:async()=>{}});
+  try {
+    assert.equal(prepare.call(source.db,'SELECT COUNT(*) n FROM recovery_source_journal').get().n,3);
+    const reads=[...queries].filter(sql=>/^\s*SELECT/.test(sql) && /learning_/.test(sql));
+    assert(reads.length>0);
+    for(const sql of reads) assert(!plan(source.db,sql).some(detail=>/MATERIALIZE learning_journal/.test(detail)),`${sql} copies historical rows`);
+    // The keyed read keeps the view's selection and values, for shared, changed and absent records.
+    const view=prepare.call(source.db,'SELECT * FROM learning_journal WHERE id=?');
+    for(const {id} of [...prepare.call(source.db,'SELECT id FROM learning_journal_entries').all(),{id:999999}]) {
+      const expected=view.get(id),actual=learningJournalRow(source.db,id);
+      assert.deepEqual(actual,expected && {...expected});
+    }
+  } finally {source.close();}
 });
 
 for(const mode of ['truncate','corrupt','retired','untimestamped','missingClock','reversedClock','unknownClock']) test(`unsupported or damaged peer transfer (${mode}) leaves target untouched`,async t=>{

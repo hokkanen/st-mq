@@ -14,6 +14,22 @@ const sourceTable = name => name === 'learning_journal_entries' ? 'learning_jour
 const keyOf = (table,row) => table === 'import_rows' ? `${row.import_id}:${row.row_number}` : String(row.id ?? row.key);
 const recoverable = new Set([...RECOVERABLE_TABLES,'learning_journal','state']);
 
+/** One selected learning_journal row by ID. Over a source overlay, that view's
+ * joins make SQLite copy the whole learning journal into temporary storage for
+ * every lookup. Reading its parts by key gives the same row. */
+export function learningJournalRow(db,id) {
+  const read=db.prepare('SELECT * FROM learning_journal_entries WHERE id=?'),entry=read.get(id);
+  if(!entry) return undefined;
+  const selected=db.prepare('SELECT epoch FROM learning_epochs WHERE input=?').get(entry.input)?.epoch ?? 'original';
+  if(entry.epoch!==selected && !db.prepare(`SELECT 1 FROM learning_epoch_segments
+    WHERE epoch=? AND input=? AND source_epoch=? AND after_id<? AND through_id>=?`).get(selected,entry.input,entry.epoch,entry.id,entry.id)) return undefined;
+  const source=entry.source_entry_id===null ? undefined : read.get(entry.source_entry_id);
+  return {id:entry.id,input:entry.input,key:entry.key,kind:entry.kind,at:entry.at,algorithm_version:entry.algorithm_version,
+    config_version:entry.config_version ?? source?.config_version ?? null,
+    forecast_version:entry.forecast_version ?? source?.forecast_version ?? null,
+    payload:entry.payload ?? source?.payload ?? null};
+}
+
 async function* journalLines(path) {
   let pending='';
   for await(const chunk of createReadStream(path,{encoding:'utf8',highWaterMark:64*1024})) {
@@ -98,7 +114,8 @@ export async function scopeIncrementalSource(donor,{base,checkpoint,changes,yiel
     if(!keys.length) break;
     for(const key of keys) {
       const table=key.table_name;
-      const row=table==='import_rows' ? donor.db.prepare('SELECT * FROM import_rows WHERE import_id=? AND row_number=?').get(...key.record_key.split(':').map(Number))
+      const row=table==='learning_journal' ? learningJournalRow(donor.db,Number(key.record_key))
+        : table==='import_rows' ? donor.db.prepare('SELECT * FROM import_rows WHERE import_id=? AND row_number=?').get(...key.record_key.split(':').map(Number))
         : donor.db.prepare(`SELECT * FROM ${q(table)} WHERE ${table==='state'?'key':'id'}=?`).get(['state','learning_cycles','learning_cycle_definitions'].includes(table)?key.record_key:Number(key.record_key));
       if(row) for(const [name,id] of references(table,row)) donor.db.prepare('INSERT OR IGNORE INTO recovery_source_keys(table_name,record_key) VALUES(?,?)').run(name,id);
       // Structural ownership is read from the pinned row overlay, rather than
@@ -151,7 +168,7 @@ export async function scopeIncrementalSource(donor,{base,checkpoint,changes,yiel
       AND record_key>? ORDER BY record_key LIMIT 64`).all(afterJournal);
     if(!keys.length) break;
     for(const key of keys) {
-      const row=donor.db.prepare('SELECT * FROM learning_journal WHERE id=?').get(Number(key.record_key));
+      const row=learningJournalRow(donor.db,Number(key.record_key));
       if(row) putJournal.run(row.id,row.input,row.key,row.kind,row.at,row.algorithm_version,row.config_version,row.forecast_version,row.payload);
       afterJournal=key.record_key;
     }

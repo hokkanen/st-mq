@@ -18,7 +18,7 @@ import { recoveryFailure } from './errors.js';
 import { ScratchMap } from './scratch.js';
 import { recoveryCoverageReport, recoverySourceSummary } from './coverage-report.js';
 import { commonCheckpoint, changedRecordKeys } from '../storage/journal.js';
-import { scopeIncrementalSource, openJournalSource } from './incremental-source.js';
+import { scopeIncrementalSource, openJournalSource, learningJournalRow } from './incremental-source.js';
 import { findLearningPrefix, retainLearningPrefix, prefixSourceId, withPrefixRevisions } from './learning-prefix.js';
 import { coefficientProjectionAt, readCoefficientCoverage, createCoefficientGeneration, appendCoefficientEvents, discardCoefficientGeneration } from '../storage/coefficient-history.js';
 import { projectCoefficientTransition, compactCoefficientProjection } from '../domain/coefficient-projection.js';
@@ -328,7 +328,7 @@ async function createProjection(merge, runId) {
     if (!rows.length) break;
     const receipts=[];let preparedAt=performance.now();
     for(const row of rows) {
-      const original=donor.db.prepare('SELECT * FROM learning_journal WHERE id=?').get(sources.get(row.id).id);
+      const original=learningJournalRow(donor.db,sources.get(row.id).id);
       receipts.push({row,original,fingerprint:merge.fingerprint('learning_journal',original)});
       if(performance.now()-preparedAt>=16) {await yieldTurn();preparedAt=performance.now();}
     }
