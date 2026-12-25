@@ -67,9 +67,8 @@ export class LiveLearning {
       try {
         if (!message.ok || !job.isCurrent()) throw failed();
         if (job.operation === 'replay') {
-          this.digest = message.result?.checkpointDigest ?? null;
-          const checkpoint = job.checkpoint?.checkpointDigest && job.checkpoint.checkpointDigest === message.result?.checkpointDigest
-            ? job.checkpoint : takeImmutableValue(message.result);
+          const checkpoint = message.unchanged === true ? job.checkpoint : takeImmutableValue(message.result);
+          this.digest = checkpoint?.checkpointDigest ?? null;
           if (message.coefficientBatch) this.coefficientBatches.set(checkpoint, message.coefficientBatch);
           job.resolve(checkpoint);
         } else job.resolve(message.result);

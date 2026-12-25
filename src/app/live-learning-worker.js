@@ -79,7 +79,12 @@ async function replay(message) {
 async function calculate(message) {
   try {
     let answer;
-    if (message.operation === 'replay') answer = await replay(message);
+    if (message.operation === 'replay') {
+      answer = await replay(message);
+      // The owner still holds this exact model. Sending it back would clone and
+      // decode every retained sample on the controller thread each turn.
+      if (message.digest && answer.result?.checkpointDigest === message.digest) answer = { ...answer, result: undefined, unchanged: true };
+    }
     else if (['cycle-working','cycle-assess'].includes(message.operation)) {
       store.db.exec('BEGIN');
       try { answer = { result: (message.operation === 'cycle-working' ? rebuildCycleWorking : assessCycle)(store,message.options) }; }

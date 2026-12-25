@@ -180,8 +180,11 @@ test('live worker replays the same ordered inputs, preserves prefixes and reads 
   await store.runWrite(() => sample(START - WINDOW));
   const first = await worker.calculate('replay', { config: engine.control });
   assert.deepEqual(first, replayLearningJournal(store, 'mqtt', null, { persistCheckpoint: false }));
+  let reply; worker.worker.on('message', message => { if (message.type === 'result') reply = message; });
   assert.strictEqual(await worker.calculate('replay', { config: engine.control }, first), first,
     'an unchanged owned result keeps its identity');
+  assert.equal(reply.unchanged, true);
+  assert.equal(reply.result, undefined, 'an unchanged model is never sent back to the controller thread');
   await store.runWrite(() => sample(START));
   assert.deepEqual(replayLearningJournal(store, 'mqtt', null,
     { through: first.journalCursor, persistCheckpoint: false }), first, 'bounded replay excludes a later committed suffix');
