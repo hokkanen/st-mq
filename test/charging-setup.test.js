@@ -157,7 +157,7 @@ test('setup text retains source clocks, privacy and readiness boundaries', () =>
   assert.ok(markup.includes('vehicle.drivetrain.batteryManagement.header'));
   assert.match(markup, /data-bmw-battery-percentage/);
   assert.match(markup, /<small>Automatic starting charge<\/small>/);
-  assert.match(markup, /Use measured battery percentage, not predicted charge\./);
+  assert.match(markup, /Use the measured battery level, not predicted charge\./);
   assert.doesNotMatch(markup, /Use Battery HV|retain an older reading|Keep the HV/);
   assert.doesNotMatch(markup, /vehicle\.powertrain\.electric\.battery\.stateOfCharge\.displayed/);
   assert.match(markup, /does not send vehicle charging windows/);

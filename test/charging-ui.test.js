@@ -1690,7 +1690,7 @@ test('recorded charger popups keep status codes readable and live availability e
     assert.equal($(`${id}-notice`).textContent, 'Ready for the next connection');
     for (const key of ['notice', 'state', 'event-value']) {
       const popup = openDetail($(`${id}-${key}`));
-      assert.match(popup.textContent, /Recorded master status.*live charger health is unavailable.*controlling computer/s);
+      assert.match(popup.textContent, /Recorded master status.*live charger health is unavailable.*master computer/s);
       assert.doesNotMatch(popup.textContent, /\bdisconnected\b/);
     }
     assert.equal($(`${id}-enabled`).disabled, true);

@@ -161,7 +161,7 @@ use the same three groups:
 - **Charging plan** shows proposed periods, price evidence and forecast power.
 - **Current & limits** separates measured draw, available current, confirmed
   charger settings and applicable limits.
-- **Charge reference** shows the last vehicle charge, its source and original
+- **Battery level** shows the last vehicle charge, its source and original
   measurement or receipt time, with any feed or estimate limitation beside it.
 
 Supported hardware differences add relevant information: Easee's reported

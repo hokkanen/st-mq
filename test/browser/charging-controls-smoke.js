@@ -630,7 +630,7 @@ try {
             readingSize: getComputedStyle(document.getElementById('${id}-vehicle-readings')).fontSize,
             clocks: (session.innerText.match(/Measured 2 Oct, 14:00/g) || []).length };
         })()`);
-        assert.deepEqual(structure.headings, ['Schedule & readings', 'Charging plan', 'Current & limits', 'Charge reference']);
+        assert.deepEqual(structure.headings, ['Schedule & readings', 'Charging plan', 'Current & limits', 'Battery level']);
         assert(structure.aligned, `${width}px ${theme}: session groups share the same left edge`);
         assert.equal(structure.clocks, 1, 'The original vehicle timestamp appears only beside its reading');
         assert.doesNotMatch(structure.text, /Connection delivered|Charge measured/);

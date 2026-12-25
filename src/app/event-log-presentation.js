@@ -7,7 +7,7 @@ const number = value => Number.isFinite(value) ? numberFormat.format(value) : nu
 const reading = (value, unit) => number(value) === null ? null : `${number(value)}${unit ? ` ${unit}` : ''}`;
 const detail = (label, value) => value === null || value === undefined ? [] : [{ label, value: String(value) }];
 const lookup = (map, value) => typeof value === 'string' && Object.hasOwn(map, value) ? map[value] : undefined;
-const phase = value => lookup({ normal: 'Normal heating', preheat: 'Preheat', reduction: 'Reduced heating', recovery: 'Recovery heating', circulation: 'Hot-water circulation' }, value) ?? 'Heating';
+const phase = value => lookup({ normal: 'Normal heating', preheat: 'Preheat', reduction: 'Reduced heating', recovery: 'Recovery', circulation: 'Hot-water circulation' }, value) ?? 'Heating';
 const H66_REGISTER_LABELS = { '0203': 'ROOM temperature', '0208': 'Hot-water stop temperature', '0212': 'Hot-water start temperature', '2201': 'Operating mode' };
 const register = value => lookup(H66_REGISTER_LABELS, value) ?? 'Native setting';
 const reason = value => lookup({ 'automatic-control-disabled': 'Automatic heating control was unavailable.', 'restart-with-automation-disabled': 'Restoration was checked after restart while automatic heating control was unavailable.',

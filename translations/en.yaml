@@ -51,8 +51,8 @@ configuration:
         name: Maximum temperature drop at home (°C)
         description: >-
           Largest drop of the configured indoor average below the Normal
-          reference that a cycle at home may plan (default 0.5). Cycles use this budget only
-          where the saving outweighs the temperature deviation penalty.
+          reference that a cycle at home may plan (default 0.5). Cycles use this allowance
+          only where the saving outweighs the temperature deviation penalty.
           Away periods have no comfort-drop limit. Away and Pause deadlines
           are dashboard controls, not configuration defaults.
       learning_trial_target_per_day:

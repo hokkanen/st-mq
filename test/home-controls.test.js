@@ -19,7 +19,7 @@ test('a planning reference remains distinct from a learned Normal reference at s
   const status = { settings: { comfort: { targetC: null } }, decision: { comfort: { targetC: 21.3 } },
     learning: { adaptive: { comfortReference: null } } };
   assert.equal(homeReferenceValue(status), 21.3);
-  assert.equal(homeReferenceSummary(status), 'Planning reference · Normal temperature still learning');
+  assert.equal(homeReferenceSummary(status), 'Planning reference · Normal reference still learning');
   const policy = homePolicyValues({ learning: { parameters: {
     learningTrials: true, maxTrialCostCents: 150, trialBudgetCentsPerDay: 300 } } });
   assert.match(policy.trialBudget, /the configured daily limit/);

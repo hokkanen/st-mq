@@ -145,16 +145,16 @@ export function homeReferenceValue(status = {}) {
 export function homeReferenceSummary(status = {}) {
   const reference = status.learning?.adaptive?.comfortReference;
   const state = status.learning?.adaptive?.comfortLearning;
-  if (status.settings?.comfort?.targetC != null || status.decision?.comfort?.source === 'explicit-setting') return 'Configured normal temperature';
+  if (status.settings?.comfort?.targetC != null || status.decision?.comfort?.source === 'explicit-setting') return 'Configured Normal reference';
   if (reference) return reference.provisional || reference.confidence === 'provisional-heating-demand-baseline'
     ? 'Provisional Normal reference' : 'Learned Normal reference';
-  if (Number.isFinite(homeReferenceValue(status))) return 'Planning reference · Normal temperature still learning';
+  if (Number.isFinite(homeReferenceValue(status))) return 'Planning reference · Normal reference still learning';
   const reasons = {
     'waiting-for-observations': 'Waiting for measured indoor temperatures',
     'excluded-operation': 'Learning paused during current heating conditions',
     'settling-after-intervention': 'Waiting for normal heating to settle',
     'heating-demand-unavailable': 'Waiting for heating demand',
-    learning: 'Learning normal temperature',
+    learning: 'Learning the Normal reference',
   };
-  return reasons[state?.status] ?? 'Normal temperature not established';
+  return reasons[state?.status] ?? 'Normal reference not established';
 }

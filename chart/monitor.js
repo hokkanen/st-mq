@@ -38,7 +38,7 @@ import { createFireplacePanel } from './fireplace.js';
 import { createSensorChangePanel } from './sensor-changes.js';
 import { applicationUrl, usesHomeAssistantLogin, authenticationMessage, createPollingRequest,
   fetchJsonResponse, apiResponseError, createCommunicationWatch, connectionFailure, connectionLossMessage } from './network.js';
-import { isReadOnlyReplica, recordedView, renderReplicaStatus, replicaSnapshotKey, renderInstanceRole, pairPanelView } from './replica-status.js';
+import { isReadOnlyReplica, heatingRequestLabel, recordedView, renderReplicaStatus, replicaSnapshotKey, renderInstanceRole, pairPanelView } from './replica-status.js';
 import { createPairPanel } from './pair-status.js';
 import { createHistoryRecoveryPanel } from './history-recovery.js';
 import { createEquipmentPanel, dhwrReadingSummary } from './equipment.js';
@@ -123,7 +123,7 @@ let lastReplicaSnapshot;
 let recordingContext;
 const dirtyTemporary = new Set();
 const temporaryFields = { awayUntilLocal: 'away-until', pauseUntilLocal: 'pause-until' };
-const heatingCommandLabel = command => ({ reduction: 'Reduced heating', normal: 'Normal heating', preheat: 'Preheat', recovery: 'Recovery heating', circulation: 'Circulation', Unavailable: 'Unavailable' })[command] ?? 'Heating request';
+const heatingCommandLabel = command => ({ reduction: 'Reduced heating', normal: 'Normal heating', preheat: 'Preheat', recovery: 'Recovery', circulation: 'Circulation', Unavailable: 'Unavailable' })[command] ?? 'Heating request';
 const heatingTestButtons = [...document.querySelectorAll('[data-heating-command]')];
 const dateFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Helsinki', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 const time = value => dateFormat.format(new Date(value));
@@ -942,7 +942,7 @@ function render(s) {
   }
   const manualHold = s.decision.manualHold && (s.decision.manualHold.until == null || s.decision.manualHold.until > s.now) ? s.decision.manualHold : null;
   const manualConfirmed = manualHold && heatingModeSelection(s).confirmed && heatingModeSelection(s).phase === manualHold.phase;
-  const requested = label(manualHold?.phase ?? s.observations?.actual?.requestedPhase ?? s.decision.phase ?? (s.decision.action === 'normal' ? 'Normal' : 'Reduced heating')).replace(/^./, value => value.toUpperCase())
+  const requested = heatingRequestLabel(manualHold?.phase ?? s.observations?.actual?.requestedPhase ?? s.decision.phase ?? s.decision.action)
     + (manualHold ? manualConfirmed ? ' · held' : ' · requested' : '');
   const reviewedCycle = ['pending', 'running'].includes(s.heatingScenario?.status);
   const controlMode = replica ? 'Recorded controller decision · current control state unavailable'
@@ -956,7 +956,7 @@ function render(s) {
   const decisionTitle = manualHold
     ? manualConfirmed ? 'Manual heating selection held' : 'Manual heating selection requested'
     : ({ normal: 'Normal heating is available', preheat: 'Building heat reserve before the reduction', reduction: 'Reducing heating during the selected interval', recovery: 'Recovering the house’s heat reserve' })[s.decision.phase ?? s.decision.action] ?? 'Heating plan';
-  const heldMode = ({ normal: 'Normal heating', preheat: 'Preheat', reduction: 'Reduced heating', recovery: 'Recovery heating' })[manualHold?.phase] ?? 'Your selected heating mode';
+  const heldMode = ({ normal: 'Normal heating', preheat: 'Preheat', reduction: 'Reduced heating', recovery: 'Recovery' })[manualHold?.phase] ?? 'Your selected heating mode';
   const decisionReasons = manualHold
     ? `${heldMode} is ${manualConfirmed ? 'held' : 'requested'} ${manualHold.until == null ? 'until you select another mode or Automatic' : `until ${time(manualHold.until)}`}. ${manualHold.phase === 'preheat' ? 'The controller requests ROOM restoration at the original end time. Normal or Reduced can end Preheat sooner.' : 'Selecting Automatic requests restoration of owned settings and reassesses the heating plan.'} Heat-pump parameter edits remain in effect.`
     : (s.decision.reasons ?? []).map(r => heatingReasonText(r).trim().replace(/\.+$/, '').replace(/^./, value => value.toUpperCase())).join('. ');
@@ -981,7 +981,7 @@ function render(s) {
   const reference = homeReferenceValue(s);
   $('reference').textContent = s.demoComfortTargetC ? `${s.demoComfortTargetC} °C` : Number.isFinite(reference) ? `${Number(reference).toFixed(1)} °C` : replica ? 'Unavailable' : 'Learning';
   $('reference').dataset.empty = !s.demoComfortTargetC && !Number.isFinite(reference);
-  $('reference-source').textContent = s.demoComfortTargetC ? 'Demo reference only' : replica && !Number.isFinite(reference) ? 'No recorded normal temperature' : homeReferenceSummary(s);
+  $('reference-source').textContent = s.demoComfortTargetC ? 'Demo reference only' : replica && !Number.isFinite(reference) ? 'No recorded Normal reference' : homeReferenceSummary(s);
   renderHomePolicy(document, s);
   $('home-policy-current-title').textContent = `${replica ? 'Recorded plan' : manualHold ? 'Held request' : 'Current plan'} · ${heatingCommandLabel(manualHold?.phase ?? s.decision.phase ?? s.decision.action ?? 'Unavailable')}`;
   $('home-policy-current-detail').textContent = [controlMode, decisionReasons, recoveryDetail].filter(Boolean).join(' · ');

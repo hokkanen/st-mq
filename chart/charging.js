@@ -439,7 +439,7 @@ export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/H
   const periodRows = showPeriods ? periods.map((period, index) => [`Period ${index + 1}`, validTime(period.endAt)
     ? window(period.startAt, period.endAt, true) : `${time(period.startAt)} onwards · vehicle finishes naturally`]) : [];
   const periodCount = showPeriods && periods.length > 1 ? `${periods.length} charging periods${ownedPeriods.length ? '' : ' proposed'}` : '';
-  const fallbackNotice = /manual (?:fallback|battery percentage|minimum)|remembered manual|assumes? (?:0|20)%|phase count is known|preview assumes the vehicle/i;
+  const fallbackNotice = /manual (?:fallback|battery level|minimum)|remembered manual|assumes? (?:0|20)%|phase count is known|preview assumes the vehicle/i;
   const shortfall = currentForecast.shortfallGridKwh;
   const shortfallNote = risk && finite(shortfall) && shortfall > 0 && finite(minimum) && deadline
     ? `Forecast is ${shortfall < 0.1 ? 'less than 0.1 kWh' : number(shortfall, 'kWh')} short of the ${number(minimum, '%')} target by ${deadline.replace(/^Ready by /, '')}.` : '';
@@ -787,7 +787,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
     currentSection.setAttribute('aria-labelledby', currentHeading.id);
     currentSection.append(currentHeading, readings);
     const vehicleSection = make('section', '', 'charging-reading-group', `${id}-charge-reference`);
-    const vehicleHeading = make('h6', 'Charge reference', '', `${id}-charge-reference-title`);
+    const vehicleHeading = make('h6', 'Battery level', '', `${id}-charge-reference-title`);
     const vehicleReadings = make('dl', '', 'equipment-readings charging-facts', `${id}-vehicle-readings`);
     const vehicleNotes = make('div', '', 'charging-vehicle-notes', `${id}-vehicle-notes`);
     vehicleSection.setAttribute('aria-labelledby', vehicleHeading.id);

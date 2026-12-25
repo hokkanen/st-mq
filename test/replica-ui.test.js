@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isReadOnlyReplica, recordedTime, recordedView, replicaDisplay, primaryReplicationDisplay, replicaSnapshotKey, chartObservationTime,
-  renderReplicaStatus as renderReplicaView, instanceRoleDisplay, renderInstanceRole, pairPanelView } from '../chart/replica-status.js';
+  renderReplicaStatus as renderReplicaView, instanceRoleDisplay, renderInstanceRole, pairPanelView, heatingRequestLabel } from '../chart/replica-status.js';
 import { createReadOnlyControls, assertDashboardWrite } from '../chart/dashboard-access.js';
 import { historySeriesAt } from '../chart/history-model.js';
 
@@ -373,4 +373,9 @@ test('read-only request guard blocks every mutation including saved exports but 
     action: 'promote', nodeId: '22222222-2222-4222-8222-222222222222', requestId: '11111111-1111-4111-8111-111111111111', confirmed: true }, status));
   assert.throws(() => assertDashboardWrite('/api/pair/action', { action: 'unknown' }, status), { status: 403 });
   assert.doesNotThrow(() => assertDashboardWrite('/api/settings/reload', {}, { role: 'master' }));
+});
+
+test('master and slave name the requested heating phase with the shared terms', () => {
+  assert.deepEqual(['normal', 'preheat', 'reduction', 'recovery', undefined].map(heatingRequestLabel),
+    ['Normal', 'Preheat', 'Reduced heating', 'Recovery', 'Unknown']);
 });

@@ -142,7 +142,7 @@ export function chargingTargetStatus(charger) {
   const activity = values.charging?.available === false ? null : values.charging?.value;
   const detail = !reached ? '' : [reported
     ? 'The reported vehicle charge has reached the selected planning target.'
-    : 'The calculated remaining energy is zero. Reaching the target is estimated from the charge reference and energy measurements, rather than confirmed by a vehicle charge report.',
+    : 'The calculated remaining energy is zero. Reaching the target is estimated from the last battery level or starting charge and energy measurements, rather than confirmed by a vehicle charge report.',
   activity === true ? 'The vehicle is still charging and decides when to stop at its own charge limit.'
     : activity === false ? 'The charger reports that charging has stopped.' : 'Current charging activity is unavailable.',
   chargingDeviceHoldOnly(charger) ? 'Native charging permission is off. No replacement Start is sent.' : '',
@@ -165,7 +165,7 @@ export function chargingRecordedDetail(charger) {
   const dated = Number.isSafeInteger(at) && Number.isFinite(new Date(at).getTime());
   const time = dated ? `${new Intl.DateTimeFormat('en-GB', { timeZone: TIME_ZONE,
     dateStyle: 'medium', timeStyle: 'medium' }).format(new Date(at))} ${TIME_ZONE}` : 'time unavailable';
-  return `Recorded master status (${time}); live charger health is unavailable on this read-only computer. Check current status and use controls on the controlling computer.`;
+  return `Recorded master status (${time}); live charger health is unavailable on this read-only computer. Check current status and use controls on the master computer.`;
 }
 
 /** Waiting for vehicle evidence does not suspend ordinary price scheduling. */

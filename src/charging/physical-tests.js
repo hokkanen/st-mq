@@ -50,8 +50,8 @@ function validateInput(input, arming = false) {
   if (!PROGRAMS.includes(input.program)) throw new Error('Choose Normal charging or Vehicle waits for its schedule.');
   if (input.association !== undefined && (typeof input.association !== 'string' || !input.association.length)
     || arming && !input.association) throw new Error('Select the current physical charger again before arming the assessment.');
-  if (input.soc != null && !percent(input.soc)) throw new Error('Current battery percentage must be a number from 0 to 100%.');
-  if (arming && input.soc == null) throw new Error('Enter the current battery percentage.');
+  if (input.soc != null && !percent(input.soc)) throw new Error('Current battery level must be a number from 0 to 100%.');
+  if (arming && input.soc == null) throw new Error('Enter the current battery level.');
   if (input.nativeTargetSoc != null && !targetPercent(input.nativeTargetSoc)) throw new Error('Vehicle charge target must be a number from 1 to 100%.');
   if (arming && input.nativeTargetSoc == null) throw new Error('Enter the charge target currently set in the vehicle.');
   if (input.capacityKwh != null && !capacity(input.capacityKwh)) throw new Error('Usable battery capacity must be a number from 1 to 300 kWh; decimal values are accepted.');
@@ -307,7 +307,7 @@ export class ChargingPhysicalTests {
     gate('unused', !this.state.runs.some(run => active(run) && (run.chargerId === input.chargerId || run.vehicleId === input.vehicleId)),
       'End the existing guided test for this vehicle or charger first.');
     gate('declarations', percent(input.soc) && percent(input.nativeTargetSoc) && input.nativeTargetSoc > input.soc && capacity(input.capacityKwh),
-      'Verify the current battery percentage, the higher charge target set in the vehicle, and usable battery capacity.');
+      'Verify the current battery level, the higher charge target set in the vehicle, and usable battery capacity.');
     gate('headroom', estimate.adequate === true, estimate.minutes === null
       ? 'Charging headroom cannot be estimated until capacity, current and voltage are available.'
       : `Allow about ${estimate.minimumMinutes} minutes of active charging below the vehicle limit. Use a naturally suitable session; there is no need to charge to 100%.`);

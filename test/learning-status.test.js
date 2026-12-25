@@ -136,13 +136,13 @@ test('current initial-model assumptions and unbounded response ratios match the 
   assert.match(JSON.stringify(initial.calculation), /0.03.*15.*0.02.*0.8/);
   assert.match(JSON.stringify(initial.calculation), /starting ratios: reduction 0.4, preheat 1.4/);
   assert.match(JSON.stringify(initial.calculation), /not a passed local.*check/);
-  const response = display.coefficientEvidenceRows.find(row => row.key === 'reduction duty response');
+  const response = display.coefficientEvidenceRows.find(row => row.key === 'Reduced heating duty response');
   assert.equal(response.value, '3.00 × normal demand');
   assert.match(response.detail, /Treatment: reduced heating/);
   assert.match(JSON.stringify(response.calculation), /reduction 0.4, preheat 1.4/);
   const check = learningDisplay({ adaptive: { model: { ...model, equipmentResponse: { validation: {
     phases: { reduction: { accepted: true, episodes: 3, treatmentKey: 'reduction-only-v1' } } } } } } })
-    .evidenceRows.find(row => row.key === 'reduction equipment response');
+    .evidenceRows.find(row => row.key === 'Reduced heating equipment response');
   assert.match(check.calculation.equations[0].expression, /mean_j max\(0, D_j \/ N_j\)/);
   assert.match(check.calculation.equations[0].legend, /ratio can exceed two.*duty is clamped to 0–1/);
 });

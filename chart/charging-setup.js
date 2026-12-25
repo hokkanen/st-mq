@@ -61,7 +61,7 @@ export function chargingSetupMarkup() {
         <p>Enable the CarData sensors below in Home Assistant for the same vehicle and map them into the BMW publisher. Battery level and target each enable their own automatic input. Plug, charging and timestamped location reports support identification. Missing battery fields can use session settings; receiving a battery value alone does not identify a charger.</p>
         <details class="equipment-fold"><summary>CarData feeds to enable</summary>
           <dl class="charging-setup-descriptors">${BMW_SETUP_DESCRIPTORS.map(([label, descriptor, purpose]) => `<div><dt${label === 'Battery level' ? ' data-bmw-battery-percentage' : ''}>${label}</dt><dd><code>${descriptor}</code><small>${purpose}</small></dd></div>`).join('')}</dl>
-          <p>Use measured battery percentage, not predicted charge. Enable the separate latitude and longitude sensors: a restored device tracker cannot supply their original BMW timestamps. Their clocks must be within 60 seconds of each other.</p>
+          <p>Use the measured battery level, not predicted charge. Enable the separate latitude and longitude sensors: a restored device tracker cannot supply their original BMW timestamps. Their clocks must be within 60 seconds of each other.</p>
           <p>Map the publisher to the actual charging property using the private home reference or Home Assistant’s home zone. Publish the derived home/not-home fact and original field timestamps; keep coordinates and vehicle identifiers private. Repeated MQTT publication must preserve measurement times.</p>
         </details>
         ${readings('bmw')}

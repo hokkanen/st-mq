@@ -11,7 +11,9 @@ export const isReadOnlyReplica = status => status?.readOnly === true
   || status?.topology !== undefined && !['standalone', 'mirror', 'pair'].includes(status.topology)
   || status?.controlAuthority?.state === 'protected' || !pairAllowsControl(status);
 const timestamp = value => Number.isFinite(value) && value > 0 ? value : null;
+/** Short phase names for the heating request on the Home card. */
 const requestLabels = { normal: 'Normal', preheat: 'Preheat', reduction: 'Reduced heating', recovery: 'Recovery' };
+export const heatingRequestLabel = phase => requestLabels[phase] ?? 'Unknown';
 
 /** The instance role is separate from whether the master is monitoring or controlling. */
 export function instanceRoleDisplay(status) {
@@ -243,7 +245,7 @@ export function renderReplicaStatus(document, status, { formatTime = at => new D
   }
   const decision = status.lastDecision?.payload ?? status.lastDecision ?? (stoppedController ? status.decision : null) ?? {};
   const decisionAt = timestamp(status.lastDecision?.at ?? decision.at);
-  const recordedRequest = requestLabels[decision.phase ?? decision.action] ?? 'Unknown';
+  const recordedRequest = heatingRequestLabel(decision.phase ?? decision.action);
   const recordedDetail = `${decisionAt ? `Recorded ${formatTime(decisionAt)}. ` : 'No recorded request time. '}Current home state unknown. Recorded history does not confirm the current heating request or device state.`;
   const requestTrigger = setStatusDetail($('requested'), { key: 'home-heating-request',
     title: 'Recorded home heating request', label: recordedRequest, detail: recordedDetail });
