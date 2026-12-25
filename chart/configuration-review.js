@@ -20,6 +20,7 @@ export function createConfigurationReview({ document, request, getStatus, blocke
     panel.hidden = true;
     $('settings-review-changes').replaceChildren();
     $('settings-review-restart').replaceChildren();
+    $('settings-review-notices').replaceChildren();
   }
   function update() {
     if (!admin()) clear();
@@ -58,6 +59,11 @@ export function createConfigurationReview({ document, request, getStatus, blocke
         row.append(cell);
       }
       $('settings-review-changes').append(row);
+    }
+    $('settings-review-notices').hidden = result.notices.length === 0;
+    for (const text of result.notices) {
+      const item = document.createElement('p'); item.textContent = text;
+      $('settings-review-notices').append(item);
     }
     $('settings-review-restart-note').hidden = result.restartRequired.length === 0;
     for (const text of result.restartRequired) {

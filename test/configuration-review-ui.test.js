@@ -34,7 +34,7 @@ function fixture(request) {
     block(value) { blocked = value; panel.update(); }, advance(ms) { now += ms; panel.update(); } };
 }
 const review = { valid: true, reviewId: 'synthetic-review-id', canApply: true, imported: false,
-  changes: [{ path: 'garage.awayTargetC', before: 8, after: 6, redacted: false }], restartRequired: [] };
+  changes: [{ path: 'garage.awayTargetC', before: 8, after: 6, redacted: false }], restartRequired: [], notices: [] };
 
 test('check displays a diff without applying; only explicit reviewed apply submits the review ID', async () => {
   const f = fixture(async path => path.endsWith('/preview') ? review : { loaded: true });
@@ -111,4 +111,13 @@ test('a failed recheck invalidates the previous review and leaves an actionable 
   await f.get('settings-review-apply').click();
   assert.equal(f.calls.length, 2);
   assert.equal(f.get('settings-reload').disabled, false);
+});
+
+test('a review shows its notices before apply and clears them', async () => {
+  const f = fixture(async () => ({ ...review, notices: ['Changed rates apply later.'] }));
+  await f.get('settings-reload').click();
+  assert.equal(f.get('settings-review-notices').hidden, false);
+  assert.equal(f.get('settings-review-notices').textContent, 'Changed rates apply later.');
+  f.get('settings-review-cancel').click();
+  assert.equal(f.get('settings-review-notices').textContent, '');
 });

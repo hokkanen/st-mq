@@ -325,6 +325,10 @@ changes from published 0.9.5.
 
 ### Installation and compatibility
 
+- Changed electricity rates whose `electricity.effective_date` has already passed
+  no longer stop the controller from starting. They apply from when they are
+  loaded; earlier days keep the previous rates. The configuration review and the
+  event log say so.
 - Ubuntu setup and the HA container default to Node 26.13 LTS. Node 22.19+
   within major 22 remains deprecated with maintained compatibility checks.
 - Linux setup honors `--dry-run` before attempting to install Node, including

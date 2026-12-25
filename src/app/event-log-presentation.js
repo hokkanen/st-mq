@@ -172,6 +172,13 @@ export function presentGeneral(type, payload) {
   if (type === 'heating-pause-ended') out = fixed('home', 'Scheduled heating Pause ended', 'The saved Pause deadline resumed Automatic heating for the same equipment. This does not establish heat delivery.', { evidence: 'Saved instruction expiry' });
   if (type === 'occupancy-changed') { out = fixed('home', p.occupancy?.mode === 'away' ? 'Away saved' : p.occupancy?.mode === 'occupied' ? 'At home saved' : 'Occupancy selection recorded', '', { evidence: 'Saved instruction' }); const at = typeof p.occupancy?.returnAt === 'string' ? Date.parse(p.occupancy.returnAt) : NaN; if (validTime(at)) out.details.push(...detail('Return at', new Date(at).toISOString())); }
   if (type === 'occupancy-expired') out = fixed('home', 'Scheduled Away ended', 'The saved return time restored the At home selection.', { evidence: 'Saved instruction expiry' });
+  if (type === 'configured-rates-applied') {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(p.missedEffectiveDate)) {
+      out = fixed('system', 'Changed electricity rates missed their date', 'The configured rate effective date had already passed. The changed rates apply from the time below; earlier days keep the previous rates.', { severity: 'warning' });
+      out.details.push(...detail('Rate effective date', p.missedEffectiveDate));
+    }
+    if (validTime(p.period?.from)) out.details.push(...detail('Rates apply from', new Date(p.period.from).toISOString()));
+  }
   if (type === 'garage-mode-changed') { out.title = p.mode === 'away' ? 'Garage Away selected' : p.mode === 'normal' ? 'Garage Normal selected' : out.title; out.details.push(...detail('Requested target', reading(p.targetC, '°C'))); }
   if (type === 'garage-native-setting-requested' && typeof p.setting === 'string' && Object.hasOwn(GARAGE_NATIVE_SETTINGS, p.setting)) {
     const labels = { power: 'Power', mode: 'Operating mode', targetC: 'Temperature target', fan: 'Fan speed', vane: 'Vertical vane', wideVane: 'Horizontal vane' };

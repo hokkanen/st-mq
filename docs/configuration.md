@@ -901,6 +901,12 @@ lower seasonal rate. Seasonal is available but is not activated automatically.
 
 The optional `electricity.effective_date` is a Finnish calendar date. First-use
 rates begin today if no date is supplied; subsequent changes begin when loaded.
+Changed rates whose date has already passed also begin when loaded: saved prices
+and costs are never rewritten, so earlier days keep the previous rates. The
+configuration review says so before applying, and the event log records it once.
+A date left in the options after its rates started has no further effect. Use the
+same `electricity` options on both computers of a pair; otherwise each handover
+starts a new period with the new master's own rates.
 Rates, transfer amounts and VAT are saved per period with an explicit tax basis
 so future changes preserve historical calculations. Missing tax basis is not
 interpreted as an older native representation. Explicit dated VAT-inclusive

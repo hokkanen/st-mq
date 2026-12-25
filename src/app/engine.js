@@ -36,7 +36,7 @@ import { validateSettings, CONTROL_DEFAULTS } from './config.js';
 import { recoveryTreatmentKey } from '../domain/recovery-start.js';
 import { SimulatedPlant, simulatedOutlook } from './simulator.js';
 import { Executor } from './executor.js';
-import { assembleOutlook, contractWithPeriod, reconcileConfiguredContract } from './contract.js';
+import { assembleOutlook, contractWithPeriod, missedEffectiveDate, reconcileConfiguredContract } from './contract.js';
 import { temporaryUpdate } from './temporary.js';
 import { HEATING_COMMANDS, heatingErrorCode, heatingErrorMessage } from '../control/mqtt.js';
 import { addSensorChange, revertSensorChange, sensorChangesView } from './sensor-changes.js';
@@ -599,11 +599,13 @@ export class Engine {
     this.cycles = new CycleTracker({ store, input: config.input, config: this.control });
     this.cycles.learningSeed = () => this.checkpoint ?? null;
     if (config.priceSettings) {
-      const contract = reconcileConfiguredContract(this.contract(), config.priceSettings, clock());
-      if (JSON.stringify(contract) !== JSON.stringify(this.contract())) {
+      const saved = this.contract(), at = clock(), contract = reconcileConfiguredContract(saved, config.priceSettings, at);
+      if (JSON.stringify(contract) !== JSON.stringify(saved)) {
+        const missedDate = missedEffectiveDate(saved, contract, config.priceSettings, at);
         store.transaction(() => {
           store.setState(`contract:${config.input}`, contract);
-          store.event('configured-rates-applied', { input: config.input, period: contract.periods.at(-1) }, clock());
+          store.event('configured-rates-applied', { input: config.input, period: contract.periods.at(-1),
+            ...(missedDate ? { missedEffectiveDate: missedDate } : {}) }, at);
         });
       }
     }

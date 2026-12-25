@@ -482,3 +482,24 @@ test('the appliance connection starts with its settings, reconnects once on relo
   await app.close();
   assert.equal(devices[1].up, false);
 });
+
+test('review and event tell once that changed rates missed their effective date', async t => {
+  const now = Date.parse('2027-01-05T10:00:00Z');
+  const { app, write, preview, post } = await setup(t, {}, { clock: () => now });
+  const events = () => app.store.db.prepare("SELECT payload FROM events WHERE type='configured-rates-applied' ORDER BY id").all().map(row => JSON.parse(row.payload));
+  const before = app.engine.contract();
+  // The first period starts at today's midnight; its saved start is not the reload time.
+  write({ electricity: { margin_ct_per_kwh_ex_vat: 0.8, effective_date: '2027-02-01' } });
+  assert.deepEqual((await (await preview()).json()).notices, []);
+  write({ electricity: { margin_ct_per_kwh_ex_vat: 0.8, effective_date: '2027-01-01' } });
+  const { notices } = await (await preview()).json();
+  assert.equal(notices.length, 1); assert.match(notices[0], /2027-01-01 has passed.*Earlier days keep the previous rates/);
+  assert.deepEqual(app.engine.contract(), before, 'A review changes nothing');
+  assert.equal((await post()).status, 200);
+  assert.deepEqual(app.engine.contract().periods.map(period => period.from), [before.periods[0].from, now]);
+  assert.equal(events().at(-1).missedEffectiveDate, '2027-01-01');
+  const recorded = events().length;
+  assert.deepEqual((await (await preview()).json()).notices, []);
+  assert.equal((await post()).status, 200);
+  assert.equal(events().length, recorded);
+});

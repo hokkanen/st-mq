@@ -21,6 +21,7 @@ import { prepareStorage } from './app/storage-paths.js';
 import { createHeatingTransport } from './control/mqtt.js';
 import { standaloneAuthority, stoppedControllerViewer } from './control/authority.js';
 import { createRuntimeTiming } from './app/runtime-timing.js';
+import { missedEffectiveDate, reconcileConfiguredContract } from './app/contract.js';
 import { createConfigurationReviews, configurationRestartRequired, configurationValidationMessage } from './app/configuration-preview.js';
 
 export async function start({ config = loadConfig(), readConfig = configurationReader(config),
@@ -391,7 +392,11 @@ export async function start({ config = loadConfig(), readConfig = configurationR
     const { next, transaction } = await readCandidateConfiguration();
     requireRunning();
     if (baseline !== config || reloadPending) throw Object.assign(new Error('Settings changed during validation. Review the configuration again.'), { statusCode: 409 });
-    return configurationReviews.preview(baseline, next, transaction?.imported ?? false);
+    const contract = engine.contract(), at = clock();
+    const missedDate = next.priceSettings && next.input === config.input
+      ? missedEffectiveDate(contract, reconcileConfiguredContract(contract, next.priceSettings, at), next.priceSettings, at) : null;
+    return { ...configurationReviews.preview(baseline, next, transaction?.imported ?? false),
+      notices: missedDate ? [`The rate effective date ${missedDate} has passed. The changed electricity rates will apply from the time you apply this configuration. Earlier days keep the previous rates.`] : [] };
   }
   async function reloadSettings(reviewId) {
     requireRunning();

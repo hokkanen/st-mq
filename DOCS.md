@@ -188,6 +188,8 @@ inside the running container.
 
 The optional `electricity.effective_date` schedules rates at Finnish midnight.
 Without a date, first-use rates start today; later rate changes start when loaded.
+Changed rates whose date has already passed also start when loaded; earlier days
+keep the previous rates.
 Previous rate periods retain their VAT and transfer values. Future periods can be
 corrected before they start. Present-day defaults do not manufacture historical
 rate coverage. Day/night applies 07:00–22:00 versus other times; seasonal winter

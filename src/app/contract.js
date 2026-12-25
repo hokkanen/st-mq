@@ -43,7 +43,10 @@ export function reconcileConfiguredContract(existing, settings, now = Date.now()
   const periods = existing ? validateContract(existing).periods.map(p => ({ ...p, to: Number.isFinite(p.to) ? p.to : null })) : [];
   const signature = period => JSON.stringify({ marginCtPerKwh: period.marginCtPerKwh, taxCtPerKwh: period.taxCtPerKwh,
     vatRate: period.vatRate, tariff: period.tariff, transferRates: period.transferRates });
-  const explicitFrom = settings.effectiveDate ? effectiveDateMs(settings.effectiveDate) : null;
+  const scheduledFrom = settings.effectiveDate ? effectiveDateMs(settings.effectiveDate) : null;
+  // A date that has passed cannot price saved history again, and must never stop
+  // the controller: changed rates then start now, exactly like an empty date.
+  const explicitFrom = existing && scheduledFrom < now ? null : scheduledFrom;
   let previous = periods.at(-1);
   const unchanged = () => previous && signature(previous) === signature(checked) && previous.to === null;
   // An unchanged future appointment is stable on restart. Clearing or changing
@@ -65,7 +68,6 @@ export function reconcileConfiguredContract(existing, settings, now = Date.now()
   if (unchanged() && previous.from <= now) return { ...existing, mode: 'billing', periods };
   const from = explicitFrom ?? (existing ? now : moment.tz(now, 'Europe/Helsinki').startOf('day').valueOf());
   if (previous && from <= previous.from) throw new Error('Configured electricity rates must start after the last saved period; choose a later effective_date or leave it empty');
-  if (existing && from < now) throw new Error('Configured electricity changes cannot rewrite elapsed history; use a future effective_date or leave it empty');
   if (periods.length >= 512) throw new Error('At most 512 contract periods are supported');
   const previousPeriodTo = previous?.to ?? null;
   if (previous && (previous.to === null || previous.to > from)) previous.to = from;
@@ -74,6 +76,13 @@ export function reconcileConfiguredContract(existing, settings, now = Date.now()
     configurationManaged: true, ...(from > now ? { previousPeriodTo } : {}), provenance: CONFIGURATION_PROVENANCE }] };
   validateContract(contract);
   return contract;
+}
+
+/** The configured date when the changed rates in `contract` missed it and start
+ * at `now` instead; otherwise null, including on every later restart. */
+export function missedEffectiveDate(existing, contract, settings, now) {
+  return existing && settings.effectiveDate && effectiveDateMs(settings.effectiveDate) < now
+    && contract.periods.at(-1).from === now && existing.periods.at(-1)?.from !== now ? settings.effectiveDate : null;
 }
 
 export function contractWithPeriod(existing, input) {

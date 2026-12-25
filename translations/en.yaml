@@ -433,9 +433,10 @@ configuration:
         description: >-
           Leave empty to apply changed rates when reviewed configuration is
           applied or the app restarts; first setup begins at today's Finnish
-          midnight. YYYY-MM-DD starts at Finnish midnight on that date. Later
-          changes must start now or in the future. To cancel a future change,
-          restore current rates and clear this date.
+          midnight. YYYY-MM-DD starts at Finnish midnight on that date. If that
+          date has already passed, changed rates start when applied and earlier
+          days keep the previous rates. To cancel a future change, restore
+          current rates and clear this date.
       margin_ct_per_kwh_ex_vat:
         name: Supplier margin (c/kWh, excluding VAT)
         description: >-
