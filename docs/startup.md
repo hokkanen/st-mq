@@ -41,6 +41,13 @@ the same cause at most once an hour, with `omittedRepeats` counting the others.
 Credentials, raw frames and installation identities are excluded from these
 application summaries. Logging failure cannot change controller decisions.
 
+## Starting after a power cut
+
+Startup waits up to two minutes for each of these: the network interface of a
+pair, a saved master's local MQTT broker, Home Assistant Supervisor, and a clock
+that is behind the last recorded control state, as on a computer without a clock
+battery (`startup-clock-behind` in the log).
+
 ## Run locally
 
 Use Node.js 26.13 or newer within major 26 (LTS). Ubuntu setup and Home

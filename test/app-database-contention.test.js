@@ -183,3 +183,18 @@ for (const [name, error, shutdown, category] of [
   assertControllerErrorReports(reports, category);
   assert.doesNotMatch(JSON.stringify(reports), /synthetic-sensitive/);
 });
+
+test('a clock behind the last record delays startup until it is corrected', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'stmq-clock-behind-'));
+  const correct = Date.parse('2026-09-08T12:00:00Z'); let now = correct, app;
+  const config = loadConfig({ XDG_CONFIG_HOME: directory, STMQ_DATA_DIR: directory, STMQ_PORT: '0', STMQ_INPUT: 'simulated' }, directory);
+  t.after(async () => { await app?.close(); rmSync(directory, { recursive: true, force: true }); });
+  const launch = () => start({ config, clock: () => now, installSignalHandlers: false });
+  app = await launch(); await app.close();
+  const reports = [];
+  t.mock.method(console, 'error', message => { reports.push(JSON.parse(message)); now = correct + 30_000; });
+  now = correct - 5 * 3_600_000; app = await launch();
+  assert.deepEqual(reports.map(row => row.event), ['startup-clock-behind']);
+  assert.equal(app.server.listening, true);
+  assert.equal(app.store.events().some(event => event.type === 'controller-error'), false);
+});

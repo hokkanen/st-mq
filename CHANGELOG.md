@@ -172,6 +172,8 @@ changes from published 0.9.5.
   then checks the other computer before it resumes control.
 - The Home Assistant app waits up to two minutes for a Supervisor that is not
   answering yet, instead of staying in configuration recovery without control.
+- A computer whose clock is behind its last records at startup waits up to two
+  minutes for the right time instead of giving up.
 - A dashboard request or backup upload that ST-MQ refuses partway, for example
   because the disk is full, no longer stops the application.
 - The price-timed hot-water hold no longer flaps. A heat-pump report that

@@ -299,6 +299,20 @@ export async function start({ config = loadConfig(), readConfig = configurationR
     }).finally(() => { tickPending = null; });
     return tickPending;
   }
+  /** A computer without a clock battery can start behind its own records, as
+   * after a power cut. Nothing may be recorded before them, so wait a while for
+   * the time to be corrected before giving up. */
+  async function firstTick() {
+    for (const deadline = performance.now() + STARTUP_CLOCK_WAIT_MS;;) {
+      requireRunning();
+      try { return await tick(); }
+      catch (error) {
+        if (error?.code !== 'CONTROL_CLOCK_BEHIND' || performance.now() >= deadline) throw error;
+        runtimeLog.warn({ event: 'startup-clock-behind' });
+        await new Promise(resolve => setTimeout(resolve, 1000));
+      }
+    }
+  }
   function schedule() {
     clearTimeout(timer);
     if (closed || reloadPending || !runtimeUsable || !canControl()) return;
@@ -608,7 +622,7 @@ export async function start({ config = loadConfig(), readConfig = configurationR
     await historyRecovery.initialize();
     engine.historyRecovery = historyRecovery;
     requireRunning();
-    if (canControl()) { await tick(); }
+    if (canControl()) await firstTick();
     requireRunning();
     if (canControl()) await startProviderRuntime();
     requireRunning();
@@ -646,6 +660,7 @@ export async function start({ config = loadConfig(), readConfig = configurationR
   }
 }
 
+const STARTUP_CLOCK_WAIT_MS = 120_000;
 const SUPERVISOR_STARTUP_WAIT = { timeoutMs: 120_000, retryMs: 2_000 };
 
 // Only configuration preparation failures enter recovery. Once runtime startup

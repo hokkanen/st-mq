@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
 const errorCodes = new Map([
   ['STORAGE_WRITE_CANCELLED', 'write_cancelled'], ['STORAGE_WRITE_STALE', 'write_stale'],
-  ['STORAGE_QUEUE_FULL', 'write_queue_full'],
+  ['STORAGE_QUEUE_FULL', 'write_queue_full'], ['CONTROL_CLOCK_BEHIND', 'clock_behind_history'],
 ]);
 
 /** What failed, in fields that are safe to record: a fixed category and a place

@@ -246,7 +246,7 @@ export function recordLearningContext(store, input, context, at, { config = {}, 
     treatmentKey: typeof context.treatmentKey === 'string' ? context.treatmentKey : 'native',
     dhwrActive: typeof context.dhwrActive === 'boolean' ? context.dhwrActive : null };
   const previous = learningControlContexts(store, input, { latest: true })[0];
-  if (previous && at < previous.at) throw new Error('Control context cannot be backdated before an already recorded context');
+  if (previous && at < previous.at) throw Object.assign(new Error('Control context cannot be backdated before an already recorded context'), { code: 'CONTROL_CLOCK_BEHIND' });
   if (previous && learningVersion(JSON.parse(previous.payload).value.controlContext) === learningVersion(controlContext)
     && JSON.parse(previous.config_version) === learningVersion(learningConfiguration(config))) return previous.id;
   return appendLearningRecord(store, input, 'context', { timestamp: at, controlContext }, { config, seed });
