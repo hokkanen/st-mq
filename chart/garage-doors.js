@@ -2,6 +2,10 @@ import { equipmentCoverAllowed, equipmentCoverResult, equipmentCoverReceipt, equ
 import { isReadOnlyReplica, recordedTime } from './replica-status.js';
 import { createGarageDoorMotion, garageDoorReceiptAt, garageDoorMotionAt } from './garage-door-motion.js';
 
+// The second tap of a double tap on the building lands on the window it just
+// opened, often on a door. It must never move one.
+const OPENING_TAP_MS = 600;
+
 export const garageDoorDevices = status => (status?.equipment?.devices ?? []).filter(device =>
   device.enabled !== false && device.kind === 'door' && ((device.area ?? 'garage') === 'garage'
     || Object.keys(device.readings ?? {}).some(signal => /^garage_door/.test(signal))));
@@ -199,12 +203,14 @@ export function createGarageDoorPanel({ document, onAction, blocked = () => fals
   const help = document.getElementById('garage-doors-help');
   const liveHelp = 'Viewed from the driveway. Tap a door to operate it.';
   const recordedHelp = 'Viewed from the driveway. These are the last recorded positions, not a live view. Operate the doors from the master computer.';
+  let openedAt = -Infinity;
   const close = () => { if (dialog.open) dialog.close(); };
   shortcut.addEventListener('click', event => {
     event.preventDefault(); event.stopPropagation();
     if (dialog.open || dialog.hidden || shortcut.disabled) return;
     help.textContent = isReadOnlyReplica(current?.status) ? recordedHelp : liveHelp;
     dialog.showModal();
+    openedAt = document.defaultView.performance.now();
     shortcut.setAttribute('aria-expanded', 'true');
     back.focus({ preventScroll: true });
   });
@@ -220,6 +226,7 @@ export function createGarageDoorPanel({ document, onAction, blocked = () => fals
   const overview = createGarageFacade(document, false);
   document.getElementById('garage-facade-overview').append(overview.facade);
   const controls = createGarageFacade(document, true, node => {
+    if (document.defaultView.performance.now() - openedAt < OPENING_TAP_MS) return;
     // Resolve both identity and permission again at activation, including after polling.
     const latest = node.bay.side ? garageDoorLayout(current?.status).find(bay => bay.side === node.bay.side)?.device
       : garageDoorDevices(current?.status).find(device => device.id === node.bay.device?.id);

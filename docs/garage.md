@@ -90,6 +90,10 @@ the Opening label until its estimated duration ends, without requiring another
 sensor report. As with reported movement, an unsupported reversal is unavailable
 during this phase; the other door remains independently operable.
 
+Pressing the building opens a window with one button for each door; the building
+itself never moves a door. For the first 0.6 seconds the window ignores door
+buttons, so a double tap on the building cannot operate the door under it.
+
 Visible signed-in dashboards keep one bounded door-only watch on the active
 master. Admitted contact changes, command receipts and availability changes wake
 it immediately, updating both illustrations and their labels without waiting for

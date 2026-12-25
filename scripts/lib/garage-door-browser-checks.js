@@ -25,12 +25,15 @@ export async function checkGarageDoorBrowser({ evaluate, command, context, refre
   };
   const close = () => evaluate(`document.querySelector('#garage-doors-back')?.click();true`);
   const press = value => command('input.performActions', { context, actions: [{ type: 'key', id: 'garage-window-key', actions: [{ type: 'keyDown', value }, { type: 'keyUp', value }] }] });
+  // A door ignores taps for a moment after its window opens.
+  const openingTapEnded = () => evaluate('new Promise(resolve => setTimeout(() => resolve(true), 650))');
   const open = async () => {
     await evaluate(`document.querySelector('${trigger}').scrollIntoView({block:'center'});true`);
     await settle();
     await evaluate(`if(document.querySelector('${trigger}').getAttribute('aria-expanded')!=='true')document.querySelector('${trigger}').click();true`);
     await settle();
     assert.equal(await evaluate(`document.querySelector('${panel}').matches(':modal')`), true);
+    await openingTapEnded();
   };
   await evaluate(`(() => {const f=window.equipmentUiFixture;f.savedGarageDoorUi={
     devices:structuredClone(f.devices),status:structuredClone(f.status),now:f.now,calls:f.calls.slice(),
@@ -61,6 +64,13 @@ export async function checkGarageDoorBrowser({ evaluate, command, context, refre
       await close();
       await until(`!document.querySelector('${panel}').open`);
     }
+    // Both events run in one task, faster than any person can tap twice.
+    await evaluate(`document.querySelector('${overview}').click();document.querySelector('${action('door1')}').click();true`);
+    await settle();
+    assert.equal(await evaluate(`document.querySelector('${panel}').matches(':modal')`), true);
+    assert.equal(await evaluate('window.equipmentUiFixture.calls.length'), 0, 'A double tap on the building opens the window and never moves a door');
+    await close();
+    await until(`!document.querySelector('${panel}').open`);
     const folds = await evaluate("[...document.querySelectorAll('.controller-panels details')].map(node=>node.open)");
     await open();
     await evaluate(`document.querySelector('${panel}').close();document.querySelector('${overview}').click();document.querySelector('#garage-doors-back').focus();true`);
