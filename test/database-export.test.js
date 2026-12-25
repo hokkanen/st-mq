@@ -428,7 +428,7 @@ test('an invalid server destination preserves existing files and a changed desti
 });
 
 
-test('disconnect cancels backup work, cleans staging and releases the shared export slot', async t => {
+test('a closed download connection cancels backup work, cleans staging and releases the shared export slot', async t => {
   const { store, exportDirectory } = await fixture(t), events = [];
   const response = Object.assign(new EventEmitter(), { destroyed: false, headersSent: false,
     destroy() { this.destroyed = true; } });
@@ -443,15 +443,48 @@ test('disconnect cancels backup work, cleans staging and releases the shared exp
     }, { once: true }));
   };
   const exportDatabase = createDatabaseExport({ getDirectory: () => exportDirectory, onBackupEvent: event => events.push(event) });
-  const running = exportDatabase({ store, response, authorized: () => true, save: true });
+  const running = exportDatabase({ store, response, authorized: () => true });
   await copying;
   response.destroyed = true; response.emit('close');
   await running;
   assert.equal(aborted, true);
   assert.deepEqual(events.map(event => event.phase), ['start', 'cancelled']);
-  assert.deepEqual(readdirSync(exportDirectory), []);
+  assert.equal(existsSync(exportDirectory), false);
   assert.equal(response.listenerCount('close'), 0);
   store.backup = original;
   const saved = await exportDatabase({ store, response: { destroyed: false }, authorized: () => true, save: true });
   assert(existsSync(saved.path), 'the cancelled request no longer occupies the export slot');
+});
+
+test('an accepted server save finishes after its request is gone; shutdown stops it and joins the cleanup', async t => {
+  const { store, exportDirectory } = await fixture(t), events = [];
+  const connection = () => Object.assign(new EventEmitter(), { destroyed: false, headersSent: false,
+    destroy() { this.destroyed = true; } });
+  const original = store.backup.bind(store);
+  let started, release;
+  const copying = new Promise(resolve => { started = resolve; });
+  store.backup = async (path, options) => { started(); await new Promise(resolve => { release = resolve; }); return original(path, options); };
+  const exportDatabase = createDatabaseExport({ getDirectory: () => exportDirectory, onBackupEvent: event => events.push(event) });
+  const response = connection(), saving = exportDatabase({ store, response, authorized: () => true, save: true });
+  await copying;
+  response.destroyed = true; response.emit('close');
+  await assert.rejects(exportDatabase({ store, response: connection(), authorized: () => true, save: true }), { statusCode: 409 });
+  release();
+  const saved = await saving;
+  assert(existsSync(saved.path));
+  assert.deepEqual(events.map(event => event.phase), ['start', 'complete']);
+
+  events.length = 0;
+  let stopping;
+  const interrupted = new Promise(resolve => { stopping = resolve; });
+  store.backup = (path, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true }); stopping();
+  });
+  const refused = assert.rejects(exportDatabase({ store, response: connection(), authorized: () => true, save: true }));
+  await interrupted;
+  await exportDatabase.close();
+  assert.deepEqual(events.map(event => event.phase), ['start', 'cancelled']);
+  assert.deepEqual(readdirSync(exportDirectory), [saved.filename]);
+  await refused;
+  await assert.rejects(exportDatabase({ store, response: connection(), authorized: () => true }), { statusCode: 409 });
 });

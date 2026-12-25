@@ -39,7 +39,7 @@ export function bindDatabaseExport({ saveButton, downloadButton, message, progre
       if (progress) { progress.hidden = false; renderProgressBar(progress, work); }
       if (detail) {
         detail.hidden = false;
-        detail.textContent = [work.work, work.timing, 'Keep this page open until the export finishes.'].filter(Boolean).join(' · ');
+        detail.textContent = [work.work, work.timing, method === 'POST' ? 'The server continues if you leave this page. Backups shows the result.' : 'Keep this page open until the export finishes.'].filter(Boolean).join(' · ');
       }
     }
     updateProgress(true);
@@ -101,7 +101,9 @@ export function bindDatabaseExport({ saveButton, downloadButton, message, progre
       else if (current()) {
         message.classList.add('form-error');
         message.textContent = method === 'POST' && requested && !rejected
-          ? 'Save result was not confirmed. Check the export folder before saving another copy.'
+          ? 'The connection ended before the save was confirmed. An accepted save continues on the server: check Backups before saving another copy.'
+          : method === 'GET' && requested && !received && error.name === 'TypeError'
+          ? 'The connection ended while the server prepared the copy. For a large database, use Save local copy and then download it from the list.'
           : error.message || 'Database export failed. Please try again.';
       }
     } finally {

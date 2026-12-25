@@ -278,7 +278,7 @@ test('export preparation remains indeterminate with elapsed time and clears its 
   const work = view.saveButton.click();
   assert.equal(view.progress.hidden, false);
   assert.equal(view.progress.hasAttribute('value'), false);
-  assert.match(view.detail.textContent, /Elapsed.*Keep this page open/);
+  assert.match(view.detail.textContent, /Elapsed.*server continues if you leave this page/);
   assert.equal(view.intervals.size, 1);
   ready(Response.json({ filename, path })); await work;
   assert.equal(view.progress.hidden, true);
@@ -307,7 +307,7 @@ test('streaming bytes use the response length without buffering a second databas
 test('a lost server-save response reports uncertainty without claiming the copy failed', async () => {
   const view = fixture(async () => { throw new Error('Connection lost'); });
   await view.saveButton.click();
-  assert.match(view.message.textContent, /not confirmed.*Check the export folder/);
+  assert.match(view.message.textContent, /before the save was confirmed.*check Backups before saving another copy/);
   assert.equal(view.progress.hidden, true);
   assert.equal(view.intervals.size, 0);
 });

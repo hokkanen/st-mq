@@ -384,7 +384,7 @@ export function createWebAccess({ config: initialConfig, httpsManagerFactory = c
     async beginPairReset() {
       maintenance = true;
       await Promise.all([serverOptions.databaseVerification.close(), serverOptions.modelReconstruction?.close(),
-        serverOptions.backupInspection.close(), ...requests]);
+        serverOptions.backupInspection.close(), serverOptions.databaseExport.close?.(), ...requests]);
       // In-flight credential edits/revocations finish before the bounded snapshot.
       sessions.suspend();
     },
@@ -399,6 +399,7 @@ export function createWebAccess({ config: initialConfig, httpsManagerFactory = c
       await serverOptions.databaseVerification.close();
       await serverOptions.modelReconstruction?.close();
       await serverOptions.backupInspection.close();
+      await serverOptions.databaseExport.close?.();
       await Promise.all([...new Set([ingressServer, recovery?.server, lanHttp?.server, https?.server, ...draining.keys()])]
         .filter(Boolean).map(server => drain(server, true)));
     },

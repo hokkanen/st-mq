@@ -2470,7 +2470,9 @@ As an admin, open **Recording details → Backups → Export database**:
   bundles and the paired export repository. Changing it requires restart. Existing
   copies stay in their original locations. The success message gives the filename
   and the backup panel above it shows the folder. This action requires a writable
-  controller.
+  controller. An accepted save continues when the page is closed or the connection
+  ends, because copying and checking a large database can take longer than a browser
+  waits; **Backups** shows its progress and result. Stopping the application cancels it.
 - **Download database** transfers the available snapshot to the browser's computer,
   including from a slave with a readable snapshot. Supporting browsers prompt for
   a destination and stream directly to the selected file. **Database download
