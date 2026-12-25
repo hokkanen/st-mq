@@ -5,8 +5,11 @@ import { planRecoveryStart, RECOVERY_START_POLICY } from '../domain/recovery-sta
 import { createWriteScope } from '../storage/write-scope.js';
 
 const REFRESH_MS = 600_000;
-/** DHW start and stop registers, the only settings a timed hold outside a reduction owns. */
-const DHW_PRICE_HOLD_SETTINGS = Object.freeze(['0212', '0208']);
+/** When a timed DHW hold follows a recovery hold, the native lease outlasts the hold
+ * by this much. The controller update after the deadline then releases AUX and keeps
+ * the reduced DHW pair; restoring the native DHW start even briefly would begin
+ * heating the tank. A stopped controller still restores everything this much later. */
+const DHW_HOLD_HANDOVER_MS = 150_000;
 const copy = value => structuredClone(value);
 const time = value => typeof value === 'number' ? value : Date.parse(value);
 const failure = (code, message) => Object.assign(new Error(message), { code });
@@ -665,7 +668,9 @@ export class Executor {
       if (recoveryHoldUntil <= this.clock()) {
         await this.endRecoveryStart(decision.owner, 'recovery-hold-ended');
         return this.normal(this.clock(), phase,
-          { recoveryHoldActive: false, recoveryHoldUntil, recoveryCompressorOnly: false }, decision.commands);
+          { recoveryHoldActive: false, recoveryHoldUntil, recoveryCompressorOnly: false }, decision.commands,
+          // The hold can end while this update refreshes the relay.
+          { dhwPriceHoldUntil: decision.dhwHoldFollows === true ? this.clock() + DHW_HOLD_HANDOVER_MS : null });
       }
       if (decision.recoveryCompressorOnly !== true && this.state.recoveryAuxReleasedAt == null) {
         this.state.recoveryAuxReleasedAt = this.clock();
@@ -677,7 +682,8 @@ export class Executor {
       const recoveryStart = writable ? await this.recoveryStartRequest(decision.owner, phaseReadiness, recoveryHoldUntil) : null;
       const native = writable
         ? await this.h66.setPhase({ phase, compressorOnly: recoveryCompressorOnly,
-          holdDhwReduced: true, recoveryStart: recoveryStart?.request ?? null, now: this.clock(), expiresAt: recoveryHoldUntil })
+          holdDhwReduced: true, recoveryStart: recoveryStart?.request ?? null, now: this.clock(),
+          expiresAt: recoveryHoldUntil + (decision.dhwHoldFollows === true ? DHW_HOLD_HANDOVER_MS : 0) })
         : { status: 'unavailable', reason: 'native-settings-unavailable' };
       if (recoveryStart?.plan) await this.recordRecoveryStart(decision.owner, recoveryStart, native.recoveryStart, recoveryHoldUntil);
       this.state.phase = phase; await this.releaseTariff(); this.state.expiresAt = recoveryHoldUntil;
@@ -789,7 +795,7 @@ export class Executor {
   }
   async normal(now, phase = 'normal', detail = {}, commands = [], { dhwPriceHoldUntil = null } = {}) {
     // A timed DHW hold keeps only its own reduced DHW thresholds; any
-    // other native ownership is restored first. The hold renews its bounded
+    // other native ownership is returned with it. The hold renews its bounded
     // lease each update and lapses to native thresholds if updates stop.
     // Readiness is read at dispatch time, like the other phases: a periodic
     // report that arrived after the tick captured its time is current evidence,
@@ -797,8 +803,9 @@ export class Executor {
     const native0 = this.h66?.status(this.clock());
     const holdDhw = Number.isFinite(dhwPriceHoldUntil) && native0?.controlsReady === true
       && native0.writesEnabled === true && native0.restorationPending !== true;
-    const owned = Object.keys(native0?.obligations ?? {}).filter(index => !holdDhw || !DHW_PRICE_HOLD_SETTINGS.includes(index));
-    if (this.state.legacyOutstanding || owned.length) {
+    // The hold itself returns ROOM and AUX, so it never needs a full restoration.
+    const owned = !holdDhw && Object.keys(native0?.obligations ?? {}).length > 0;
+    if (this.state.legacyOutstanding || owned) {
       const restored = await this.restoreInternal({ now, phase, reason: phase, detail, preserveManualDhwr: true });
       if (restored.restorationPending || !commands.includes('circulation') && !holdDhw) return restored;
     }

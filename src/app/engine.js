@@ -1913,6 +1913,9 @@ export class Engine {
       || decision.phase === 'recovery' && !decision.recoveryHoldActive) && !forceNormal && !override && !holdManualSettings
       && this.control.dhwPriceHold === true && this.automation.features.home.enabled
       ? dhwPriceHold({ now, prices: outlook.prices }) : { active: false, reason: 'not-applicable' };
+    // The recovery hold hands its reduced DHW pair to a timed hold that applies at its end.
+    if (decision.phase === 'recovery' && decision.recoveryHoldActive) decision.dhwHoldFollows = this.control.dhwPriceHold === true
+      && this.automation.features.home.enabled && dhwPriceHold({ now: decision.recoveryHoldUntil, prices: outlook.prices }).active;
     const lastPulseAt = this.store.getState(`dhwr:${input}`)?.lastPulseAt;
     // A new pulse holds tariff reduction until circulation finishes. Let the
     // pending economic search decide first; an already running pulse keeps its

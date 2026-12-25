@@ -220,6 +220,47 @@ test('thermal recovery after its own hold can keep only the reduced DHW pair whi
   assert.deepEqual(r.h66.status().obligations,{});
 });
 
+test('a DHW hold that follows the recovery hold takes over without returning the native DHW start in between',async t=>{
+  const r=rig(t);
+  await r.run('reduction');
+  const active={recoveryHoldActive:true,recoveryCompressorOnly:true,owner:'synthetic-cycle',dhwHoldFollows:true};
+  const first=await r.run('recovery',1800000,active);
+  const writes=r.log.length;
+  // The native lease ends between two controller updates.
+  r.advance(3600000);await r.h66.reconcile({now:r.now});
+  assert.equal(r.now,first.recoveryHoldUntil);
+  r.advance(45000);
+  await r.run('recovery',1800000,{recoveryHoldActive:false,recoveryCompressorOnly:false,owner:'synthetic-cycle',
+    dhwPriceHold:{active:true,reason:'outside-service-hours'}});
+  assert.deepEqual(r.log.slice(writes).filter(row=>row.native).map(({native,value})=>[native,value]),[['2201',1]],
+    'A native DHW start restored even briefly would begin heating the tank');
+  assert.deepEqual(r.values,{'0203':19,'0212':45,'0208':50,'2201':1});
+  assert.deepEqual(Object.keys(r.h66.status().obligations).sort(),['0208','0212']);
+});
+
+test('a recovery hold that ends while the relay is refreshed still hands over its reduced DHW pair',async t=>{
+  let r;
+  r=rig(t,{publishLegacy:async()=>{r.advance(1000);return {status:'mqtt',sent:true,actual:null};}});
+  await r.run('reduction');
+  const active={recoveryHoldActive:true,recoveryCompressorOnly:true,owner:'synthetic-cycle',dhwHoldFollows:true};
+  const first=await r.run('recovery',1800000,active);
+  const writes=r.log.length;
+  r.advance(first.recoveryHoldUntil-r.now-300);
+  await r.run('recovery',1800000,active);
+  assert.ok(r.now>first.recoveryHoldUntil);
+  assert.deepEqual(r.log.slice(writes).filter(row=>row.native).map(({native,value})=>[native,value]),[['2201',1]]);
+  assert.deepEqual(r.values,{'0203':19,'0212':45,'0208':50,'2201':1});
+});
+
+test('a stopped controller still returns every native setting shortly after a recovery hold that a DHW hold follows',async t=>{
+  const r=rig(t);
+  await r.run('reduction');
+  await r.run('recovery',1800000,{recoveryHoldActive:true,recoveryCompressorOnly:true,owner:'synthetic-cycle',dhwHoldFollows:true});
+  r.advance(3600000+3*60000);await r.h66.reconcile({now:r.now});
+  assert.deepEqual(r.values,{'0203':19,'0212':47,'0208':62,'2201':1});
+  assert.deepEqual(r.h66.status().obligations,{});
+});
+
 const nightHold={dhwPriceHold:{active:true,reason:'outside-service-hours'}};
 
 test('the reduced ROOM report of a new reduction is not a panel change after an earlier recovery start',async t=>{

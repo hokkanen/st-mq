@@ -257,6 +257,20 @@ test(`new automatic circulation respects the accepted reduction in ${secondsUnti
   assert.equal(r.engine.cycles.active().plan.schedule.reductionStart, plan.schedule.reductionStart);
 });
 
+for (const [start, follows] of [['2026-09-07T21:00Z', true], ['2026-09-07T09:00Z', false]])
+test(`a recovery hold ${follows ? 'at night' : 'in service hours'} ${follows ? 'keeps' : 'returns'} the reduced hot water at its end`, async t => {
+  const r = setup(t, { initialAt: Date.parse(start) }); r.plan();
+  const native = r.native();
+  r.engine.tick(); await r.settle();
+  assert.equal(r.engine.status().decision.phase, 'reduction');
+  r.advance(900_000);
+  for (const [register, value] of Object.entries(native.values)) native.receive(register, value);
+  r.engine.tick(); await r.settle();
+  const { decision } = r.engine.status();
+  assert.deepEqual([decision.phase, decision.recoveryHoldActive, decision.dhwHoldFollows], ['recovery', true, follows]);
+  assert.equal(native.h66.status().expiresAt - r.engine.executor.status().recoveryHoldUntil, follows ? 150_000 : 0);
+});
+
 test('controller execution errors retain safe dispatch codes without exposing raw error messages', async t => {
   for (const code of ['MQTT_STORAGE_FAILED', 'MQTT_STORAGE_PENDING', 'unrecognized-private-code']) {
     const r = setup(t); r.plan();

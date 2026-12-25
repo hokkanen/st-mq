@@ -921,6 +921,9 @@ the AUX restriction while retaining the timed hot-water hold.
 
 At the original deadline, the controller requests restoration of normal DHW and
 operating-mode settings; [timed hot water](#timed-hot-water) can keep DHW reduced.
+When timed hot water applies at that deadline, the native lease lasts 2.5 minutes
+longer so the reduced pair carries over without a brief native DHW start; a
+stopped controller then restores every setting at the end of that lease.
 Scheduled DHWR can resume when restoration and the
 ordinary circulation checks allow it, including while thermal recovery assessment
 continues. The deadline does not restart on each controller update. Restoration
