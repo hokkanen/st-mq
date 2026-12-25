@@ -682,6 +682,11 @@ requires the current authorized connection, but can remove that exact profile
 when the old transaction is no longer confirmed. A missing profile ID is rejected;
 ST-MQ never turns an incomplete cleanup instruction into a clear-all request.
 
+An unconfirmed install or release of that profile is repeated with the same ID
+after 30 seconds and two minutes, then every ten minutes until it is confirmed or
+no longer needed. The wait survives restart, so an outage of any length cannot
+leave a failed command blocking later charging or the next connection.
+
 An ordinary schedule query rejected by a transient admission gate, timeout or
 unavailable transport does not erase an already confirmed profile. The controller
 first rereads the native connection, transaction and instructions; only unchanged

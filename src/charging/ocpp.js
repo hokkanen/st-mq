@@ -10,6 +10,9 @@ import { createControlAttempt } from '../storage/control-attempt.js';
 
 const KIND = 'ocpp-tx-pause', MAX_PAUSE_MS = 48 * 3600_000;
 const MAX_ATTEMPTS = 3, MAX_AGE_MS = 60_000;
+// Wait after each unconfirmed attempt. The last one repeats, so a command that
+// failed during an outage is tried again instead of blocking control for good.
+const RETRY_DELAYS_MS = [30_000, 120_000, 10 * 60_000];
 const MAX_IDENTIFICATION_PAUSE_MS = 5 * 60_000;
 const STATUSES = ['Available', 'Preparing', 'Charging', 'SuspendedEV', 'SuspendedEVSE', 'Finishing', 'Reserved', 'Unavailable', 'Faulted'];
 const clone = value => structuredClone(value);
@@ -451,7 +454,7 @@ function validState(state, scope) {
 const REASONS = {
   'read-failed': 'The native charger state is unavailable.', 'composite-unavailable': 'The charger did not provide a usable native schedule envelope.',
   'profile-rejected': 'The charger rejected the native profile command.', 'control-revoked': 'Native charging authority or the connection changed.',
-  'invalid-plan': 'The proposed native charging pause is not valid.', 'retry-limit': 'The native command remains unconfirmed after three attempts.',
+  'invalid-plan': 'The proposed native charging pause is not valid.', 'retry-limit': 'The native command remains unconfirmed after three attempts. It is tried again every 10 minutes.',
   'command-failed': 'The native charger command is unconfirmed.', 'storage-failed': 'Charging intent could not be saved.',
   'readback-failed': 'The charger confirmation could not be read.',
   'readback-mismatch': 'The charger readback did not match the requested instruction.',
@@ -827,11 +830,13 @@ export function createOcppChargingController({ adapter, initialState = null, sav
     try {
     let pending = state.pending;
     if (!pending || !canWrite(current) || pending.action === 'clear' && waitForIdentificationAdmission()) throw fail('control-revoked');
-    if (pending.nextAttemptAt > clock()) return false;
+    if (pending.nextAttemptAt > clock()) {
+      if (!pending.accepted && pending.attempts >= MAX_ATTEMPTS) throw fail('retry-limit');
+      return false;
+    }
     if (!pending.accepted) {
-      if (pending.attempts >= MAX_ATTEMPTS) throw fail('retry-limit');
-      const attempts = pending.attempts + 1;
-      await commit({ pending: { ...pending, attempts, nextAttemptAt: clock() + (attempts === 1 ? 30_000 : 120_000) } }, attempt);
+      const attempts = Math.min(MAX_ATTEMPTS, pending.attempts + 1);
+      await commit({ pending: { ...pending, attempts, nextAttemptAt: clock() + RETRY_DELAYS_MS[attempts - 1] } }, attempt);
       if (!canWrite(current)) throw fail('control-revoked');
       const options = { signal, attempt, guard: () => canWrite(current)
         && (pending.action !== 'clear' || !waitForIdentificationAdmission())

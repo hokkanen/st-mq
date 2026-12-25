@@ -759,6 +759,28 @@ test('lost install acknowledgement retries identical ID and body with a fixed at
   assert.equal(f.controller.status().errorCode, 'retry-limit'); assert.equal(f.stored.pending.attempts, 3);
 });
 
+test('a native release that failed three times is tried again after the outage and cannot block a later connection', async t => {
+  const f = fixture(); t.after(() => f.controller.close());
+  await f.controller.update({ enabled: true, plan: plan(START + 60 * MINUTE) });
+  const chargeNow = { connectedAt: f.controller.status().session.connectedAt, requestedAt: f.now };
+  const clears = () => f.calls.filter(row => row.action === 'ClearChargingProfile').length;
+  f.intercept((action, _payload, _options, result) => {
+    if (action === 'ClearChargingProfile') throw Object.assign(new Error('synthetic timeout'), { code: 'ocpp-request-timeout' });
+    return result();
+  });
+  for (let i = 0; i < 3; i++) { await f.controller.update({ chargeNow }); f.advance(121_000); }
+  assert.equal((await f.controller.update({ chargeNow })).errorCode, 'retry-limit');
+  assert.equal(clears(), 3, 'The failing command is not repeated on every update');
+  const saved = f.stored, restored = fixture({ initialState: saved }); t.after(() => restored.controller.close());
+  restored.advance(5 * MINUTE);
+  assert.equal((await restored.controller.update({ enabled: true, plan: plan(START + 60 * MINUTE) })).errorCode, 'retry-limit',
+    'A restart keeps the same waiting time');
+  f.intercept(null); f.advance(8 * MINUTE);
+  const released = await f.controller.update({ chargeNow });
+  assert.equal(released.phase, 'released'); assert.equal(released.pending, null); assert.equal(released.owned, null);
+  assert.equal(clears(), 4); assert.equal(f.profiles.size, 0);
+});
+
 test('accepted install with failed composite readback retries the read without repeating the write', async () => {
   const f = fixture(); let fail = true;
   f.intercept((action, payload, options, result) => { if (action === 'GetCompositeSchedule' && fail) throw Error('lost composite'); return result(); });
