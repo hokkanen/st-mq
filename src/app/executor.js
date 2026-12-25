@@ -669,8 +669,10 @@ export class Executor {
         await this.endRecoveryStart(decision.owner, 'recovery-hold-ended');
         return this.normal(this.clock(), phase,
           { recoveryHoldActive: false, recoveryHoldUntil, recoveryCompressorOnly: false }, decision.commands,
-          // The hold can end while this update refreshes the relay.
-          { dhwPriceHoldUntil: decision.dhwHoldFollows === true ? this.clock() + DHW_HOLD_HANDOVER_MS : null });
+          // The hold can end while this update refreshes the relay. An older
+          // decision cannot continue it.
+          { dhwPriceHoldUntil: decision.dhwHoldFollows === true && this.clock() - now < DHW_HOLD_HANDOVER_MS
+            && this.clock() < recoveryHoldUntil + DHW_HOLD_HANDOVER_MS ? recoveryHoldUntil + DHW_HOLD_HANDOVER_MS : null });
       }
       if (decision.recoveryCompressorOnly !== true && this.state.recoveryAuxReleasedAt == null) {
         this.state.recoveryAuxReleasedAt = this.clock();
