@@ -45,9 +45,9 @@ function fixture(t) {
     if (state.failAfterSave) throw new Error('synthetic-network-timeout-after-save');
     return { ok: true, json: async () => ({ result: 'ok', data: {} }) };
   };
-  const create = () => createConfigurationSource({ env: { STMQ_ADDON: '1', SUPERVISOR_TOKEN: 'synthetic-supervisor-token' }, cwd: directory, paths,
-    fetchImpl, buildConfig: (options, configuration) => ({ options, configuration }) });
-  return { paths, state, defaults, schema, source: create(), create,
+  const create = (dependencies = {}) => createConfigurationSource({ ...dependencies, env: { STMQ_ADDON: '1', SUPERVISOR_TOKEN: 'synthetic-supervisor-token' }, cwd: directory, paths,
+    fetchImpl: dependencies.fetchImpl ?? fetchImpl, buildConfig: (options, configuration) => ({ options, configuration }) });
+  return { paths, state, defaults, schema, source: create(), create, fetchImpl,
     upload: options => writeFileSync(paths.importPath, JSON.stringify(options)),
     posts: () => state.requests.filter(request => request.method === 'POST').length };
 }
@@ -410,6 +410,28 @@ test('startup can use Supervisor export during outage only if no pending import 
   f.upload({ mqtt: { user: 'synthetic-imported-user' } });
   await assert.rejects(f.source.prepare({ startup: true }), /could not be reached/);
   assert.equal(existsSync(f.paths.importPath), true);
+});
+
+test('startup waits for a Supervisor that is not answering yet, but not for a refusal or an ordinary review', async t => {
+  const f = fixture(t), startupWait = { timeoutMs: 60_000, retryMs: 1 };
+  f.state.current.mqtt.user = '!secret fixture-user'; f.state.secretValues['fixture-user'] = 'synthetic-resolved-user';
+  let attempts = 0;
+  const early = [() => { throw new Error('synthetic-connection-refused'); },
+    () => ({ ok: false, status: 503, json: async () => ({ result: 'error' }) }),
+    () => ({ ok: false, status: 502, json: async () => JSON.parse('<html>') }), null,
+    () => { throw new Error('synthetic-timeout'); }];
+  const fetchImpl = async (...args) => early[attempts++]?.() ?? f.fetchImpl(...args);
+  const { config } = await f.create({ fetchImpl, startupWait }).prepare({ startup: true });
+  assert.equal(attempts, 6);
+  assert.equal(config.options.mqtt.user, 'synthetic-resolved-user');
+
+  for (const [startup, response] of [[true, () => ({ ok: false, status: 403, json: async () => ({ result: 'error' }) })],
+    [false, () => { throw new Error('synthetic-connection-refused'); }]]) {
+    let requests = 0;
+    f.upload({ controller: { max_drop_c: 0.8 } });
+    await assert.rejects(f.create({ startupWait, fetchImpl: async () => { requests++; return response(); } }).prepare({ startup }), /could not/);
+    assert.equal(requests, 1);
+  }
 });
 
 test('malformed and symbolic-link uploads fail without exposing their content', async t => {

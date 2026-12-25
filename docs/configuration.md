@@ -314,6 +314,8 @@ configuration recovery screen. It does not open the recording database, connect
 to equipment or start control. The screen explains the failure, identifies the
 configuration source and lets you check corrected settings before restarting.
 Database and other runtime failures are not configuration recovery cases.
+A Home Assistant Supervisor that does not answer yet, as after a power cut, is
+retried for up to two minutes before recovery opens.
 
 In Home Assistant, start the app explicitly after deployment and open
 the installed `st-mq` app's **Open Web UI** action. Recovery accepts only Home

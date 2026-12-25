@@ -170,6 +170,8 @@ changes from published 0.9.5.
   cut, waits up to two minutes for it instead of locking itself into protected
   recovery. A master also waits up to two minutes for its local MQTT broker, and
   then checks the other computer before it resumes control.
+- The Home Assistant app waits up to two minutes for a Supervisor that is not
+  answering yet, instead of staying in configuration recovery without control.
 - The price-timed hot-water hold no longer flaps. A heat-pump report that
   arrived while a control update was running made the pump look not ready, so
   the hold was restored and reapplied every few minutes.

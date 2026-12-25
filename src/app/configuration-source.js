@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import { homeAssistantOptions } from './homeassistant-options.js';
 import { configurationSourceChanges } from './configuration-preview.js';
 
@@ -239,7 +240,7 @@ function containsReferences(options) {
 // The callbacks separate validation, persistence and application so main can
 // reject startup-only changes and restore equipment before saving an import.
 export function createConfigurationSource({ env, cwd, buildConfig, paths = configurationPaths(env, cwd),
-  fetchImpl = (...args) => fetch(...args) }) {
+  fetchImpl = (...args) => fetch(...args), startupWait = { timeoutMs: 0, retryMs: 2_000 } }) {
   const environment = { ...env }, addon = env.STMQ_ADDON === '1';
   let slug = null, supervisorIngressPort;
   // Reference mount used by Advanced SSH & Web Terminal. The official Terminal
@@ -249,6 +250,18 @@ export function createConfigurationSource({ env, cwd, buildConfig, paths = confi
     privatePath: paths.privatePath, importPath: paths.importPath, receiptPath: paths.receiptPath,
     privateFileRole: addon ? 'startup-fallback' : 'permanent-overrides',
     externalImportPath: slug ? `/addon_configs/${slug}/secrets.json` : null });
+  // Supervisor can be busy or restarting while it starts this app, as after a
+  // power cut. Only an unanswered read is repeated, before startup gives up.
+  async function supervisorRead(endpoint, deadline) {
+    for (;;) {
+      try { return await supervisor('GET', endpoint); }
+      catch (error) {
+        if (!error.supervisorUnavailable || performance.now() >= deadline) throw error;
+        await delay(startupWait.retryMs);
+      }
+    }
+  }
+  const unavailable = message => Object.assign(new Error(message), { supervisorUnavailable: true });
   async function supervisor(method, endpoint, body) {
     if (!environment.SUPERVISOR_TOKEN) throw new Error('Supervisor authentication is unavailable.');
     let response;
@@ -256,21 +269,22 @@ export function createConfigurationSource({ env, cwd, buildConfig, paths = confi
       response = await fetchImpl(`http://supervisor/addons/self/${endpoint}`, { method,
         headers: { Authorization: `Bearer ${environment.SUPERVISOR_TOKEN}`, 'Content-Type': 'application/json' },
         ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(10000), redirect: 'error' });
-    } catch { throw new Error('The Home Assistant Supervisor could not be reached.'); }
+    } catch { throw unavailable('The Home Assistant Supervisor could not be reached.'); }
     let result;
-    try { result = await response.json(); } catch { throw new Error('Supervisor returned an invalid configuration response.'); }
+    try { result = await response.json(); } catch { throw unavailable('Supervisor returned an invalid configuration response.'); }
+    if (response.status >= 500) throw unavailable('The Home Assistant Supervisor is not ready.');
     if (!response.ok || result.result !== 'ok') throw new Error(`Supervisor could not ${method === 'POST' ? 'save' : 'read'} the configuration.`);
     return result.data;
   }
-  async function supervisorInfo() {
-    const info = await supervisor('GET', 'info');
+  async function supervisorInfo(deadline = 0) {
+    const info = await supervisorRead('info', deadline);
     if (!object(info)) throw new Error('Supervisor did not return this app’s information.');
     if (typeof info.slug === 'string' && /^[a-zA-Z0-9_-]+$/.test(info.slug)) slug = info.slug;
     supervisorIngressPort = info.ingress_port;
     return info;
   }
-  async function currentOptions() {
-    const info = await supervisorInfo();
+  async function currentOptions(deadline) {
+    const info = await supervisorInfo(deadline);
     if (!object(info?.options)) throw new Error('Supervisor did not return this app’s settings.');
     // A replacement must be able to preserve invalid saved fields without
     // interpreting them. Validation still precedes every use as configuration.
@@ -301,7 +315,8 @@ export function createConfigurationSource({ env, cwd, buildConfig, paths = confi
       if (replacement && !file) throw new Error('Upload a current secrets.json file before reviewing replacement of Home Assistant settings.');
       let current;
       supervisorIngressPort = undefined;
-      try { current = await currentOptions(); }
+      const deadline = startup ? performance.now() + startupWait.timeoutMs : 0;
+      try { current = await currentOptions(deadline); }
       catch (error) {
         if (!startup || file) throw error;
         current = privateOptions(paths.privatePath, Boolean(environment.STMQ_CONFIG));
@@ -342,7 +357,7 @@ export function createConfigurationSource({ env, cwd, buildConfig, paths = confi
       const options = homeAssistantOptions(mergeOptions(defaults.options, input), defaults.schema);
       let resolvedCurrent = current;
       if (!(replacement && !saved) && containsReferences(current)) {
-        resolvedCurrent = await supervisor('GET', 'options/config');
+        resolvedCurrent = await supervisorRead('options/config', deadline);
         fromSource('home-assistant-options', () => {
           validateOptionFields(resolvedCurrent, defaults.schema);
           validateHomeAssistantValues(resolvedCurrent);

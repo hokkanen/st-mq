@@ -591,9 +591,11 @@ export async function start({ config = loadConfig(), readConfig = configurationR
   }
 }
 
+const SUPERVISOR_STARTUP_WAIT = { timeoutMs: 120_000, retryMs: 2_000 };
+
 // Only configuration preparation failures enter recovery. Once runtime startup
 // begins, storage, authority and equipment failures retain their normal handling.
-export async function launch({ env = process.env, cwd = process.cwd(), source = configurationLoader(env, cwd),
+export async function launch({ env = process.env, cwd = process.cwd(), source = configurationLoader(env, cwd, { startupWait: SUPERVISOR_STARTUP_WAIT }),
   installSignalHandlers = true, ...runtimeOptions } = {}) {
   let transaction;
   try {
