@@ -37,6 +37,32 @@ const ocppReadinessHelp = 'The other computer is not ready to accept the local c
 const startupProblem = view => view?.role === 'protected' && ['activation_failed', 'vip_release_failed'].includes(view.reason);
 const databaseIssues = new Set(['database_schema_mismatch', 'database_schema_invalid', 'database_algorithm_mismatch',
   'database_state_incompatible', 'database_integrity_failed', 'database_journal_invalid']);
+const working = view => view?.busy === true || view?.uiOperation?.state === 'running';
+/** The saved handover marker survives a handover that failed or was interrupted.
+ * Only a busy computer, or a master still handing over, is changing roles now. */
+const handoverStopped = view => Boolean(view?.transition) && !working(view) && (view.role === 'protected'
+  || view.role === 'slave' && !(view.peer?.reachable === true && view.peer.role === 'master' && view.peer.transition));
+const noMaster = view => ['slave', 'protected'].includes(view?.role) && !view.bootstrapPending && !working(view)
+  && view.peer?.reachable === true && ['slave', 'protected'].includes(view.peer.role)
+  && (!view.transition || handoverStopped(view));
+/** What to do when a role change or start ended without a confirmed master. */
+function unfinishedRoleHelp(view) {
+  const unfinished = handoverStopped(view), peer = view.peer ?? {};
+  if (noMaster(view)) {
+    const other = view.role === 'slave' && peer.role === 'protected' && (unfinished || peer.reason === 'interrupted_handover');
+    return `${unfinished || other ? 'The handover did not finish, and no' : 'No'} computer is controlling the home. ${unfinished && view.role === 'protected'
+      ? 'This computer has the latest history. Promote it to master below, then try the handover again later.'
+      : other ? 'The other computer has the latest history. Open its dashboard and promote it to master. Promote this computer only if that is not possible.'
+        : 'Promote one of the two computers to master, normally the one that was master last because it has the latest history.'}`;
+  }
+  if (view.role !== 'protected') return '';
+  if (unfinished) return peer.reachable === true && peer.role === 'master'
+    ? 'The handover finished on the other computer, which is now master. On that computer, open Review history, check this computer and resume mirroring.'
+    : 'The handover did not finish, and the other computer cannot be reached. Check whether it is controlling the home. If it is not, promote this computer to master below.';
+  if (view.reason === 'startup_authority_unconfirmed' && peer.role !== 'master')
+    return 'This computer was master, but the other computer did not confirm at startup that it was not controlling the home. Check the other computer, then promote one of them to master.';
+  return '';
+}
 export const pairIssueCode = view => (view?.uiOperation?.state === 'error' ? view.uiOperation.errorCode : null)
   ?? view?.error ?? view?.vip?.error ?? view?.mqttFrontend?.error ?? view?.sync?.error ?? view?.recovery?.error
   ?? (view?.role === 'master' && view?.peer?.reachable === true ? view.peer.sync?.error : null);
@@ -169,19 +195,21 @@ const phaseText = {
 /** Public status only: arbitrary peer errors, paths and configuration never become display text. */
 export function pairDisplay(view, { now = Date.now(), formatTime = at => new Date(at).toISOString() } = {}) {
   if (!view) return null;
-  const state = view.transition ? 'transition' : ['master', 'slave', 'protected'].includes(view.role) ? view.role : 'unknown';
+  const state = view.transition && !handoverStopped(view) ? 'transition' : ['master', 'slave', 'protected'].includes(view.role) ? view.role : 'unknown';
   const issue = pairIssueHelp(view);
   // A peer check or snapshot failure must not replace the local master's role
   // and readiness with a diagnosis of the other computer's database.
   const localDatabaseCode = view.error ?? view.sync?.error ?? view.vip?.error;
   const localDatabaseIssue = !(view.role === 'master' && view.canControl === true) && databaseIssues.has(localDatabaseCode)
     ? pairIssueHelp({ error: localDatabaseCode }) : '';
+  const unfinished = unfinishedRoleHelp(view), uncontrolled = noMaster(view);
   const resetFailed = view.uiOperation?.action === 'reset' && view.uiOperation.state === 'error';
   const resetInterrupted = ['pairing_reset_pending', 'pairing_reset_failed'].includes(view.reason);
   const summary = resetFailed && issue ? issue : localDatabaseIssue || (resetInterrupted
     ? 'The previous pairing reset did not finish. This computer cannot control equipment. Review Reset pairing below and retry the same choice; a discard may already have removed some active history.'
     : startupProblem(view)
     ? `${issue} Local history is preserved. After correcting the setup, retry promotion below; the other computer can stay offline.`
+    : unfinished ? unfinished
     : state === 'protected' && view.error === 'snapshot_failed' ? issue
     : state === 'protected' ? 'Local history is preserved. Incoming mirroring is blocked so another computer cannot overwrite it. Inspect this history before choosing recovery or promotion.'
     : state === 'transition' ? 'A role change is in progress. Wait for its confirmed result before starting another action.'
@@ -280,7 +308,7 @@ export function pairDisplay(view, { now = Date.now(), formatTime = at => new Dat
   const operationFailed = view.uiOperation?.state === 'error';
   const error = Boolean(operationFailed || resetInterrupted || view.error || recovery.error || recovery.state === 'error' || vip.error || frontend?.error || syncFailed);
   const roleTone = state === 'transition' ? 'progress'
-    : state === 'protected' || state === 'unknown' || (state === 'master' && view.canControl !== true) ? 'attention' : 'neutral';
+    : state === 'protected' || state === 'unknown' || uncontrolled || (state === 'master' && view.canControl !== true) ? 'attention' : 'neutral';
   const peerTone = peer.reachable === false || peerProtected || peerAlsoMaster || (peer.reachable === true && !['master', 'slave'].includes(peer.role)) ? 'attention' : 'neutral';
   const brokerTone = vip.error || frontend?.error ? 'attention' : state === 'transition' ? 'progress'
     : state === 'master' && !(vip.owned === true && vip.ready === true && listenerReady) ? 'attention' : 'neutral';
@@ -292,6 +320,7 @@ export function pairDisplay(view, { now = Date.now(), formatTime = at => new Dat
   const tone = error || [roleTone, peerTone, brokerTone, syncTone, recoveryTone].includes('attention') ? 'attention'
     : phase || syncTone === 'progress' || recoveryTone === 'progress' ? 'progress' : 'neutral';
   const currentIssue = resetFailed || resetInterrupted ? 'Pairing reset needs attention · open details before retrying.'
+    : uncontrolled ? 'No computer is controlling the home · open details and promote one computer to master.'
     : (view.error || operationFailed) && issue ? issue
     : startupProblem(view) ? 'Master startup needs attention · open details for the next step.'
     : state === 'protected' ? 'Local history is preserved · open details to choose the next step.'
@@ -325,7 +354,7 @@ export function pairDisplay(view, { now = Date.now(), formatTime = at => new Dat
 /** Explain the next step using confirmed server capabilities, never a local click alone. */
 export function pairActionHelp(view) {
   const recovery = view?.recovery?.state;
-  const locked = view?.transition || view?.busy || view?.uiOperation?.state === 'running';
+  const locked = view?.transition && !handoverStopped(view) || view?.busy || view?.uiOperation?.state === 'running';
   const wait = locked ? 'Wait for the current operation to finish.' : null;
   const checked = checkedPreview(view);
   return {

@@ -633,7 +633,7 @@ test('the compact status separates master connectivity from slave snapshot verif
   assert.equal(complete.phase, '', 'a completed operation must not keep showing its old progress');
   assert.match(complete.attention, /Recovery complete/);
   assert.match(pairDisplay(standby({ role: 'protected' })).syncStat, /blocked/);
-  assert.match(pairDisplay(standby({ sync: { state: 'error' } })).attention, /no verified snapshot is available yet/);
+  assert.match(pairDisplay(standby({ peer: { reachable: true, role: 'master' }, sync: { state: 'error' } })).attention, /no verified snapshot is available yet/);
 });
 
 test('normal pairing and informational comparisons stay neutral while current operations show progress', () => {
@@ -1500,6 +1500,32 @@ test('a synchronous receipt transport failure cannot prevent later automatic con
   } });
   await actions.update(primary()); assert(actions.snapshot().pending);
   await actions.update(primary()); assert.equal(actions.snapshot().pending, null); assert.equal(reads, 2);
+});
+
+test('an interrupted handover says that nothing controls the home and which computer to promote', () => {
+  const marker = phase => ({ kind: 'handover', phase });
+  const failed = standby({ role: 'protected', reason: 'interrupted_handover', transition: marker('stopping'),
+    peer: { reachable: true, role: 'slave', transition: marker('prepared') } });
+  const display = pairDisplay(failed);
+  assert.equal(display.state, 'protected');
+  assert.match(display.summary, /No|no computer is controlling the home/);
+  assert.match(display.summary, /This computer has the latest history\. Promote it to master below/);
+  assert.match(display.attention, /No computer is controlling the home/);
+  const receiver = pairDisplay(standby({ transition: marker('staged'),
+    peer: { reachable: true, role: 'protected', reason: 'interrupted_handover', transition: marker('stopping') } }));
+  assert.equal(receiver.state, 'slave'); assert.equal(receiver.tone, 'attention');
+  assert.match(receiver.summary, /The other computer has the latest history/);
+  assert.match(pairDisplay({ ...failed, peer: { reachable: true, role: 'master' } }).summary, /finished on the other computer.*resume mirroring/);
+  assert.match(pairDisplay({ ...failed, peer: { reachable: false } }).summary, /cannot be reached.*promote this computer/);
+  assert.match(pairDisplay(standby({ role: 'protected', reason: 'startup_authority_unconfirmed', peer: { reachable: false } })).summary, /did not confirm at startup/);
+  assert.match(pairDisplay(standby({ peer: { reachable: true, role: 'slave' } })).summary, /^No computer is controlling the home/);
+  // Running role changes, a normal pair and first setup make no such claim.
+  for (const view of [{ ...failed, busy: true }, { ...failed, uiOperation: { state: 'running' } },
+    standby({ transition: marker('prepared'), peer: { reachable: true, role: 'master', transition: marker('stopping') } })])
+    assert.equal(pairDisplay(view).state, 'transition');
+  for (const view of [standby({ peer: { reachable: true, role: 'master' } }), standby({ peer: { reachable: false } }),
+    standby({ bootstrapPending: true, peer: { reachable: true, role: 'slave' } }), primary({ peer: { reachable: true, role: 'slave' } })])
+    assert.doesNotMatch(`${pairDisplay(view).summary} ${pairDisplay(view).attention}`, /[Nn]o computer is controlling/);
 });
 
 test('a retained handover marker permits explicitly admitted recovery promotion but never bypasses an active operation', async () => {
