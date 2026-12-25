@@ -2,6 +2,9 @@ import moment from 'moment-timezone';
 import { Recorder } from '../storage/recorder.js';
 const HOUR = 3_600_000;
 const KEY = 'shelly:caravan-energy:v2';
+// Pushed and polled totals can arrive milliseconds apart, while the meter raises
+// its total in steps. Dividing one step, or none, by such a gap is not a power.
+const MIN_INTERVAL_MS = 15_000;
 const hour = at => Math.floor(at / HOUR) * HOUR;
 const day = at => moment.tz(at, 'Europe/Helsinki').format('YYYY-MM-DD');
 function validateState(state, version) {
@@ -65,6 +68,8 @@ export function createCaravanEnergy({ store, recorder, device, maxGapMs, signal 
     receive(counterKwh, at) {
       if (!Number.isFinite(counterKwh) || counterKwh < 0 || !Number.isSafeInteger(at) || at < 0) return;
       if (state.previous && at <= state.previous.at) return;
+      // The next total covers this time too, so no energy is lost.
+      if (state.previous && !state.gap && at - state.previous.at < MIN_INTERVAL_MS && counterKwh >= state.previous.counterKwh) return;
       transaction(() => {
         const prior = state.previous, duration = prior ? at - prior.at : 0;
         const delta = prior ? counterKwh - prior.counterKwh : 0;
