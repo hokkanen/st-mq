@@ -305,13 +305,17 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
     && reading.observedAt <= now && !reading.retained && !reading.unavailable
     && (!age(device) || now - Math.min(reading.observedAt, reading.receivedAt ?? reading.observedAt) < age(device))
     && !reading.quality?.some(flag => /invalid|missing|retained|stale|future|disconnected|offline|unavailable/.test(flag)));
+  // Renewing a confirmed subscription leaves it in force at the broker until the
+  // new acknowledgement. Only its refusal or a disconnect ends the route.
+  const routeConfirmed = device => device.subscriptionStatus === 'subscribed'
+    || device.subscriptionStatus === 'refreshing' && device.subscriptionRefresh?.renewal === true;
   const availabilityConfirmed = device => device.bridgeOnline !== false && (!device.mqtt.availabilityTopic || device.online === true);
   const fieldFresh = (device, field, now) => {
     const at = device.dehumidifierReport?.fieldTimestamps[field];
     return scalar(at) && at >= 0 && at <= now && now - at < device.maxAgeMs;
   };
   const powerFeedbackReady = (device, now, allowPendingTime = false) => (allowPendingTime || !pendingFor(device)) && device.brokerConnected && !closed && device.liveSinceConnect && availabilityConfirmed(device)
-    && device.subscriptionStatus === 'subscribed' && validDehumidifierIdentity(device.dehumidifierReport?.identity)
+    && routeConfirmed(device) && validDehumidifierIdentity(device.dehumidifierReport?.identity)
     && fieldFresh(device, 'power', now) && ['on', 'off'].includes(device.dehumidifierState.power)
     && (!device.mqtt.heartbeatMs || scalar(device.heartbeatAt) && now - device.heartbeatAt <= device.mqtt.heartbeatMs);
   const healthy = (device, now, allowPendingTime = false) => device.kind === 'dehumidifier' ? powerFeedbackReady(device, now, allowPendingTime) && !device.invalid
@@ -478,7 +482,7 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
     const sensor = devices.find(row => row.id === device.temperatureControl?.sensorDeviceId);
     const air = sensor?.readings.caravan_temperature;
     return Boolean(sensor && sensor.brokerConnected && sensor.liveSinceConnect && availabilityConfirmed(sensor)
-      && sensor.subscriptionStatus === 'subscribed' && fresh(sensor, air, now)
+      && routeConfirmed(sensor) && fresh(sensor, air, now)
       && air.value <= device.temperatureGuard.settings.offAtC);
   }
   function temperatureGuardStatus(device, now) {
@@ -488,7 +492,7 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
     // RH is informational. A missing humidity field must not invalidate a fresh
     // independent temperature observation or the meter-based recording gate.
     const airFresh = Boolean(sensor && sensor.brokerConnected && sensor.liveSinceConnect && availabilityConfirmed(sensor)
-      && sensor.subscriptionStatus === 'subscribed' && fresh(sensor, air, now));
+      && routeConfirmed(sensor) && fresh(sensor, air, now));
     const report = device.dehumidifierReport, state = device.temperatureGuard, policy = state.settings;
     const meter = caravanPower(device, now), ready = healthy(device, now);
     const qualified = Boolean(ready && meter && state.qualified && state.meterSignature === meter.signature && !state.restoration);
@@ -1771,6 +1775,7 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
         if (!device.brokerConnected || closed) { check.finish('unavailable'); return; }
         Promise.resolve().then(async () => {
           if (refreshSubscriptions) {
+            check.renewal = routeConfirmed(device);
             device.subscriptionStatus = 'refreshing'; device.subscriptionRefresh = check;
             try { await refreshSubscriptions(readTopics(device), device.broker); }
             catch {

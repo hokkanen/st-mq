@@ -49,7 +49,7 @@ function fixture(t, options = {}) {
       const body = JSON.parse(payload), { identity, requestedAt, expiresAt, ...command } = body;
       sent.push(command); publications.push({ body, flags });
       await options.publish?.(body);
-    }, settings, ...extra });
+    }, settings, ...options.capture, ...extra });
     const receive = capture.receive;
     capture.receive = (...args) => {
       if (args.length < 7) { while (args.length < 6) args.push(undefined); args.push(elapsed); }
@@ -903,6 +903,30 @@ test('stale air pauses automatic On but does not erase independently qualified a
   for (let i = 0; i < 4; i++) await f.sample(45000, 'on', 105);
   assert.equal(f.guard().reason, 'air-unavailable'); assert.equal(f.guard().qualified, true);
   assert.equal(f.guard().recording, true); assert.deepEqual(f.sent.at(-1), { power: 'off' });
+});
+
+test('rechecking a confirmed connection neither switches the appliance nor interrupts its recording', async t => {
+  for (const deviceId of ['blu_ht', 'caravan_dehumidifier']) {
+    const acknowledgements = [], f = fixture(t, { capture: {
+      refreshSubscriptions: () => new Promise((resolve, reject) => acknowledgements.push({ resolve, reject })) } });
+    await f.qualify({ temperature: 2 }); await f.sample(1000, 'on', 105);
+    const sent = f.sent.length, gaps = () => f.history().filter(row => row.value === null).length, before = gaps();
+    assert.equal(f.guard().recording, true); assert.equal(f.guard().desiredPower, 'on');
+    // The broker keeps the existing subscription until it acknowledges the renewal.
+    const checked = f.capture.recheck({ deviceId }); await settle();
+    assert.equal(f.capture.status().devices.find(row => row.id === deviceId).mqttStatus.subscriptionStatus, 'refreshing');
+    f.advance(100); f.meter(105); f.capture.tick(f.now); await settle();
+    assert.equal(f.guard().temperatureC, 2); assert.equal(f.guard().recording, true, deviceId);
+    assert.equal(f.guard().desiredPower, 'on'); assert.equal(f.sent.length, sent, `${deviceId} recheck operated the appliance`);
+    acknowledgements.forEach(row => row.resolve()); await settle();
+    f.air(2); f.dryer('on'); await checked;
+    assert.equal(gaps(), before);
+    // A refused renewal is a real loss of the reporting route.
+    acknowledgements.length = 0; void f.capture.recheck({ deviceId }); await settle();
+    acknowledgements.forEach(row => row.reject(new Error('refused'))); await settle(); f.capture.tick(f.now); await settle();
+    if (deviceId === 'blu_ht') { assert.equal(f.guard().temperatureC, null); assert.deepEqual(f.sent.at(-1), { power: 'off' }); }
+    else assert.equal(f.guard().qualified, false);
+  }
 });
 
 test('disabling automatic temperature control preserves the independent recording test and saved policy', async t => {
