@@ -595,6 +595,13 @@ try {
   await evaluate("document.getElementById('web-revoke-sessions').click();true");
   await until("document.body.dataset.authenticated === 'false' && !document.getElementById('auth').hidden");
   assert.equal((await send('Network.getCookies', { urls: [httpsUrl] })).cookies.some(value => value.name === remembered.name), false);
+  await evaluate("document.getElementById('remember-login').click();true");
+  await login('synthetic-browser-rotated-admin-access-token');
+  await send('Network.deleteCookies', { name: remembered.name, url: httpsUrl });
+  await evaluate("window.dispatchEvent(new Event('online'));true");
+  await until("document.body.dataset.authenticated === 'false' && !document.getElementById('auth-error').hidden");
+  assert.equal(await evaluate("document.getElementById('auth-error').textContent"), 'Your session ended. Sign in again.',
+    'An open page explains an expired remembered login');
   assert.deepEqual(errors, []);
   assert.deepEqual(layoutFailures, [], `Layout failures${screenshotDirectory ? `; inspect ${screenshotDirectory}/geometry.json` : ''}`);
   console.log('Access browser checks passed: 60 HTTPS checkbox layout states, HTTP hiding, enlarged text, short/landscape screens, touch/keyboard, pending/duplicate/error recovery, family permissions, pairing recovery, fixed cookie expiry, fresh-tab login and revocation.');

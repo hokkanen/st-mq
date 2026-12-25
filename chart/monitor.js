@@ -165,7 +165,7 @@ function lockScreen({ authenticationFailed = false } = {}) {
   $('auth-error').hidden = true;
   $('error').hidden = true;
   if (authenticationFailed && ingress) showError(new Error(authenticationMessage(true)));
-  else if (authenticationFailed && hadPassword) {
+  else if (authenticationFailed && (hadPassword || hadStatus)) {
     $('auth-error').textContent = hadStatus ? 'Your session ended. Sign in again.' : 'Password not recognized. Try again.';
     $('auth-error').hidden = false;
     if (!hadStatus) $('token').setAttribute('aria-invalid', 'true');
