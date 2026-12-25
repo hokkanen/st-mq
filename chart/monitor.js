@@ -57,6 +57,7 @@ import './heating-explorer.css';
 import { homeHeatingWarning } from './heating-warning.js';
 import { createOcppSetupAction, ocppSetupRevision } from './ocpp-setup.js';
 import { createPageFullscreen } from './page-fullscreen.js';
+import { createPageVersionWatch } from './page-version.js';
 import { ACTION_RECEIPT_MS, actionReceiptRecent, createReceiptTracker } from './action-receipts.js';
 import { heatingRequestResult, heatingModeSelection, h66RequestResult, circulationStopRequest, circulationStopPending } from './manual-control-status.js';
 
@@ -1029,6 +1030,7 @@ function render(s) {
 const eventLog = createEventLog({ document, request: (path, options) => api(path, undefined, options),
   onOpenReport: (chargerId, reportId) => chargingDiagnostics.open(chargerId, reportId) });
 const communication = createCommunicationWatch();
+const pageVersion = createPageVersionWatch({ document });
 let connectionLost = false;
 const requestStatus = createPollingRequest(options => api('/api/status',undefined,options));
 function renderConnection(status) {
@@ -1050,6 +1052,7 @@ function checkCommunication() {
 function connectionRestored() {
   communication.received();
   if (connectionLost) $('error').hidden = true;
+  void pageVersion.check({ force: connectionLost });
   connectionLost = false;
 }
 async function refresh({ forceChart = false, background = false, forceEvents = false } = {}) {
