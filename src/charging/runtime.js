@@ -312,6 +312,15 @@ const scheduleCeiling = snapshot => {
   return limits.length ? Math.floor(Math.min(...limits)) : undefined;
 };
 
+/** Reuse the completed comparison already saved with the charger card. It keeps
+ * its original estimate time and grants no authority. */
+function savedFlexibilityPreview(view, id, association) {
+  const charger = view?.chargers?.find(row => row?.id === id && row.association === association);
+  const { comparisonScope: scope, preview } = charger?.flexibility ?? {};
+  return typeof scope === 'string' && preview?.available === true && Number.isSafeInteger(preview.at)
+    ? { scope, comparison: immutableValue(preview) } : null;
+}
+
 /** Every charger has configured defaults, scoped requests, readings, planning episode
  * and controller slot. Adapters own provider-specific native command semantics. */
 export class ChargingRuntime {
@@ -384,6 +393,9 @@ export class ChargingRuntime {
         controls: previous.controls ?? { enabled: initialAutomatic, revision: 0 }, replan: previous.replan === true,
         request: previous.request ?? null, plan: immutableValue(previous.plan ?? null),
         sessionCost: previous.sessionCost ?? null,
+        // An earlier deadline can become too close to compare again after a
+        // restart. The comparison scope decides whether this estimate still applies.
+        flexibilityPreview: savedFlexibilityPreview(saved.view, definition.id, association),
         vehicleMatch: previous.vehicleMatch?.id === 'bmw' && !this.vehicleFeeds.bmw.reading
           ? null : previous.vehicleMatch ?? null,
         vehicleEvidence: previous.vehicleEvidence ?? null,

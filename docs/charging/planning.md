@@ -605,9 +605,11 @@ bare command revisions grant no estimate or action authority.
 
 The existing saved charger-card publication includes completed comparisons and
 their original estimate times so the read-only computer can display them without
-running searches. Numerical admission models and pending work stay in RAM. An
-unavailable result waits for changed inputs, a future boundary or explicit refresh
-rather than retrying continuously.
+running searches. After a restart or role change, the controlling computer keeps
+showing that saved comparison while its scope still matches, including when too
+little time remains to compare the earlier deadline again. Numerical admission
+models and pending work stay in RAM. An unavailable result waits for changed
+inputs, a future boundary or explicit refresh rather than retrying continuously.
 
 An active allowance's approved alternative is the actual current joint program,
 including retained periods and allocation targets. Its earlier alternative asks
@@ -638,6 +640,6 @@ it never implies that the charger is commanded to stop at the estimated finish.
 Showing an estimate grants no authority: every deadline action separately checks
 the current equipment, physical session, request revision and control eligibility.
 An old display cannot authorize a new connection or bypass native instructions.
-Forecast rows, decision-price caches and previews stay in RAM.
+Forecast rows, decision-price caches and unfinished comparisons stay in RAM.
 Durable state retains deadlines, accepted periods, compact estimated totals and
 approval/consumption evidence; ordinary diagnostics retain published prices only.

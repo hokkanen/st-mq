@@ -621,6 +621,36 @@ test('one-day comparisons update automatically after allow and cancel and show t
   assert.equal(chargerView(runtime).flexibility.preview, null, 'a different charging request cannot inherit the comparison');
 });
 
+test('an allowed day keeps its saving through a restart too late to compare the earlier deadline again', async t => {
+  const f = fixture(preferences, {}, { charger1: true }); syntheticElectricityForecast(f);
+  const published = Array.from({ length: 48 }, (_, index) => ({ start: initialNow + index * HOUR,
+    end: initialNow + (index + 1) * HOUR, price: index < 8 ? 20 : 5 }));
+  const adapter = fakeAdapter(f.clock);
+  let runtime = f.create(); t.after(() => runtime.close());
+  await runtime.setAdapter('charger1', adapter); await runtime.tick({ prices: published }); await runtime.reconcile();
+  await settleComparisons(runtime);
+  await runtime.setFlexibility('charger1', flexibilityInput(runtime));
+  await settleComparisons(runtime);
+  const { preview, checkpointAt } = chargerView(runtime).flexibility;
+  assert.equal(preview.available, true); assert.ok(preview.savingsCents > 0);
+  const restart = async () => {
+    await runtime.close(); runtime = f.create();
+    await runtime.setAdapter('charger1', adapter); await runtime.tick({ prices: published }); await runtime.reconcile();
+    await settleComparisons(runtime);
+  };
+  f.setNow(checkpointAt - 15 * 60_000);
+  for (let count = 0; count < 2; count++) {
+    await restart();
+    const { flexibility } = chargerView(runtime);
+    assert.equal(flexibility.active, true);
+    assert.deepEqual(flexibility.preview, preview, 'the dated estimate keeps its original time');
+    assert.equal(flexibility.refreshReason, 'insufficient-time');
+  }
+  await editSession(runtime, 'charger1', { minimumSoc: 85 });
+  await restart();
+  assert.equal(chargerView(runtime).flexibility.preview, null, 'a changed request cannot inherit the saved estimate');
+});
+
 test('canceling a one-day allowance during its running first period replaces later pauses to meet the restored deadline', async t => {
   const f = fixture(preferences, {}, { charger1: true }); syntheticElectricityForecast(f);
   const runtime = f.create(), adapter = fakeAdapter(f.clock); t.after(() => runtime.close());

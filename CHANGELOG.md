@@ -183,7 +183,7 @@ changes from published 0.9.5.
   changes that leave the cheapest periods unchanged. If a replacement is
   unconfirmed, the dashboard keeps the last accepted schedule with an explanation.
   One-day allowance details identify each charger's cost effect and retain the
-  previous estimate when refresh fails.
+  previous estimate when refresh fails, also after a restart or role change.
 - An automatic Easee start is no longer lost when the charger sends a message, or a
   meter report becomes current, while the start is being saved. Previously the car
   could stay uncharged until Charge now, Identify or a replug.
