@@ -348,7 +348,9 @@ export function createHistoryChart({ api, getTheme = () => document.documentElem
     // Reserve space for both value axes and for the widest date format. A
     // phone cannot fit the same number of year-bearing labels as short dates.
     const tickWidth = span > 180 * 86_400_000 ? 110 : span > 3 * 86_400_000 ? 75 : 65;
-    const tickLimit = Math.max(2, Math.min(9, Math.floor((canvas.clientWidth - 120) / tickWidth) + 1));
+    // The canvas takes its container's width only when the graph is created.
+    const width = graph ? canvas.clientWidth : canvas.parentElement.clientWidth;
+    const tickLimit = Math.max(2, Math.min(9, Math.floor((width - 120) / tickWidth) + 1));
     const scales = {
       x: {
         type: 'linear', min: view.from, max: view.to,

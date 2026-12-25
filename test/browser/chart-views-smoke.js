@@ -653,6 +653,8 @@ try {
   await send('Page.navigate', { url: `http://127.0.0.1:${app.server.address().port}/` });
   await until("document.getElementById('history')?.dataset.ready === 'true'");
   assert.equal(await evaluate("document.getElementById('history').dataset.view"), 'power');
+  assert.equal(await evaluate("window.chartLabels.filter(label => /^\\d\\d:00$/.test(label)).length"), 9,
+    'The first drawing already labels a wide day every three hours');
   await choose('view', 'model_coefficient_heat_loss');
   assert.doesNotMatch(await evaluate("document.getElementById('chart-notes').textContent"), /prepare|enable.*coefficient|Open Model reconstruction/i);
   const recordedCoefficients = await fetch(`http://127.0.0.1:${app.server.address().port}/api/chart?start=2026-09-07&view=model_coefficient_heat_loss`).then(response => response.json());
