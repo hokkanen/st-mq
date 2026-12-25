@@ -142,6 +142,25 @@ test('negative execution and source-clock admission remain separate from contact
   assert.equal(device.readings.door1_open.value, 1);
 });
 
+test('a repeated door request cannot pulse the opener again before the contact answers', async t => {
+  const f = fixture(t); await settle(); f.reply(1); f.reply(2); await settle();
+  const movements = () => f.sent.filter(row => row.body.header.method === 'SET').map(row => row.body.payload.state);
+  const pending = { code: 'DOOR_COMMAND_PENDING', statusCode: 409, sent: false };
+  await f.capture.setCover({ deviceId: 'door1', action: 'open' });
+  await assert.rejects(f.capture.setCover({ deviceId: 'door1', action: 'open' }), pending);
+  f.reply(1, 1, { method: 'SETACK', execute: 1 }); f.advance(5000); f.reply(1, 0, { method: 'PUSH' });
+  await assert.rejects(f.capture.setCover({ deviceId: 'door1', action: 'open' }), pending, 'An accepted request still waits for the contact');
+  assert.equal(f.capture.status().devices[0].cover.operation.status, 'published', 'A refused repeat keeps the first receipt');
+  assert.deepEqual(movements(), [{ channel: 1, open: 1 }]);
+  await f.capture.setCover({ deviceId: 'door2', action: 'open' });
+  assert.equal(movements().length, 2, 'The other door is independent');
+  f.reply(1, 1, { method: 'PUSH' });
+  await f.capture.setCover({ deviceId: 'door1', action: 'close' });
+  f.reply(1, 1, { method: 'SETACK', execute: 0 });
+  await f.capture.setCover({ deviceId: 'door1', action: 'close' });
+  assert.equal(movements().length, 4, 'A request the opener declined can be repeated');
+});
+
 test('door watcher capacity is bounded and a disconnected command cannot acquire a later device receipt', async t => {
   const f = fixture(t); await settle(); f.reply(1); f.reply(2); await settle();
   const releases = Array.from({ length: 32 }, () => f.capture.subscribeDoors(() => {}));

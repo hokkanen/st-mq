@@ -21,7 +21,7 @@ import { caravanPowerTimingKey, validateCaravanPowerTiming, observeCaravanPower,
 import { caravanQualificationKey, validateCaravanQualification, createCaravanQualification,
   advanceCaravanQualification, loseCaravanQualification, caravanAssociationProof,
   caravanQualificationCurrentKey, validateCaravanQualificationCurrent } from '../domain/caravan-qualification.js';
-import { unsentEquipmentCommand } from '../domain/equipment-command-errors.js';
+import { EQUIPMENT_COMMAND_ERRORS, unsentEquipmentCommand } from '../domain/equipment-command-errors.js';
 
 const scalar = value => typeof value === 'number' && Number.isFinite(value);
 const property = (object, path) => path?.split('.').reduce((value, key) => value && typeof value === 'object' && Object.hasOwn(value, key) ? value[key] : undefined, object);
@@ -31,6 +31,7 @@ const stateValue = value => typeof value === 'boolean' ? Number(value) : [0, 1].
     : ['off', 'closed', 'close', 'false', '0'].includes(value.toLowerCase()) ? 0 : null : null;
 const sourceTime = value => Number.isSafeInteger(value) ? value : typeof value === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(value) ? Date.parse(value) : null;
 const fail = message => new Error(`Equipment ${message}`);
+const COVER_CONFIRMATION_MS = 60_000;
 const DEHUMIDIFIER_SETTINGS = {
   power: ['off', 'on'], mode: ['auto', 'dehumidify', 'heater', 'fan_only'],
   fanSpeed: ['low', 'medium', 'high', 'auto'], swing: ['fixed_90', 'fixed_45', 'oscillate'],
@@ -1567,7 +1568,7 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
           || age(device) > 0 && definitions(device).some(definition => definition.required
             && scalar(device.readings[definition.signal]?.observedAt) && now - device.readings[definition.signal].observedAt >= age(device))))
           unavailable(device, 'missing-report');
-        if (device.coverOperation?.status === 'published' && device.coverOperation.action !== 'stop' && now - device.coverOperation.requestedAt >= 60_000) {
+        if (device.coverOperation?.status === 'published' && device.coverOperation.action !== 'stop' && now - device.coverOperation.requestedAt >= COVER_CONFIRMATION_MS) {
           device.coverOperation.status = 'unconfirmed';
           device.coverOperation.error = 'The requested door state has not been observed. Check its live state.';
         }
@@ -1678,6 +1679,13 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
       const payload = device?.mqtt[`${input.action}Payload`];
       if (!device?.controlsCover || !payload) throw fail('door action is not configured');
       if (closed || !canControl() || device.subscriptionStatus !== 'subscribed' || !healthy(device, engine.clock())) throw fail('door control is unavailable');
+      // The contact follows the motor by several seconds. An opener treats the
+      // same request in that gap as another pulse and can stop a moving door.
+      const last = device.coverOperation;
+      if (last?.action === input.action && input.action !== 'stop' && scalar(last.dispatchedAt)
+        && ['publishing', 'published'].includes(last.status) && engine.clock() - last.requestedAt < COVER_CONFIRMATION_MS)
+        throw Object.assign(new Error(EQUIPMENT_COMMAND_ERRORS.DOOR_COMMAND_PENDING),
+          { code: 'DOOR_COMMAND_PENDING', statusCode: 409, sent: false });
       const previousDispatch = coverDispatches.get(device);
       // Cancellation reaches the byte-write gate too: an earlier publication
       // may have passed preflight but still be in MQTT's outgoing store.

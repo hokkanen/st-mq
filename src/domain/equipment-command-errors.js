@@ -4,6 +4,7 @@ export const EQUIPMENT_COMMAND_ERRORS = Object.freeze({
   DEHUMIDIFIER_POWER_EVIDENCE_REQUIRED: 'The On request was not sent. Wait for fresh native power reports before trying again.',
   EQUIPMENT_COMMAND_WAIT_EXPIRED: 'The request was not sent because recording did not catch up in time. Try again shortly.',
   EQUIPMENT_COMMAND_RECORDING_FAILED: 'The request was not sent because an observation could not be saved. Check recording status.',
+  DOOR_COMMAND_PENDING: 'The request was not sent because the same door request is already waiting for its reported state. Wait up to a minute before trying again.',
   EQUIPMENT_COMMAND_CANCELLED: 'The request was not sent because the device state, connection or control request changed. Check its current state before trying again.',
 });
 

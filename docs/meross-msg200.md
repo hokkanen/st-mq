@@ -89,6 +89,9 @@ MQTT QoS 0 to avoid stalled delivery windows on firmware that leaves QoS 1
 deliveries unacknowledged. Commands are sent once, without retention or application
 replay. A newer request cancels an unsent request;
 a request whose starting contact changed before transmission is rejected.
+The same request is refused while an earlier one is waiting for its contact, for
+at most 60 seconds: until the contact changes, the opener would treat it as another
+pulse and could stop the moving door. A request the opener declined can be repeated.
 
 Publication confirms a transport write, not a broker acknowledgement. The
 interface distinguishes publication, the opener's execution receipt and a

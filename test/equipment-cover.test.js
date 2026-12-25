@@ -195,10 +195,10 @@ test('MQTT removes nonreplayable door packets on disconnect, unsent disconnect a
     const repeated = reason === 'identical-pending' ? acquisition.equipment.setCover({ deviceId: door.id, action: 'open' }) : null;
     if (['disconnect', 'identical-pending'].includes(reason)) client.emit('offline');
     await assert.rejects(command, /unconfirmed/);
-    if (repeated) await assert.rejects(repeated, /unconfirmed/);
-    assert.deepEqual(removed, repeated ? [1, 2] : [1]); assert.equal(pending.size, 0);
+    if (repeated) await assert.rejects(repeated, { code: 'DOOR_COMMAND_PENDING' });
+    assert.deepEqual(removed, [1]); assert.equal(pending.size, 0);
     assert.deepEqual(sent[0].options, { qos: 1, retain: false });
-    client.emit('connect'); assert.equal(sent.length, repeated ? 2 : 1);
+    client.emit('connect'); assert.equal(sent.length, 1);
   });
 });
 
