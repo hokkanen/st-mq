@@ -168,7 +168,8 @@ changes from published 0.9.5.
   instead of leaving it unassessed. Longer gaps are unchanged.
 - A computer that starts before its network interface is up, as after a power
   cut, waits up to two minutes for it instead of locking itself into protected
-  recovery. A master then checks the other computer before it resumes control.
+  recovery. A master also waits up to two minutes for its local MQTT broker, and
+  then checks the other computer before it resumes control.
 - The price-timed hot-water hold no longer flaps. A heat-pump report that
   arrived while a control update was running made the pump look not ready, so
   the hold was restored and reapplied every few minutes.

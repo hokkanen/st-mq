@@ -948,7 +948,7 @@ does not clear protection or promote the computer automatically.
 | MQTT broker must be local | Point this controller at its local broker, such as `mqtt://127.0.0.1`, with credentials in the separate MQTT fields. Devices use the virtual IP. |
 | MQTT name cannot be resolved | Check the local broker hostname; `core-mosquitto` is the Home Assistant app alias. |
 | Device MQTT listener unavailable | Free host port 1883 for the VIP frontend. Bind the Linux broker to loopback and publish HA's broker on a separate fixed host port. |
-| Local MQTT broker unavailable | Restore the configured local broker's TCP listener before retrying. This readiness probe does not verify credentials. |
+| Local MQTT broker unavailable | Restore the configured local broker's TCP listener before retrying. This readiness probe does not verify credentials. A starting master first waits up to two minutes for the listener, as after a power cut. |
 | MQTT handover not ready | Run the same current frontend implementation on both peers and match the VIP port and wire protocol. |
 | MQTT source context invalid | Match the current integration definitions and preserve the pair's source context and local route binding. Route changes require an explicitly verified handover or promotion; do not delete binding files to bypass the check. |
 

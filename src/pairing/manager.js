@@ -29,6 +29,7 @@ const ACTIONS = new Set(['handover', 'promote', 'check-recovery', 'recover', 're
 const PEER_OPERATIONS = new Set(['status', 'action-status', 'snapshot', 'checkpoint', 'verify-checkpoint', 'peer-anchor',
   'peer-transfer', 'peer-transfer-chunk', 'peer-ack', 'snapshot-hashes', 'snapshot-chunk',
   'handover-prepare', 'handover-stage', 'handover-activate', 'release', 'derived-cache-anchor']);
+const STARTUP_BROKER_ERRORS = new Set(['mqtt_upstream_unavailable', 'mqtt_resolution_failed']);
 const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
 // A setup failure before the first write may retry bootstrap. Protection of
 // received history must never authorize replacing that history with an empty DB.
@@ -218,7 +219,10 @@ export class PairManager {
     this.startupChecking = true;
     await this.peer.start();
     try {
-      if (this.state.value.role === 'master' && !this.state.value.transition) await this.waitForStartupInterface();
+      if (this.state.value.role === 'master' && !this.state.value.transition) {
+        await this.waitForStartupInterface();
+        await this.waitForStartupBroker();
+      }
       if (this.state.value.role === 'master' && !this.state.value.transition) await this.checkStartupAuthority();
       this.startupChecking = false;
       if (this.state.value.role === 'master' && !this.state.value.transition) await this.startPrimary();
@@ -258,12 +262,27 @@ export class PairManager {
   async waitForStartupInterface() {
     const { interface: name } = this.config.vip;
     if (!name) return;
-    const { timeoutMs, retryMs } = this.startupInterfaceWait, deadline = this.clock() + timeoutMs;
+    const { timeoutMs, retryMs } = this.startupInterfaceWait, deadline = performance.now() + timeoutMs;
     const present = () => {
       try { return Boolean(this.interfaces()[name]?.some(({ address }) => isIPv4(address))); } catch { return true; }
     };
-    while (!present() && this.state.value.role === 'master' && !this.stopping && !this.closed && this.clock() < deadline)
+    while (!present() && this.state.value.role === 'master' && !this.stopping && !this.closed && performance.now() < deadline)
       await delay(retryMs, undefined, { signal: this.abort.signal }).catch(() => {});
+    await this.demoting;
+  }
+
+  /** After a power cut the local broker can also open its listener later than
+   * this service. Only that report is retried; startPrimary() repeats the check
+   * and protects this computer if the broker is still missing. */
+  async waitForStartupBroker() {
+    const { timeoutMs, retryMs } = this.startupInterfaceWait, deadline = performance.now() + timeoutMs;
+    while (this.state.value.role === 'master' && !this.stopping && !this.closed) {
+      try { await this.hooks.preparePrimary?.(); break; }
+      catch (error) {
+        if (!STARTUP_BROKER_ERRORS.has(error?.code) || performance.now() >= deadline) break;
+        await delay(retryMs, undefined, { signal: this.abort.signal }).catch(() => {});
+      }
+    }
     await this.demoting;
   }
 
@@ -336,11 +355,11 @@ export class PairManager {
    * still succeed, and any other or lasting failure keeps the computer protected. */
   async releaseTransportAtStartup() {
     const { timeoutMs, retryMs } = this.startupInterfaceWait;
-    const deadline = this.clock() + timeoutMs;
+    const deadline = performance.now() + timeoutMs;
     for (;;) {
       try { return await this.releaseTransport(); }
       catch (error) {
-        if (error?.code !== 'vip_interface_missing' || this.stopping || this.closed || this.clock() >= deadline) throw error;
+        if (error?.code !== 'vip_interface_missing' || this.stopping || this.closed || performance.now() >= deadline) throw error;
         await delay(retryMs, undefined, { signal: this.abort.signal }).catch(() => { throw error; });
       }
     }

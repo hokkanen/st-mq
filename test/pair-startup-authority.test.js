@@ -288,6 +288,36 @@ test('a network interface that stays missing past the startup wait still protect
   assert.equal(master.pair.status().error, 'vip_interface_missing');
 });
 
+test('a master starting before its local broker listens waits, then asks the peer before acquiring', async t => {
+  for (const promoted of [false, true]) {
+    const f = await fixture(t), peer = await f.create('peer', 'hassio', { role: promoted ? 'master' : 'slave' }); await peer.start();
+    const master = await f.create('master', 'ubuntu', { startupInterfaceWait: { timeoutMs: testCompletionLimit(1000), retryMs: 1 } });
+    const request = master.pair.peer.request.bind(master.pair.peer);
+    let probes = 0;
+    master.follow(peer);
+    master.pair.hooks.preparePrimary = async () => { if (++probes < 3) throw failure('mqtt_upstream_unavailable'); };
+    master.pair.peer.request = (...args) => { assert.equal(probes >= 3, true, 'the peer is asked after the broker wait'); return request(...args); };
+    await master.start();
+    assert.equal(master.pair.canControl(), !promoted);
+    assert.equal(master.starts, promoted ? 0 : 1);
+    assert.equal(master.pair.state.value.role, promoted ? 'protected' : 'master');
+  }
+});
+
+test('a broker that stays missing, or another preparation failure, still protects the master', async t => {
+  for (const [code, repeated] of [['mqtt_upstream_unavailable', true], ['mqtt_local_required', false]]) {
+    const f = await fixture(t);
+    const master = await f.create('master', 'ubuntu', { startupInterfaceWait: { timeoutMs: 20, retryMs: 5 } });
+    let probes = 0;
+    master.pair.hooks.preparePrimary = async () => { probes++; throw failure(code); };
+    await master.start();
+    assert.equal(master.starts, 0);
+    assert.equal(probes > 2, repeated);
+    assert.equal(master.pair.state.value.reason, 'activation_failed');
+    assert.equal(master.pair.status().error, code);
+  }
+});
+
 const addressStatus = node => node.pair.status().vip;
 
 test('a master reports and restores an address removed by a LAN outage', async t => {
