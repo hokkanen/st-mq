@@ -3713,6 +3713,27 @@ test('permission changes on an unplugged charger cannot block control of the nex
   assert.equal(result.error ?? null, null); assert.equal(f.fields.start_charging, true);
 });
 
+test('notifications lost while discovery fails end with a new subscription instead of blocking the charger', async t => {
+  const f = fixture(t, { limiterEnabled: false }), publish = f.client.publish;
+  let failing = true;
+  f.client.publish = (topic, payload, options, cb) => {
+    const frame = JSON.parse(payload);
+    if (!failing || frame.method !== 'Service.GetConfig') return publish(topic, payload, options, cb);
+    cb?.(); queueMicrotask(() => f.client.emit('message', `${frame.src}/rpc`,
+      Buffer.from(JSON.stringify({ id: frame.id, src: 'synthetic-evse', dst: frame.src, error: { code: -109, message: 'synthetic' } })), {}));
+  };
+  await f.ready();
+  assert.equal(f.adapter.snapshot().controlReady, false);
+  for (let i = 1; i <= 140; i++) { f.setNow(NOW + i * 1000); f.delta('phase_info', { value: f.fields.phase_info }); }
+  assert.equal(f.adapter.snapshot().error, 'evse-event-overflow');
+  failing = false;
+  await f.adapter.refresh({ force: true });
+  f.client.emit('message', 'test/evse/online', Buffer.from('true'), { retain: true });
+  await f.adapter.refresh({ force: true });
+  assert.equal(f.adapter.snapshot().error, null);
+  assert.equal(f.adapter.snapshot().controlReady, true);
+});
+
 test('failed controller cursor persistence cannot consume native permission events or issue a command', async t => {
   const f = fixture(t, { limiterEnabled: false }); await f.ready();
   let failing = false, saved;

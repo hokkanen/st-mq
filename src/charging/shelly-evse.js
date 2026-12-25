@@ -1181,6 +1181,11 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
           for (const event of events) if (!admitNotification(event.params, event.at, event.retained, event.method, event.admittedAt)) admission.restore(event.admissionCheckpoint);
         }, { epoch });
       }
+      if (discovered && eventOverflow) {
+        // Lost notifications cannot be ordered any more. Begin again as after a
+        // broker reconnect, which may be weeks away on a stable connection.
+        disconnect(); connect(); return;
+      }
       const readinessAtStart = readinessRevision;
       let eligible = false;
       const round = state.boot?.incident && state.boot.incident.phase !== 'ready'
