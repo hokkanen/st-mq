@@ -136,7 +136,7 @@ test('Schedule and readings and help label forecast prices independently from un
   const display = view({ ...item, plan: { ...item.plan, usesForecast: true, costCents: 300, uncertaintyPremiumCents: 40 } });
   const prices = display.rows.find(([label]) => label === 'Plan prices'), help = Object.fromEntries(display.explanations);
   assert.equal(prices[1], 'Includes forecast prices');
-  assert.match(prices[2], /Published prices take precedence.*2 c\/kWh.*costs exclude this planning allowance/);
+  assert.match(prices[2], /Published prices take precedence.*2\.5–10 c\/kWh.*costs exclude this planning allowance/);
   assert.match(help['Prices & uncertainty'], /Ordinary planning and one extra day use the same all-in/);
   assert.match(help['One extra day'], /other charger keeps its deadline.*card’s estimated charging cost also includes energy already delivered/i);
   assert.match(help['One extra day'], /Opening or refreshing the comparison changes no deadline/);
@@ -175,7 +175,7 @@ test('one-day flexibility opens a comparison and requires a separate fenced affi
   assert.match($('charging-flexibility-as-of').textContent, /Estimate as of 15 Sept 2026, 21:00.*Updates automatically/);
   assert.match($('charging-flexibility-uncertainty').textContent, /€1.05 combined saving/);
   assert.match($('charging-flexibility-risk-allowances').textContent, /€0.20 with the current deadline; €0.60 with one extra day/);
-  assert.match($('charging-flexibility-price-details').textContent, /2 c\/kWh.*not an electricity charge/);
+  assert.match($('charging-flexibility-price-details').textContent, /2\.5–10 c\/kWh.*not an electricity charge/);
   assert.equal($('charging-flexibility-apply').disabled, false);
   await $('charging-flexibility-apply').listeners.get('click')();
   assert.equal(calls.length, 1); assert.match(calls[0][0], /\/flexibility$/);

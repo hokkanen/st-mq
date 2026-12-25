@@ -927,8 +927,8 @@ for the Finnish market in a private, non-commercial installation, for up to
 the reviewed configuration or restart. Acquisition and the forward price chart
 work independently of plugged-in vehicles. Normal and extra-day charging plans
 both use fresh forecasts alongside published prices, with the same all-in tariff
-and separate 2 c/kWh uncertainty allowance. Published prices take precedence.
-The setting does not change heating inputs, historical prices, recorded costs,
+and a separate [uncertainty allowance](electricity-forecast.md). Published prices
+take precedence. The setting does not change heating inputs, historical prices, recorded costs,
 ready-by deadlines or charging permissions.
 See [forecast acquisition, provider conditions and storage boundaries](electricity-forecast.md).
 

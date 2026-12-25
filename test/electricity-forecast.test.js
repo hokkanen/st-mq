@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { decodeElectricityForecast, fetchElectricityForecast, startElectricityForecast, forecastPriceOutlook,
   forecastUncertaintyCt, ELECTRICITY_FORECAST_POLICY, ELECTRICITY_FORECAST_URL, ELECTRICITY_FORECAST_SPIKE_URL }
   from '../src/acquisition/electricity-forecast.js';
@@ -251,4 +252,13 @@ test('provider lifecycle fetches without connected chargers and never persists f
   assert.equal([...state.keys()].some(key => /forecast/i.test(key)), false);
   assert.equal(JSON.stringify([...state.values()]).includes('nordpool-predict-fi'), false);
   await providers.close(); assert.equal(engine.electricityForecast, null);
+});
+
+test('explanations state the uncertainty allowance range the planner uses', () => {
+  const { baseCt, maxCt } = ELECTRICITY_FORECAST_POLICY.uncertainty, lowest = Math.round(baseCt * 1.255 * 10) / 10;
+  for (const path of ['chart/charging.js', 'chart/charging-flexibility.js', 'docs/charging/planning.md', 'docs/charging/user-guide.md']) {
+    const text = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+    assert.ok(text.includes(`uncertainty allowance of about ${lowest}–${maxCt} c/kWh`), path);
+    assert.doesNotMatch(text, /2 c\/kWh (forecast )?uncertainty/, path);
+  }
 });

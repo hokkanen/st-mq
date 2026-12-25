@@ -440,9 +440,11 @@ retailer margin, electricity tax, transfer charges and VAT; valid zero and
 negative prices retain their meaning. Forecast access is independent of whether
 the session has ever received an extra-day allowance.
 
-Each predicted slot receives a **2 c/kWh uncertainty allowance** in the decision
-objective. Both normal and extra-day planning apply this allowance per modeled
-grid kWh, including negative-price intervals. Published slots receive none.
+Each predicted slot receives an **uncertainty allowance of about 2.5–10 c/kWh** in
+the decision objective, larger for higher predicted prices. The
+[electricity forecast](../electricity-forecast.md) document has the exact rule.
+Both normal and extra-day planning apply this allowance per modeled grid kWh,
+including negative-price intervals. Published slots receive none.
 The allowance guides period selection; it is neither an invoiced charge nor a
 measured forecast error, and it never enters displayed cash prices, estimated
 cash savings or recorded bills. Comparisons retain each plan's cash cost and

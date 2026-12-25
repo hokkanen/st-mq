@@ -101,8 +101,9 @@ the earlier deadline; the approved later deadline remains binding.
 Both alternatives use the same published and fresh forecast prices, including
 transfer charges, electricity tax, margin and VAT. Normal scheduling can already
 use cheaper forecast periods before its deadline. Another day saves money only
-when the additional time changes the plan. The planner adds a **2 c/kWh
-uncertainty allowance** to forecast prices when choosing periods in either
+when the additional time changes the plan. The planner adds an
+**uncertainty allowance of about 2.5–10 c/kWh** to forecast prices, larger for
+higher predicted prices, when choosing periods in either
 plan; this allowance is separate from the displayed cash cost and saving.
 Published prices replace forecasts as they become available. The window explains
 the assumptions and each plan's forecast exposure without implying guaranteed
@@ -206,7 +207,7 @@ saved control choices.
 
 Normal automatic scheduling combines published prices with fresh forecast prices
 when the optional feed is enabled. It selects economical periods before the
-binding ready-by time using the same all-in tariff and 2 c/kWh forecast uncertainty
+binding ready-by time using the same all-in tariff and forecast uncertainty
 allowance as the extra-day comparison. The allowance affects selection, not the
 displayed bill estimate. Forecasts can change; expired or unavailable predictions
 are excluded while available published prices remain usable. A proposed plan is
