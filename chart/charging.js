@@ -19,17 +19,19 @@ const human = value => String(value ?? '').replaceAll(/[_-]/g, ' ');
 const validTime = value => value != null && value !== '' && finite(new Date(value).getTime());
 const dateKey = (value, timezone) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone,
   year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value));
+/** `now: null` always names the date: "tomorrow" on an older copy would point
+ * the reader to the wrong day. */
 export function chargingTime(value, timezone = 'Europe/Helsinki', now = Date.now()) {
   if (!validTime(value)) return 'Time unknown';
   try {
     const clock = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, hour: '2-digit', minute: '2-digit' }).format(new Date(value));
-    const day = dateKey(value, timezone), today = dateKey(now, timezone);
+    const day = dateKey(value, timezone), today = now === null ? null : dateKey(now, timezone);
     if (day === today) return clock;
     // Compare local calendar dates rather than adding 24 hours across DST.
-    const nextDate = new Date(`${today}T12:00:00Z`); nextDate.setUTCDate(nextDate.getUTCDate() + 1);
-    if (day === nextDate.toISOString().slice(0, 10)) return `tomorrow ${clock}`;
+    const nextDate = today && new Date(`${today}T12:00:00Z`); nextDate?.setUTCDate(nextDate.getUTCDate() + 1);
+    if (day === nextDate?.toISOString().slice(0, 10)) return `tomorrow ${clock}`;
     const date = new Intl.DateTimeFormat('en-GB', { timeZone: timezone, day: 'numeric', month: 'short',
-      ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}) }).format(new Date(value));
+      ...(today && day.slice(0, 4) !== today.slice(0, 4) ? { year: 'numeric' } : {}) }).format(new Date(value));
     return `${date} ${clock}`;
   } catch { return new Date(value).toISOString(); }
 }
@@ -74,7 +76,7 @@ const sessionTargetFor = charger => charger.vehicle?.state === 'identified' && c
 const outstandingCurrentTest = charger => [charger.identification?.currentTest, charger.control?.currentTest]
   .find(test => ['proposed', 'applying', 'active', 'restoring', 'uncertain'].includes(test?.phase));
 const currentTestOutstanding = charger => Boolean(outstandingCurrentTest(charger));
-function identificationPresentation(charger, { now = Date.now(), timezone = 'Europe/Helsinki' } = {}) {
+function identificationPresentation(charger, { now = Date.now(), timezone = 'Europe/Helsinki', calendar = now } = {}) {
   const identification = charger.identification ?? {};
   const currentTest = outstandingCurrentTest(charger) ?? identification.currentTest;
   if (!charger.identification && !currentTest) return null;
@@ -100,7 +102,7 @@ function identificationPresentation(charger, { now = Date.now(), timezone = 'Eur
     detail: 'Release of the identification pause is awaiting confirmation. The controller will restore the current charging choice when the charger is reachable. Other stop instructions keep priority.' };
   if (['proposed', 'applying', 'active'].includes(currentTest?.phase)) {
     const limit = finite(currentTest.appliedCurrentA) ? number(currentTest.appliedCurrentA, 'A') : 'its verified minimum';
-    const scope = validTime(currentTest.expiresAt) ? ` This check ends by ${chargingTime(currentTest.expiresAt, timezone, now)}.` : '';
+    const scope = validTime(currentTest.expiresAt) ? ` This check ends by ${chargingTime(currentTest.expiresAt, timezone, calendar)}.` : '';
     const pending = currentTest.phase !== 'active';
     return { label: 'Identifying vehicle', state: pending ? 'Confirming' : 'Checking',
       activity: pending ? 'Current limit requested' : 'Comparing measured current',
@@ -163,12 +165,12 @@ function identificationPresentation(charger, { now = Date.now(), timezone = 'Eur
     })[identification.reason] ?? 'The identification attempt ended without a conclusive match.'} The current charging choice now applies. No further automatic tests run for this connection. Matching vehicle reports are still accepted until unplugging, including reports that arrive later; choose Identify for an explicit retry when available.` };
   return null;
 }
-function vehiclePresentation(charger, { now, timezone } = {}) {
+function vehiclePresentation(charger, { now, timezone, calendar = now } = {}) {
   const vehicle = charger.vehicle;
-  const identification = identificationPresentation(charger, { now, timezone });
+  const identification = identificationPresentation(charger, { now, timezone, calendar });
   const home = vehicle?.homeContext;
   const homeDetail = home?.source === 'last-known'
-    ? ` Using BMW’s last confirmed home location from ${chargingTime(home.measuredAt, timezone, now)} while its current location is unavailable. Matching charging evidence is still required for this connection.` : '';
+    ? ` Using BMW’s last confirmed home location from ${chargingTime(home.measuredAt, timezone, calendar)} while its current location is unavailable. Matching charging evidence is still required for this connection.` : '';
   if (vehicle?.state === 'conflict') return { label: 'Vehicle evidence conflicts',
     detail: `Both connections remain separately metered. Use the charger fallback request until the evidence resolves.${identification ? ` ${identification.detail}` : ''}` };
   if (identification) return { label: vehicle?.state === 'identified'
@@ -229,12 +231,12 @@ function householdReferenceText(reference, now) {
   return `${parts.join(' · ')}.`;
 }
 
-export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/Helsinki', assumptions = {} } = {}) {
+export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/Helsinki', assumptions = {}, calendar = now } = {}) {
   const values = charger.values ?? {}, settings = charger.settings ?? {}, control = charger.control ?? {};
   const plan = charger.plan ?? {}, forecast = charger.forecast ?? {}, soc = values.soc ?? {};
   const currentAssumption = (plan.assumptions ?? []).find(item => item.code === 'maximum-available-current'
     && finite(item.maximumCurrentA) && item.maximumCurrentA >= 0);
-  const time = value => chargingTime(value, timezone, now);
+  const time = value => chargingTime(value, timezone, calendar);
   const connected = values.connected?.available === false ? null : values.connected?.value;
   const charging = connected === true && values.charging?.available !== false && values.charging?.value === true;
   const powerKnown = values.powerKw?.available !== false && finite(values.powerKw?.value);
@@ -302,7 +304,7 @@ export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/H
     ? `${Number(resumeAt) <= now ? 'Manual priority ended; waiting for charger confirmation' : `Manual window ends ${time(resumeAt)}`}. Automatic charging remains off.`
     : Number(resumeAt) <= now ? 'Manual priority expired; automatic handover awaiting confirmation.'
       : `Automatic control resumes ${time(resumeAt)}${cycleCapped ? ' at the ready-by boundary' : ''}.`;
-  const identification = identificationPresentation(charger, { now, timezone });
+  const identification = identificationPresentation(charger, { now, timezone, calendar });
   let state = connected === false ? 'Not connected' : connected === true ? 'Connected' : 'Connection unknown';
   let event = '', eventAt = null, eventKind = null, activityTiming = null;
   let pauseUnconfirmed = false;
@@ -509,7 +511,7 @@ export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/H
       : 'The original charging-loss assumption is unavailable in this recorded snapshot. Its energy and cost estimates are shown as recorded, without recalculation.'
     : `Charging loss is fixed at ${number(CHARGING_LOSS_FRACTION * 100, '%')} of grid energy (${number(CHARGING_EFFICIENCY * 100, '%')} reaches the battery). Grid energy and cost estimates include these losses.`;
   const explanations = [
-    ['Vehicle identification', vehiclePresentation(charger, { now, timezone }).detail],
+    ['Vehicle identification', vehiclePresentation(charger, { now, timezone, calendar }).detail],
     ['Readings & fallbacks', 'An identified vehicle supplies charge, target and usable capacity when available. Missing values use retained readings for this connection where available, otherwise configured defaults. Save session edits to replace those values until unplugging. A newer vehicle charge reading can replace a saved manual charge reference. Unsaved edits stay as entered. Measurement and receipt times are labeled separately; an old reading keeps its original timestamp.'],
     ['Target & completion', 'Target is the saved session choice, otherwise the applicable vehicle target or configured default. It is used for planning and does not change the vehicle’s own charge limit. Est. target forecasts when that charge level will be reached; it is not a command to stop charging. Estimated session cost combines recorded cost since plugging in with the cost of remaining energy. Further charging can increase the cost after the target is reached.'],
     ['Charging progress', 'Current charge is estimated from the latest vehicle reading, saved manual reference or configured starting charge, plus measured charging energy. The estimate allows for charging losses and usable capacity. Added energy covers the whole connection and is not reset by new battery readings. Missing energy is excluded. Charging and the estimate can continue beyond the target. Update Current charge after driving if vehicle readings are unavailable.'],
@@ -573,7 +575,7 @@ export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/H
     targetHeld ? 'After BMW reports a change from 100% to a lower target, automatic planning holds the latest target below 100% for this connection and ignores later 100% reports.' : '',
     'Edit the target in Session settings and save to change the plan until unplugging. This does not change the car’s charging limit.',
   ].filter(Boolean).join('\n\n') : '';
-  const vehicle = vehiclePresentation(charger, { now, timezone });
+  const vehicle = vehiclePresentation(charger, { now, timezone, calendar });
   return { id: charger.id, label: charger.label, sessionPause, target, deviceHoldOnly, state, event, eventAt, eventKind, activityTiming, summary: `${state} · ${event}`, risk, showMetrics, defaultsPreview, vehicle, identification,
     soc: estimatedSoc ? `≈${Math.round(progress.estimatedSoc)} %` : socKnown ? number(soc.value, '%') : 'Unknown', socSource, incompleteChargeEstimate, minimum: number(minimum, '%'),
     minimumSource: targetSource, sources: socSource, targetHeld, targetDetail,
@@ -588,8 +590,11 @@ export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/H
     controlReason: [chargingStatusReason(charger), chargingRecordedDetail(charger)].filter(Boolean).join('\n\n') };
 }
 
-export function chargingDisplay(charging, now = Date.now()) {
-  return { chargers: (charging?.chargers ?? []).map(charger => chargerDisplay(charger, { now,
+/** Copies viewed on a later day use dates instead of today and tomorrow. */
+const calendarFor = (status, now = status?.now) => status?.sameDay === false ? null : now;
+
+export function chargingDisplay(charging, now = Date.now(), calendar = now) {
+  return { chargers: (charging?.chargers ?? []).map(charger => chargerDisplay(charger, { now, calendar,
     timezone: charging.timezone ?? 'Europe/Helsinki', assumptions: charging.coordination?.assumptions })) };
 }
 export function chargingContext(charging, now = Date.now()) {
@@ -613,7 +618,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
       associations: Object.fromEntries((status.charging.chargers ?? []).map(charger => [charger.id, charger.association])),
       revision: status.charging.controls.revision, priority,
     }, message, 'Priority saved. It stays in effect until changed.') });
-  const flexibility = createChargingFlexibility({ document, request, formatTime: chargingTime,
+  const flexibility = createChargingFlexibility({ document, request, formatTime: (at, timezone, now) => chargingTime(at, timezone, calendarFor(status, now)),
     save: (id, payload, message) => mutate(`/api/charging/chargers/${encodeURIComponent(id)}/flexibility`, payload, message) });
   const rowNodes = new WeakMap();
   const energyNodes = new WeakMap();
@@ -1054,13 +1059,14 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
       title: 'Charging status', detail: globalError, key: 'charging-status' });
     if (globalTrigger) globalTrigger.setAttribute('aria-label', `${globalError} Show details`);
     if (globalStatus) globalStatus.hidden = !globalError;
-    const views = chargingDisplay(charging, next?.now).chargers;
+    const calendar = calendarFor(next);
+    const views = chargingDisplay(charging, next?.now, calendar).chargers;
     const currentIds = new Set();
     for (const charger of charging?.chargers ?? []) {
       currentIds.add(charger.id);
       const device = devices.get(charger.id) ?? createDevice(charger), view = views.find(item => item.id === charger.id);
       const presentation = chargerSummary(charger, view, { now: next.now,
-        formatTime: value => chargingTime(value, charging.timezone ?? 'Europe/Helsinki', next.now) });
+        formatTime: value => chargingTime(value, charging.timezone ?? 'Europe/Helsinki', calendar) });
       const explanation = Object.fromEntries(view.explanations);
       device.charger = charger; device.titleLabel.textContent = charger.label;
       const pauseReceipt = device.pauseReceipt, pause = chargingSessionPause(charger);
@@ -1152,7 +1158,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
       metricDetail(device.notice, { label: notice.label, title: 'Charging status', detail: notice.detail, key: `${charger.id}:notice` });
       const allowance = chargingAllowanceDisplay(charger.allowance, { limiter: charger.limiter,
         formatTime: at => chargingReadingTime(at, charging.timezone) });
-      device.allowance.dataset.tone = allowance.tone;
+      device.allowance.dataset.tone = charger.recorded === true ? 'neutral' : allowance.tone;
       metricDetail(device.allowance, { label: allowance.label, title: 'Available charging current',
         detail: allowance.detail, key: `${charger.id}:allowance` });
       device.priority.textContent = view.priority; device.priority.hidden = !view.priority;
@@ -1179,7 +1185,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
         rows.push(['Charger setting', `${number(nativeCurrent.value, 'A')} reported`,
           `Reported native current setting per phase. This does not confirm a controller instruction or show measured charging current.${validTime(nativeCurrent.measuredAt) ? ` Measured ${chargingReadingTime(nativeCurrent.measuredAt, charging.timezone)}.` : ''}`]);
       else if (charger.limiter) rows.push(['Charger setting', limiter.setting, limiter.detail]);
-      if (charger.values?.vehicleNotBefore?.available) rows.push(['Vehicle may accept from', chargingTime(charger.values.vehicleNotBefore.value, charging.timezone, next.now)]);
+      if (charger.values?.vehicleNotBefore?.available) rows.push(['Vehicle may accept from', chargingTime(charger.values.vehicleNotBefore.value, charging.timezone, calendar)]);
       if (charger.values?.vehicleCurrentA?.available) rows.push(['Vehicle current ceiling', number(charger.values.vehicleCurrentA.value, 'A')]);
       const planLabels = new Set(['Plan prices', 'Planning current', 'Forecast power', 'Other charging', 'Saving from pauses', 'Vehicle may accept from']);
       const vehicleLabels = new Set(['Last reported charge', 'Manual charge reference', 'Configured starting charge']);

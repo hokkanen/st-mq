@@ -92,8 +92,13 @@ master. Admitted contact changes, command receipts and availability changes wake
 it immediately, updating both illustrations and their labels without waiting for
 the regular dashboard refresh. Idle watch renewals do not rerender the dashboard.
 Source, receipt and admission clocks remain distinct; a future-source report
-cannot update the illustration before admission. Slave views retain recorded
-snapshot semantics. A separate remote's closing start cannot be inferred from
+cannot update the illustration before admission. A slave draws the last recorded
+position of each door, fully open or fully closed, in neutral colours with the
+snapshot time. It never shows movement, a travel estimate, an action or the
+confirmed-closed colour, because the door may have moved since. When the door's
+connection was already lost, the building shows **Last known** with the time of
+the last usable report. **Unknown** remains for a door with no recorded contact.
+A separate remote's closing start cannot be inferred from
 the binary contact, but its final closed report updates immediately.
 
 Positions inferred during travel are labeled as estimates. A closed report ends

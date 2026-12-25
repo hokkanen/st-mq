@@ -224,7 +224,8 @@ try {
     assert.equal(await evaluate(`${$('pairing-panel')}.hidden`), mode !== 'pair', `${label}: pair controls follow topology`);
     assert.equal(await evaluate(`${$('primary-replication-notice')}.hidden`), mode !== 'mirror' || role !== 'master');
     assert.equal(await evaluate(`${$('replica-notice')}.hidden`), mode !== 'mirror' || role !== 'slave');
-    assert.equal(await evaluate(`${$('read-only-help')}.hidden`), role === 'master', `${label}: slave views stay read-only`);
+    assert.equal(await evaluate(`${$('read-only-help')}.hidden`), true, `${label}: a slave states its restriction once`);
+    assert.equal(await evaluate(`/Make changes on the master computer/.test(${$('context')}.textContent)`), role === 'slave', `${label}: slave views stay read-only`);
   }
   await command('browsingContext.navigate', { context, url: `http://127.0.0.1:${proxy.address().port}`, wait: 'complete' });
   await until(`${$('instance-role')}.textContent === 'Pair · Master' && !${$('pairing-panel')}.hidden`);
@@ -408,7 +409,7 @@ try {
   for (const role of ['slave', 'protected']) {
     pair = role === 'slave' ? { ...standby(role), sync: { state: 'waiting' } } : standby(role);
     await until(`${$('instance-role')}.textContent === '${role === 'slave' ? 'Pair · Slave' : 'Pair · Protected'}'`);
-    await until(`${$('read-only-help')}.hidden === false && ${$('home-pump-health')}.textContent === 'Recorded snapshot'`);
+    await until(`${role === 'slave' ? `${$('context')}.textContent.includes('Make changes on the master computer')` : `${$('context')}.textContent.includes('Local history is protected')`} && ${$('home-pump-health')}.textContent === 'Recorded snapshot'`);
     await open();
     if (role === 'slave') {
       await until(`${$('pairing-syncDetail')}.textContent.includes('Last snapshot identity verified')`);
@@ -636,7 +637,7 @@ try {
   readOnlyUpstream = `http://127.0.0.1:${viewer.server.address().port}`;
   pair = { ...standby('slave'), sync: { state: 'waiting' } };
   await command('browsingContext.navigate', { context, url: `http://127.0.0.1:${proxy.address().port}`, wait: 'complete' });
-  await until(`${$('connection')}.textContent.includes('WAITING FOR SNAPSHOT') && !${$('read-only-help')}.hidden`);
+  await until(`${$('connection')}.textContent === 'Waiting for the first snapshot' && ${$('context')}.textContent.includes('Make changes on the master computer')`);
   assert.equal(await evaluate(`${$('error')}.hidden`), true, 'The empty viewer renders before its first snapshot');
   for (const id of ['providers-controls', 'garage-control', 'home-control'])
     assert.equal(await evaluate(`${$(id)}.checkVisibility()`), true, `No first snapshot does not hide ${id}`);

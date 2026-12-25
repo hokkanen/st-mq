@@ -531,13 +531,13 @@ test('replica keeps fixed recorded room contributions through age and outages wi
   assert.equal(held.indoor.value, 20);
   assert.equal(held.indoor.stale, false);
   assert.equal(held.bedroom.value, 19, 'Advancing the viewer clock cannot reveal a post-publication measurement');
-  assert.deepEqual(held.bedroom.attentionReasons, ['disconnected', 'old-reading']);
+  assert.deepEqual(held.bedroom.attentionReasons, ['disconnected'], 'Only the snapshot ages; its readings keep their recorded condition');
   for (const key of ['upstairs', 'downstairs', 'bedroom', 'garage']) {
     assert.equal(held[key].observedAt, at - 60_000);
     assert.equal(held[key].stale, false);
-    assert.equal(held[key].needsAttention, true);
+    assert.deepEqual(held[key], current[key], 'A longer outage changes no recorded reading');
   }
-  assert.equal(held.outdoor.stale, true, 'Outdoor retains its existing expiry');
+  assert.equal(held.outdoor.stale, false, 'Expiry is judged when the snapshot was taken');
   assert.equal(digest(publication.dbPath), publication.digest, 'Serving status does not write to the snapshot');
 });
 
@@ -563,7 +563,7 @@ test('replica cannot invent a first room contribution from post-publication or r
   assert.equal(digest(publication.dbPath), publication.digest);
 });
 
-test('replica expires periodic room coverage at the report deadline while preserving the saved value time', async t => {
+test('replica judges periodic room coverage at publication while preserving the saved value time', async t => {
   const directory = fixture(t), publication = snapshot(directory, 'periodic-room');
   const store = new Store(publication.dbPath), recorder = new Recorder(store);
   for (const minute of [-45, -30, -15]) recorder.record({ source: 'mqtt-temperature', device: 'synthetic-periodic-bedroom',
@@ -573,22 +573,20 @@ test('replica expires periodic room coverage at the report deadline while preser
   store.close();
   const raw = new DatabaseSync(publication.dbPath); raw.exec('PRAGMA journal_mode=DELETE'); raw.close();
   publication.digest = digest(publication.dbPath); publication.bytes = readFileSync(publication.dbPath).length;
-  let now = at + 2 * 60_000 - 1;
+  let now = at + 1000;
   const { app } = await viewer(t, directory, async () => publication, { clock: () => now });
   let observations = app.status().observations;
   assert.equal(observations.bedroom.observedAt, at - 45 * 60_000);
   assert.equal(observations.bedroom.lastReportAt, at - 15 * 60_000);
-  assert.equal(observations.bedroom.reportExpiresAt, now + 1);
+  assert.equal(observations.bedroom.reportExpiresAt, at + 2 * 60_000);
   assert.equal(observations.bedroom.periodicReports, true);
   assert.equal(observations.indoor.value, 20);
   assert.equal(observations.indoor.stale, false);
-  now++;
+  now += 86_400_000;
   observations = app.status().observations;
   assert.equal(observations.bedroom.value, 20);
-  assert.equal(observations.bedroom.stale, true);
-  assert.deepEqual(observations.bedroom.availabilityReasons, ['missing-report']);
-  assert.equal(observations.indoor.value, null);
-  assert.equal(observations.indoor.missingMembers[0].reportMaxAgeMs, 17 * 60_000);
+  assert.equal(observations.bedroom.stale, false, 'A delayed copy is not a missing sensor report');
+  assert.equal(observations.indoor.value, 20);
   assert.equal(digest(publication.dbPath), publication.digest);
 });
 

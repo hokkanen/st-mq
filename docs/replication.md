@@ -11,7 +11,8 @@ role-change workflow, automatic control takeover or reverse database recovery.
 Use [pair mode](pairing.md) when the second computer must take control manually.
 
 The slave keeps the dashboard cards visible with recorded values and explicit
-snapshot age. Main-database edits, controller-choice changes and device commands are disabled
+snapshot age. Cards describe the home
+[as of the snapshot](pairing.md#protected-history-and-manual-recovery). Main-database edits, controller-choice changes and device commands are disabled
 in both the dashboard and API. History navigation and downloading a verified
 database copy remain available. Saving a new database copy on the server is a
 write action and requires the active master. Missing live device state is shown

@@ -1,10 +1,23 @@
 import { equipmentCoverAllowed, equipmentCoverResult, equipmentCoverReceipt, equipmentReadingRows } from './equipment.js';
-import { isReadOnlyReplica } from './replica-status.js';
+import { isReadOnlyReplica, recordedTime } from './replica-status.js';
 import { createGarageDoorMotion, garageDoorReceiptAt, garageDoorMotionAt } from './garage-door-motion.js';
 
 export const garageDoorDevices = status => (status?.equipment?.devices ?? []).filter(device =>
   device.enabled !== false && device.kind === 'door' && ((device.area ?? 'garage') === 'garage'
     || Object.keys(device.readings ?? {}).some(signal => /^garage_door/.test(signal))));
+
+/** One caption for the building: what both doors show and when that was true. */
+export function garageDoorsSummary(status) {
+  const doors = garageDoorLayout(status).map(bay => ({ name: bay.label,
+    ...(bay.device ? garageDoorControl(status, bay.device) : { state: 'Unknown', tone: 'unknown' }) }));
+  const label = doors[0].state === doors[1].state ? `Both ${doors[0].state.toLowerCase()}`
+    : doors.filter(door => door.state !== 'Closed').map(door => `${door.name} ${door.state.toLowerCase()}`).join(' · ');
+  const recorded = doors.some(door => door.recorded);
+  // A lost connection leaves a position older than the rest of the snapshot.
+  const lost = doors.filter(door => Number.isFinite(door.unavailableSince)).map(door => door.reportedAt);
+  return { label, state: recorded ? 'recorded' : doors.every(door => door.tone === 'closed') ? 'confirmed' : 'attention',
+    note: !isReadOnlyReplica(status) ? '' : !recorded ? 'Not recorded' : lost.length ? `Last known ${recordedTime(Math.min(...lost), status.viewedAt ?? status.now)}` : status.asOf ?? 'Recorded' };
+}
 
 /** Physical positions follow signal identity, never array order or a configurable device label. */
 export function garageDoorLayout(status) {
@@ -17,11 +30,28 @@ export function garageDoorLayout(status) {
   });
 }
 
+/** A copied contact has a position but no live motion: the door may have moved
+ * since. It stays neutral, never confirmed closed or presently opening. */
+function recordedDoor(status, reading, source) {
+  const known = reading?.recorded === true && [0, 1].includes(source.value);
+  const viewedAt = status.viewedAt ?? status.now ?? Date.now();
+  const reportedAt = known ? source.lastReportAt ?? source.observedAt : null;
+  const lostAt = known && Number.isFinite(source.unavailableSince) ? source.unavailableSince : null;
+  const state = known ? source.value === 1 ? 'Open' : 'Closed' : 'Unknown';
+  const feedback = !known ? 'No position was recorded.' : lostAt === null ? `Recorded ${recordedTime(reportedAt, viewedAt)}`
+    : `Last recorded ${recordedTime(reportedAt, viewedAt)}, before the connection was lost`;
+  return { state, action: null, label: 'View only', feedback, failed: false, sending: false, moving: false, recorded: known,
+    reportedState: state, reportedMoving: false, phaseEndsAt: null, reportedAt, unavailableSince: lostAt,
+    position: known ? source.value === 1 ? 'open' : 'closed' : 'unknown', reportReceivedAt: null, coverState: null,
+    detail: known ? `${feedback}. The door may have moved since then.` : feedback, tone: known ? 'recorded' : 'unknown', disabled: true };
+}
+
 /** Contact evidence owns closure; accepted native travel is explicitly estimated. */
 export function garageDoorControl(status, device, snapshot = {}) {
   const readings = equipmentReadingRows(device).filter(row => /_open$/.test(row.signal));
   const reading = readings.length === 1 ? readings[0] : null;
   const source = device.readings?.[reading?.signal];
+  if (isReadOnlyReplica(status) && device.recorded === true) return recordedDoor(status, reading, source);
   const now = status?.now ?? Date.now();
   // Pending source clocks block control while the last admitted contact stays
   // independently usable. Preserve travel until admission without inventing a
@@ -141,6 +171,7 @@ function createGarageFacade(document, interactive, activate) {
     node.row.dataset.state = view.tone;
     node.row.dataset.position = view.position;
     node.row.dataset.motion = view.moving ? view.state.toLowerCase() : '';
+    node.row.dataset.recorded = String(view.recorded === true);
     text(node.name, bay.label); text(node.state, view.state);
     node.state.title = view.detail;
     node.state.setAttribute('aria-label', `${bay.label} door: ${view.state}. ${view.detail}`);
@@ -165,10 +196,14 @@ export function createGarageDoorPanel({ document, onAction, blocked = () => fals
   const dialog = document.getElementById('garage-doors-dialog');
   const shortcut = document.getElementById('garage-doors-shortcut');
   const back = document.getElementById('garage-doors-back');
+  const help = document.getElementById('garage-doors-help');
+  const liveHelp = 'Viewed from the driveway. Tap a door to operate it.';
+  const recordedHelp = 'Viewed from the driveway. These are the last recorded positions, not a live view. Operate the doors from the master computer.';
   const close = () => { if (dialog.open) dialog.close(); };
   shortcut.addEventListener('click', event => {
     event.preventDefault(); event.stopPropagation();
     if (dialog.open || dialog.hidden || shortcut.disabled) return;
+    help.textContent = isReadOnlyReplica(current?.status) ? recordedHelp : liveHelp;
     dialog.showModal();
     shortcut.setAttribute('aria-expanded', 'true');
     back.focus({ preventScroll: true });
@@ -228,6 +263,9 @@ export function createGarageDoorPanel({ document, onAction, blocked = () => fals
     }
   }
   function update(snapshot = {}) {
+    // Losing control authority ends an operating window instead of quietly
+    // turning it into a recorded view.
+    if (dialog.open && isReadOnlyReplica(snapshot.status) && !isReadOnlyReplica(current?.status)) close();
     current = snapshot;
     clearTimeout(phaseTimer);
     const animationNow = document.defaultView.performance.now();
@@ -246,6 +284,12 @@ export function createGarageDoorPanel({ document, onAction, blocked = () => fals
     };
     const motionFor = (node, device) => {
       const view = viewFor(device);
+      // Recorded evidence is drawn at rest and starts no travel estimate.
+      if (view.recorded) {
+        node.motion = createGarageDoorMotion();
+        const to = view.position === 'open' ? 1 : 0;
+        return { from: to, to, durationMs: 0, estimated: false };
+      }
       return node.motion.update({ ...view, state: view.reportedState, moving: view.reportedMoving, deviceId: device?.id,
       durationSeconds: snapshot.status?.garage?.doorTravelSeconds, now: animationNow,
       statusNow: snapshot.status?.now, operation: device?.cover?.operation });

@@ -278,8 +278,9 @@ export function createMitsubishiControls({ document, request, onStatus = () => {
       select.value = previous; optionSignature = signature;
     }
     if (!edited || useReadback) {
-      input.value = numeric && control.usable === true && Number.isFinite(control.value) ? String(control.value) : '';
-      select.value = control.usable === true && values.some(value => value === control.value) ? JSON.stringify(control.value) : '';
+      const shown = control.usable === true || nativeReadOnly(status);
+      input.value = numeric && shown && Number.isFinite(control.value) ? String(control.value) : '';
+      select.value = shown && values.some(value => value === control.value) ? JSON.stringify(control.value) : '';
     }
     const reading = mitsubishiReadings(status?.garage, status?.now).find(row => row.key === `native-${key}`);
     setStatusDetail($('garage-native-reported'), { key: `mitsubishi-selected-${key}`, title: mitsubishiSettings[key].label,

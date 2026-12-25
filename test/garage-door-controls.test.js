@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { garageDoorControl, garageDoorDevices, garageDoorLayout } from '../chart/garage-doors.js';
+import { garageDoorControl, garageDoorDevices, garageDoorLayout, garageDoorsSummary } from '../chart/garage-doors.js';
+import { recordedView } from '../chart/replica-status.js';
 
 const now = Date.parse('2026-09-24T12:00:00Z');
 const door = (value = 0, extra = {}) => ({
@@ -306,4 +307,49 @@ test('reported motion is separate from binary contact position and does not fabr
   assert.equal(view.state, 'Unknown', 'Fractional binary contact input is not a supported position percentage');
   assert.equal(view.position, 'unknown');
   assert.equal(view.disabled, true);
+});
+
+const recordedDoors = (first, second, { viewedAt = now, extra = {} } = {}) => recordedView({ role: 'slave', readOnly: true, now: viewedAt,
+  sync: { snapshotAt: now, available: true }, equipment: { devices: [[1, first], [2, second]].map(([number, value]) => ({
+    id: `synthetic_${number}`, label: `Door ${number}`, area: 'garage', kind: 'door', enabled: true, available: false, readOnly: true, recorded: true,
+    controls: {}, cover: { available: false, state: null, operation: null },
+    readings: value === undefined ? {} : { [`garage_door${number}_open`]: { value, unit: 'state', stale: true, recorded: true, observedAt: now - 4 * 3600_000,
+      lastReportAt: now - 60_000, ...extra } } })) } });
+
+test('a slave shows the last recorded door positions at rest, neutral and without actions', () => {
+  const view = recordedDoors(1, 0), [left, right] = garageDoorLayout(view);
+  for (const [bay, state, position] of [[left, 'Closed', 'closed'], [right, 'Open', 'open']]) {
+    const shown = garageDoorControl(view, bay.device);
+    assert.equal(shown.state, state); assert.equal(shown.position, position);
+    assert.equal(shown.tone, 'recorded', 'a recorded position is never confirmed closed');
+    assert.equal(shown.moving, false); assert.equal(shown.action, null); assert.equal(shown.disabled, true);
+    assert.match(shown.feedback, /^Recorded \d\d:\d\d$/); assert.match(shown.detail, /may have moved since/);
+  }
+  const summary = garageDoorsSummary(view);
+  assert.deepEqual([summary.label, summary.state], ['Right open', 'recorded']);
+  assert.equal(summary.note, view.asOf);
+  assert.equal(garageDoorsSummary(recordedDoors(0, 0)).label, 'Both closed');
+  assert.match(garageDoorsSummary(recordedDoors(0, 0, { viewedAt: now + 2 * 86400_000 })).note, /^As of 24 Sept? \d\d:\d\d$/);
+});
+
+test('a copied movement or pending command never animates or reports travel on a slave', () => {
+  const view = recordedDoors(1, 0, { extra: { coverState: 'closing' } });
+  const device = view.equipment.devices[0];
+  device.cover = { available: false, state: 'closing', operation: { action: 'close', status: 'published', requestedAt: now - 1000, dispatchedAt: now - 900 } };
+  const shown = garageDoorControl(view, device);
+  assert.deepEqual([shown.state, shown.moving, shown.reportedMoving, shown.phaseEndsAt], ['Open', false, false, null]);
+});
+
+test('a lost door connection keeps the last position with its own older time', () => {
+  const view = recordedDoors(0, 0, { extra: { unavailableSince: now - 30_000 } });
+  assert.match(garageDoorControl(view, view.equipment.devices[0]).feedback, /^Last recorded \d\d:\d\d, before the connection was lost$/);
+  assert.match(garageDoorsSummary(view).note, /^Last known \d\d:\d\d$/);
+});
+
+test('a door without any recorded contact stays unknown on a slave', () => {
+  for (const value of [undefined, null]) {
+    const view = recordedDoors(value, value), shown = garageDoorControl(view, view.equipment.devices[0]);
+    assert.deepEqual([shown.state, shown.position, shown.tone], ['Unknown', 'unknown', 'unknown']);
+    assert.deepEqual([garageDoorsSummary(view).label, garageDoorsSummary(view).note], ['Both unknown', 'Not recorded']);
+  }
 });

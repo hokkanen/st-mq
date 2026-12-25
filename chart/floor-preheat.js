@@ -58,7 +58,12 @@ export function floorPreheatView(status = {}) {
   });
   if (floor?.restorationPending === true || floor?.brokerMismatch === true || floor?.stateUnknown === true)
     return view('Release pending', 'attention', `${isReadOnlyReplica(status) ? 'Recorded release obligation. ' : ''}A previous floor override still needs fresh OFF feedback. Its release remains unconfirmed; another override cannot start.`);
-  if (isReadOnlyReplica(status)) return view('Recorded snapshot', 'pending', 'This computer shows recorded floor information. Live feedback and controls are available on the master.');
+  if (isReadOnlyReplica(status)) {
+    const known = channels.filter(channel => channel.recordedOutput !== null);
+    return known.length ? view('Recorded snapshot', 'pending',
+      `${known.filter(channel => channel.recordedOutput).length} of ${known.length} recorded outputs on. Live feedback and controls are available on the master.`)
+      : view('Not recorded', 'pending', 'No floor outputs are recorded in this snapshot. Live feedback and controls are available on the master.');
+  }
   if (floor?.integrationSupported !== true)
     return view('Status unavailable', 'pending', 'Floor control status is unavailable. Output state and control readiness are unknown.');
   if (!floor.configured) return view('Not configured', 'pending', reasons['not-configured']);
@@ -190,9 +195,10 @@ export function createFloorControls({ document, onAction, blocked = () => false 
     scope.hidden = scope.textContent === display.detail;
     for (const channel of floorChannels(status)) {
       const row = rows.get(channel.id);
-      row.reading.textContent = channel.stateLabel; row.reading.dataset.state = channel.usable ? 'available' : 'pending';
+      row.reading.textContent = typeof channel.recordedOutput === 'boolean' ? channel.recordedOutput ? 'Override on' : 'Override off'
+        : channel.stateLabel; row.reading.dataset.state = channel.usable ? 'available' : 'pending';
       row.detail.textContent = Number.isFinite(channel.at) ? `${typeof channel.recordedOutput === 'boolean'
-        ? `Recorded ${channel.recordedOutput ? 'on' : 'off'}` : channel.usable ? 'GPIO' : 'Last report'} · ${time(channel.at)}` : 'No report';
+        ? 'Recorded' : channel.usable ? 'GPIO' : 'Last report'} · ${time(channel.at)}` : 'No report';
       row.detail.setAttribute('aria-label', channel.detail);
       row.detail.setAttribute('title', channel.detail);
       if (Number.isFinite(channel.at)) row.detail.setAttribute('datetime', new Date(channel.at).toISOString());

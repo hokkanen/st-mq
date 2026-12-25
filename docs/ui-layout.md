@@ -19,6 +19,13 @@ as “this computer” are welcome when the role is clear. These names do not re
 distinct concepts such as database replicas, provider standby or certificate
 ownership.
 
+Slave cards show the home [as of the snapshot](pairing.md#protected-history-and-manual-recovery).
+Evaluate their ages and schedules at that time, state it once per card in neutral
+colours, and use dates instead of “today” or “tomorrow” when the reader's day
+differs. Do not animate recorded states or show relative ages counted to the
+snapshot. Keep warning colours for missing data and for a snapshot that is itself
+out of date.
+
 Mitsubishi readings show real reported fields, including valid zero/false values.
 Omit never-observed or unsupported placeholders. During temporary loss, keep
 previously observed fields visible as unavailable with source/quality details.

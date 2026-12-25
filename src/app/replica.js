@@ -101,7 +101,7 @@ function chargingSnapshot(snapshot) {
     throw new Error('Unsupported charging assessment snapshot; start a fresh development database');
   const recordedReport = report => report ? { ...structuredClone(report), readOnly: true, recorded: true,
     snapshotAt: report.observedAt <= publicationAt ? report.observedAt : null,
-    liveAvailable: false, evidenceStale: report.endedAt === null || report.evidenceStale === true } : null;
+    liveAvailable: false, evidenceStale: report.evidenceStale === true } : null;
   const diagnostics = reports ? { ...structuredClone(reports), ...saved.view.reportStatus,
     canManage: false, readOnly: true, recorded: true, snapshotAt: publicationAt, statusRecordedAt: snapshotAt, liveAvailable: false,
     chargers: reports.chargers.map(slot => ({ id: slot.id, hasMore: slot.hasMore === true, current: recordedReport(slot.current),
@@ -149,29 +149,28 @@ function recordedInput(store) {
   return { input: contract ? contract.key.slice('contract:'.length) : 'offline', decision };
 }
 
-function observed(snapshot, signal, now) {
+/** `at` is the published snapshot boundary. A copied database can contain newer
+ * observations; only evidence available at that boundary is selected, and its
+ * freshness is judged there. The snapshot's own age is reported separately. */
+function observed(snapshot, signal, at) {
   const store = snapshot?.store;
-  const knownAt = Math.min(now, snapshot?.publication.sourceAt ?? now);
   if (store && HELD_TEMPERATURE_SIGNALS.includes(signal)) {
-    // A copied database can contain observations newer than its published
-    // boundary. Select only evidence available at that boundary, then age the
-    // displayed reading without advancing its measurement timestamp.
-    const row = lastIndoorReading(store, { signal, at: knownAt, input: snapshot.input });
+    const row = lastIndoorReading(store, { signal, at, input: snapshot.input });
     if (row) {
-      const current = indoorReadingAttention(row, now);
+      const current = indoorReadingAttention(row, at);
       const attentionReasons = [...new Set([...row.attentionReasons, ...current.attentionReasons])];
       const needsAttention = attentionReasons.length > 0;
-      const report = indoorReportStatus(row, now, { attentionReasons });
+      const report = indoorReportStatus(row, at, { attentionReasons });
       return { value: row.value, observedAt: row.sourceTime, receivedAt: row.receivedAt, source: row.source,
-        quality: row.quality.filter(flag => flag !== 'stale'), ageMs: now - row.sourceTime, recorded: true, stale: false,
+        quality: row.quality.filter(flag => flag !== 'stale'), ageMs: at - row.sourceTime, recorded: true, stale: false,
         ...(needsAttention ? { needsAttention, attentionReasons, held: true } : {}), ...report,
-        ...indoorStatusMetadata(row, now, { store, knownAt, stale: report.stale ?? false }) };
+        ...indoorStatusMetadata(row, at, { store, knownAt: at, stale: report.stale ?? false }) };
     }
-    const latest = recordedTemperatureAttempt(store, signal, knownAt, snapshot.input);
+    const latest = recordedTemperatureAttempt(store, signal, at, snapshot.input);
     return latest ? { value: null, observedAt: latest.sourceTime, source: latest.source, quality: latest.quality,
-      recorded: true, stale: true, ...indoorStatusMetadata(latest, now, { stale: true }) } : null;
+      recorded: true, stale: true, ...indoorStatusMetadata(latest, at, { stale: true }) } : null;
   }
-  return recordedOutdoorObservation(store, now, { knownAt, input: snapshot?.input });
+  return recordedOutdoorObservation(store, at, { input: snapshot?.input });
 }
 
 /** A viewer never constructs an Engine. Each request leases one immutable,
@@ -270,8 +269,10 @@ export async function startReplica({ config, clock = Date.now,
 
   function readStatus(snapshot) {
     const now = clock(), publication = snapshot?.publication;
-    // Source evidence and recording metrics are immutable within a verified
-    // generation. Only the explicit freshness views below use the viewer clock.
+    // Source evidence, its freshness and recording metrics are immutable within
+    // a verified generation. Only the snapshot's own age uses the viewer clock:
+    // an old copy describes the home at its boundary, not a home without sensors.
+    const observedThrough = Math.min(now, publication?.sourceAt ?? now);
     const recorded = snapshot ? structuredClone(snapshot.readModel ??= replicaReadModel(snapshot, config))
       : replicaReadModel(null, config);
     let charging;
@@ -292,12 +293,12 @@ export async function startReplica({ config, clock = Date.now,
     const observations = Object.fromEntries([['upstairs', 'indoor_temperature'], ['downstairs', 'downstairs_temperature'],
       ['bedroom', 'bedroom_temperature'], ['outdoor', 'outdoor_temperature'], ['garage', 'garage_temperature'], ['garageFront', 'garage_temperature_2']]
       .map(([name, signal]) => {
-        const reading = observed(snapshot, signal, now), changedAt = boundaries[signal];
-        return [name, temperatureBoundaryStatus(reading, changedAt, now)];
+        const reading = observed(snapshot, signal, observedThrough), changedAt = boundaries[signal];
+        return [name, temperatureBoundaryStatus(reading, changedAt, observedThrough)];
       }));
     observations.indoor = indoorAverage({ indoor_temperature: observations.upstairs,
       downstairs_temperature: observations.downstairs, bedroom_temperature: observations.bedroom }, learningConfig);
-    observations.indoor = temperatureBoundaryStatus(observations.indoor, checkpoint?.measurementEpochAt, now, { clearValue: true });
+    observations.indoor = temperatureBoundaryStatus(observations.indoor, checkpoint?.measurementEpochAt, observedThrough, { clearValue: true });
     return { ...recorded, role: 'slave', instance: { role: 'slave', readOnly: true }, readOnly: true,
       environment: 'history', automation: Object.fromEntries(['home'].map(feature => [feature, {
         ...recorded.automation?.[feature], enabled: recorded.automation?.[feature]?.enabled === true,

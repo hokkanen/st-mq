@@ -391,3 +391,37 @@ test('malformed or unsupported Home settings are unavailable without interpretin
     assert.equal(hash(snapshot.path), snapshot.digest);
   }
 });
+
+test('recorded doors keep their last contact through a lost connection and date an unchanged state by its last report', t => {
+  const doorConfig = { ...config, connections: { equipment: { devices: ['one', 'two', 'three'].map(name => ({ id: `door-${name}`, label: name, area: 'garage',
+    kind: 'door', protocol: 'mqtt', source: 'MQTT', enabled: true, stateSignal: `door_${name}_open`, readings: [] })) } } };
+  const snapshot = fixture(t, store => {
+    const recorder = new Recorder(store);
+    for (const minute of [-60, -30, -1]) recorder.record(observation('mqtt-equipment', 'door-one', 'door_one_open', 0,
+      { sourceTime: at + minute * 60_000, receivedAt: at + minute * 60_000 }));
+    store.observation(observation('mqtt-equipment', 'door-two', 'door_two_open', 1, { sourceTime: at - 7200_000, receivedAt: at - 7200_000 }));
+    store.observation(observation('mqtt-equipment', 'door-two', 'door_two_open', null, { sourceTime: at - 3600_000, receivedAt: at - 3600_000, quality: ['mqtt-disconnected'] }));
+    store.observation(observation('mqtt-equipment', 'door-three', 'door_three_open', null, { quality: ['mqtt-disconnected'] }));
+  });
+  const [one, two, three] = replicaReadModel(snapshot, doorConfig).equipment.devices.map(device => Object.values(device.readings)[0]);
+  assert.equal(one.value, 0); assert.equal(one.observedAt, at - 3600_000, 'the saved value keeps its original time');
+  assert.equal(one.lastReportAt, at - 60_000); assert.equal(one.unavailableSince, undefined);
+  assert.equal(two.value, 1); assert.equal(two.observedAt, at - 7200_000); assert.equal(two.unavailableSince, at - 3600_000);
+  assert.ok(!three || three.value === null, 'no contact is invented');
+  assert.equal(hash(snapshot.path), snapshot.digest);
+});
+
+test('recorded floor outputs, tariff relay and heating integral are projected without authority', t => {
+  const relayConfig = { ...config, connections: { equipment: { devices: [{ id: 'heat_savings', label: 'Tariff', area: 'home', kind: 'switch', protocol: 'shelly',
+    enabled: true, controlsHeat: true, reductionOn: true, stateSignal: 'heat_savings_active', readings: [] }] } } };
+  const view = replicaReadModel(fixture(t, store => {
+    for (const [id, value] of [[1, 1], [2, 0]]) store.observation(observation('sonoff-floor', 'synthetic-floor', `floor_groundfloor_${id}_active`, value));
+    store.observation(observation('shelly-mqtt', 'heat_savings', 'heat_savings_active', 1));
+    store.observation(observation('husdata-h66', 'synthetic-pump', 'heating_integral', -88, { unit: 'degree-minutes' }));
+  }), relayConfig);
+  const [floor] = view.preheatValves.devices;
+  assert.deepEqual(floor.channels.map(channel => [channel.id, channel.output]), [[1, true], [2, false]]);
+  assert.equal(floor.available, false); assert.equal(view.preheatValves.active, false);
+  assert.equal(view.equipment.devices.find(device => device.id === 'heat_savings').recordedTariffMode, 'reduction');
+  assert.ok(Object.values(view.h66.readings).some(reading => reading.value === -88));
+});

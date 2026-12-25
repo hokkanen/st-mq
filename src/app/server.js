@@ -673,7 +673,7 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
           const metadata = { readOnly, retention: { days: retentionDays }, ...(readOnly ? { recorded: true, liveAvailable: false } : {}),
             ...(snapshotAt !== null ? { recorded: true, snapshotAt, liveAvailable: false } : {}) };
           const annotate = report => ({ ...report, ...metadata,
-            ...(readOnly ? { liveAvailable: false, evidenceStale: report.endedAt === null || report.evidenceStale === true } : {}) });
+            ...(readOnly ? { liveAvailable: false } : {}) });
           if (kind === 'list') {
             const result = reports.listReports(query);
             return json(200, { ...result, ...metadata, reports: result.reports.map(annotate) });

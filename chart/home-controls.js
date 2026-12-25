@@ -24,7 +24,12 @@ export function temporaryValues(status) {
 
 /** Automation permission belongs to the selected feature; manual commands are independent. */
 export function priceControlState(status = {}, { feature = 'home', enabled = true, paused = false, away = false } = {}) {
-  if (isReadOnlyReplica(status)) return { label: 'Recorded', state: 'muted' };
+  // The saved permission is a recorded choice, not evidence of current control.
+  if (isReadOnlyReplica(status)) {
+    const saved = status.automation?.[feature];
+    return { label: typeof saved?.enabled !== 'boolean' || saved.error || !Number.isFinite(saved.snapshotAt) ? 'Unavailable'
+      : paused || !saved.enabled ? 'Paused' : away ? 'Away · Automatic' : 'Automatic', state: 'muted' };
+  }
   if (status.input === 'offline') return { label: 'History viewer', state: 'muted' };
   if (paused) return { label: 'Paused', state: 'paused' };
   if (enabled !== true) return { label: 'Unavailable', state: 'muted' };

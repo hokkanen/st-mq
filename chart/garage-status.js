@@ -2,7 +2,7 @@ import { actionReceiptRecent } from './action-receipts.js';
 import { isReadOnlyReplica } from './replica-status.js';
 import { mitsubishiReadings, mitsubishiCompressor, renderMitsubishiReadings } from './mitsubishi.js';
 import { equipmentReadingRows } from './equipment.js';
-import { garageDoorControl, garageDoorLayout } from './garage-doors.js';
+import { garageDoorsSummary } from './garage-doors.js';
 import { setStatusDetail } from './status-details.js';
 import { renderCurrentPrice } from './current-price.js';
 import { garageHeatingWarning } from './heating-warning.js';
@@ -96,44 +96,46 @@ export function renderGarage(document, status = {}) {
     setStatusDetail(node, { label, title, detail: description, key: id });
   };
   const readOnly = garageReadOnly(status);
-  set('garage-control-mode', display.mode);
+  set('garage-control-mode', readOnly && !garage.mode ? 'Unavailable' : display.mode);
   set('garage-requested-label', readOnly ? 'Recorded room target' : 'Room target');
   detail('garage-requested', display.target, 'Garage room target',
-    `${readOnly ? 'Recorded selection. Live confirmation is unavailable' : display.mode + '. ' + display.confirmation}. The saved selection has no expiry. A target is a request, not measured room temperature.`, readOnly || !garageTargetFeedback(garage, now).confirmed);
+    `${readOnly ? 'Recorded selection. Live confirmation is unavailable' : display.mode + '. ' + display.confirmation}. The saved selection has no expiry. A target is a request, not measured room temperature.`,
+    readOnly ? display.target === 'Unavailable' : !garageTargetFeedback(garage, now).confirmed);
   const devices = status.equipment?.devices ?? [];
   const temperatureDevice = devices.find(device => device.enabled !== false && device.readings?.garage_temperature);
   const rear = garage.observations?.rear;
   const main = finite(rear?.value) ? equipmentReadingRows({ kind: 'temperature', available: rear.stale === false,
     readings: { garage_temperature: { ...rear, unit: 'degC', label: 'Garage rear temperature' } } })[0]
     : temperatureDevice ? equipmentReadingRows(temperatureDevice).find(row => row.signal === 'garage_temperature') : null;
-  detail('garage-temperature', main?.value ?? 'Unavailable', 'Garage temperature', main?.detail ?? 'Waiting for a usable garage temperature.', main?.stale ?? true);
-  document.getElementById('garage-temperature')?.classList.toggle('metric-unavailable', !main || main.stale);
-  set('garage-temperature-age', !main || main.stale ? 'Waiting for current readings' : main.qualifier ?? 'Readings current');
+  const usable = Boolean(main && !main.stale);
+  detail('garage-temperature', main?.value ?? 'Unavailable', 'Garage temperature',
+    [status.asOf ? `${status.asOf}.` : '', main?.detail ?? 'No usable garage temperature.'].filter(Boolean).join(' '), !usable);
+  document.getElementById('garage-temperature')?.classList.toggle('metric-unavailable', !usable && !main?.recorded);
+  const attention = main?.qualifier === 'Needs attention' ? main.qualifier : null;
+  set('garage-temperature-age', status.asOf ? !usable && !main?.recorded ? 'Not recorded' : [attention, status.asOf].filter(Boolean).join(' · ')
+    : !usable ? 'Waiting for current readings' : main.qualifier ?? 'Readings current');
   const temperatureNote = document.getElementById('garage-temperature-age');
-  if (temperatureNote) temperatureNote.hidden = Boolean(main && !main.stale && !main.qualifier);
-  const layout = garageDoorLayout(status);
-  const doors = layout.map(bay => {
-    const view = bay.device ? garageDoorControl(status, bay.device) : { state: 'Unknown', tone: 'unknown' };
-    return { name: bay.label, value: view.state, stale: view.tone === 'unknown' };
-  });
-  const doorSummary = doors[0].value === doors[1].value ? `Both ${doors[0].value.toLowerCase()}`
-    : doors.filter(row => row.value !== 'Closed').map(row => `${row.name} ${row.value.toLowerCase()}`).join(' · ');
-  set('garage-doors-label', doorSummary);
-  document.getElementById('garage-doors-shortcut')?.setAttribute('aria-label', `Garage doors: ${doorSummary}. Show controls`);
+  if (temperatureNote) temperatureNote.hidden = Boolean(!status.asOf && usable && !main.qualifier);
+  const doors = garageDoorsSummary(status);
+  set('garage-doors-label', doors.label);
+  set('garage-doors-age', doors.note);
+  const doorsAge = document.getElementById('garage-doors-age');
+  if (doorsAge) doorsAge.hidden = !doors.note;
+  document.getElementById('garage-doors-shortcut')?.setAttribute('aria-label',
+    `Garage doors: ${doors.label}. ${doors.note ? `${doors.note}. Show recorded positions` : 'Show controls'}`);
   const doorStatus = document.getElementById('garage-door-summary');
-  doorStatus?.classList.toggle('stale', doors.some(row => row.stale));
-  if (doorStatus) doorStatus.dataset.state = doors.every(row => row.value === 'Closed' && !row.stale)
-    ? 'confirmed' : 'attention';
+  doorStatus?.classList.toggle('stale', /unknown/i.test(doors.label));
+  if (doorStatus) doorStatus.dataset.state = doors.state;
 
   const readings = mitsubishiReadings(garage, now);
   for (const [field, id, label] of [['power', 'garage-native-power', 'Heat-pump power'],
     ['mode', 'garage-current-mode', 'Heat-pump operating mode'], ['targetC', 'garage-native-target', 'Native thermostat setting']]) {
     const reading = readings.find(row => row.key === `native-${field}`);
-    detail(id, reading?.value ?? 'Unavailable', label, reading?.detail ?? 'Waiting for a fresh heat-pump reading.', !reading?.available);
+    detail(id, reading?.value ?? 'Unavailable', label, reading?.detail ?? 'Waiting for a fresh heat-pump reading.', !reading?.available && !reading?.recorded);
   }
   const compressor = mitsubishiCompressor(garage, now);
-  detail('garage-native-compressor', compressor.value, 'Compressor operation', compressor.detail, !compressor.available);
-  detail('garage-heating-operation', compressor.value, 'Garage heat-pump operation', compressor.detail, !compressor.available);
+  detail('garage-native-compressor', compressor.value, 'Compressor operation', compressor.detail, !compressor.available && !compressor.recorded);
+  detail('garage-heating-operation', compressor.value, 'Garage heat-pump operation', compressor.detail, !compressor.available && !compressor.recorded);
   detail('garage-current-room', display.effectiveTarget, 'Effective garage target',
     `${readOnly ? 'Recorded selected' : 'Selected'} target: ${display.target}. ${display.mode}. ${readOnly ? 'Live confirmation is unavailable.' : `${display.confirmation}.`} `
       + `The effective target includes any independent freeze-protection minimum without changing your saved selection. `
@@ -305,7 +307,7 @@ export function createGarageControls({ document, request, onStatus = () => {}, o
     const reason = $('garage-control-detail');
     if (reason) {
       const text = readOnly
-        ? 'Recorded selection. Change heating on the live controller.'
+        ? 'Recorded selection. Change heating on the master computer.'
         : garage.controlReason && (garage.controlReason === message?.textContent
           || pendingReceipt && garage.controlReason === 'Waiting for the previous command confirmation.')
           ? garage.regulationReason : garageDisplay(garage, now).reason;

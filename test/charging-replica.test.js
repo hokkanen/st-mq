@@ -335,7 +335,7 @@ test('replica preserves recorded charging assessments while withdrawing live evi
   assert.deepEqual(projected.current.outcome, outcome);
   assert.equal(projected.current.behavior, 'expected', 'Recorded assessment is not reinterpreted by the viewer');
   assert.equal(projected.current.evaluatedAt, snapshotAt);
-  assert.equal(projected.current.evidenceStale, true);
+  assert.equal(projected.current.evidenceStale, false, 'The assessment is judged at publication, as on the master');
   assert.equal(projected.current.recorded, true);
   assert.equal(projected.current.liveAvailable, false);
   assert.deepEqual(projected.current.current, current.current, 'Physical facts remain explicitly recorded rather than overwritten');

@@ -158,7 +158,8 @@ for (const input of ['offline', 'replica']) test(`${input} report reads use stor
   const reports = await (await f.request(path())).json();
   assert.equal(reports.reports[0].id, id); assert.equal(reports.readOnly, true);
   const detail = await (await f.request(path(id))).json();
-  assert.equal(detail.id, id); assert.equal(detail.evidenceStale, true); assert.equal(detail.recorded, true);
+  assert.equal(detail.id, id); assert.equal(detail.evidenceStale, input === 'offline');
+  assert.equal(detail.recorded, true); assert.equal(detail.liveAvailable, false);
   if (input === 'replica') assert.equal(detail.snapshotAt, detail.evaluatedAt);
   assert.ok((await (await f.request(path(id, 'events'))).json()).events.length);
   assert.equal(f.store.db.prepare('SELECT total_changes() count').get().count, before);

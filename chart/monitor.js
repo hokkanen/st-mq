@@ -38,7 +38,7 @@ import { createFireplacePanel } from './fireplace.js';
 import { createSensorChangePanel } from './sensor-changes.js';
 import { applicationUrl, usesHomeAssistantLogin, authenticationMessage, createPollingRequest,
   fetchJsonResponse, apiResponseError, createCommunicationWatch, connectionFailure, connectionLossMessage } from './network.js';
-import { isReadOnlyReplica, renderReplicaStatus, replicaSnapshotKey, renderInstanceRole, pairPanelView } from './replica-status.js';
+import { isReadOnlyReplica, recordedView, renderReplicaStatus, replicaSnapshotKey, renderInstanceRole, pairPanelView } from './replica-status.js';
 import { createPairPanel } from './pair-status.js';
 import { createHistoryRecoveryPanel } from './history-recovery.js';
 import { createEquipmentPanel, dhwrReadingSummary } from './equipment.js';
@@ -290,8 +290,8 @@ const garageDoorWatch = createGarageDoorWatch({ request: api,
     lastStatus = mergeDoorUpdate(lastStatus, update);
     statusReceivedMonotonicAt = performance.now();
     equipmentPanel.update(lastStatus);
-    renderGarage(document, lastStatus);
-    garageDoors.update({ ...equipmentPanel.actions.snapshot(), status: lastStatus });
+    renderGarage(document, recordedView(lastStatus));
+    garageDoors.update({ ...equipmentPanel.actions.snapshot(), status: recordedView(lastStatus) });
   } });
 const automationControls = createAutomationControls({ document, request: api,
   beforeRequest: () => { ++refreshSequence; }, onStatus: result => render(result),
@@ -778,8 +778,8 @@ function updateH66Selector({ useReadback = false } = {}) {
   const reading = lastStatus?.h66?.readings?.[register];
   const health = h66ReadingStatus(lastStatus?.h66 ?? {}, reading, { now: lastStatus?.now });
   setStatusDetail($('h66-manual-state'), { key: 'h66-manual-state', title: control.label ?? 'Heat-pump setting',
-    label: health.usable ? h66ReadingValue(register, reading) : 'Unavailable', detail: health.detail });
-  $('h66-manual-state').classList.toggle('stale', !health.usable);
+    label: health.usable || health.recorded ? `${h66ReadingValue(register, reading)}${health.recorded ? ' · recorded' : ''}` : 'Unavailable', detail: health.detail });
+  $('h66-manual-state').classList.toggle('stale', !health.usable && !health.recorded);
   $('h66-test-status').textContent = control.available
     ? `${control.label}. Remains as the pump’s setting until changed again. Automatic heating adjustments return to this setting when they end.`
     : control.reason;
@@ -811,22 +811,22 @@ function renderH66(s) {
   const tariff = summary.find(row => row.key === 'tariff');
   setStatusDetail($('tariff-control-state'), { key: 'home-tariff-control', label: tariff.summaryValue,
     title: tariff.title, detail: `${tariff.value}. ${tariff.detail}` });
-  $('tariff-control-state').classList.toggle('stale', !tariff.available);
+  $('tariff-control-state').classList.toggle('stale', !tariff.available && !tariff.recorded);
   $('tariff-control-note').textContent = tariff.summaryNote;
   const mode = summary.find(row => row.key === 'mode');
-  setStatusDetail($('home-pump-mode'), { key: 'home-h66-mode', label: mode.available ? `${mode.value} mode` : 'Mode unavailable',
+  setStatusDetail($('home-pump-mode'), { key: 'home-h66-mode', label: mode.available || mode.recorded ? `${mode.value} mode` : 'Mode unavailable',
     title: 'Heat-pump mode', detail: mode.detail });
   const pumpReadings = h66EquipmentSummary(s);
   const operation = pumpReadings.find(row => row.key === 'state');
   setStatusDetail($('home-heating-operation'), { key: 'home-heating-operation',
-    label: operation.available ? operation.value.replace(/ for .+$/, '') : 'Unknown',
+    label: operation.available || operation.recorded ? operation.value.replace(/ for .+$/, '') : 'Unknown',
     title: 'Heat-pump compressor', detail: `${operation.value}. ${operation.detail}` });
-  $('home-heating-operation').classList.toggle('stale', !operation.available);
+  $('home-heating-operation').classList.toggle('stale', !operation.available && !operation.recorded);
   for (const row of pumpReadings) {
-    const equipmentValue = $(`home-pump-${row.key}`);
-    const state = row.key === 'state' && row.available ? row.value.match(/^(Running|Idle)(?: (for .+))?$/) : null;
-    equipmentValue.classList.toggle('muted', !row.available);
-    equipmentValue.textContent = row.available ? state?.[1] ?? row.value : '—';
+    const equipmentValue = $(`home-pump-${row.key}`), known = row.available || row.recorded;
+    const state = row.key === 'state' && known ? row.value.match(/^(Running|Idle)(?: (for .+))?$/) : null;
+    equipmentValue.classList.toggle('muted', !known);
+    equipmentValue.textContent = known ? state?.[1] ?? row.value : '—';
     if (row.key === 'state') {
       const age = $('home-pump-state-age'); age.textContent = state?.[2] ?? ''; age.hidden = !age.textContent;
     }
@@ -835,9 +835,9 @@ function renderH66(s) {
     detail: [h66.reason, ...pumpReadings.map(row => `${row.title}: ${row.detail}`)].filter(Boolean).join('\n\n') });
   let notice = root.querySelector('.equipment-alarm');
   const alarm = summary.find(row => row.key === 'alarm');
-  if (alarm?.available && alarm.value === 'Alarm active') {
+  if ((alarm?.available || alarm?.recorded) && alarm.value === 'Alarm active') {
     if (!notice) { notice = document.createElement('p'); notice.className = 'equipment-alarm'; root.append(notice); }
-    notice.textContent = 'Heat-pump alarm active';
+    notice.textContent = alarm.recorded ? 'Heat-pump alarm recorded' : 'Heat-pump alarm active';
   } else notice?.remove();
   $('home-pump-health').textContent = isReadOnlyReplica(s) ? 'Recorded snapshot' : h66.connected ? 'Available' : h66.brokerConnected ? 'Awaiting readings' : 'Not connected';
   $('home-pump-health').dataset.state = isReadOnlyReplica(s) ? 'pending' : h66.connected ? 'available' : 'attention';
@@ -875,17 +875,16 @@ function renderH66(s) {
       title.children[0].textContent = metadata.label;
       title.children[1].textContent = metadata.description;
       const availability = h66ReadingStatus(h66, reading, { now: s.now });
-      const recorded = isReadOnlyReplica(s) && Number.isFinite(reading?.value)
-        && !(reading.quality ?? []).some(flag => /invalid|unknown|unsupported|sentinel/i.test(flag));
+      const recorded = availability.recorded === true;
       const valueLabel = availability.usable ? h66ReadingValue(register, reading) : recorded ? `${h66ReadingValue(register, reading)} · recorded` : 'Unavailable';
-      value.classList.toggle('stale', !availability.usable);
+      value.classList.toggle('stale', !availability.usable && !recorded);
       const settingDetails = [];
       if (Number.isFinite(reading?.requested)) settingDetails.push(`Requested by this controller: ${h66ReadingValue(register, { ...reading, value: reading.requested })}.`);
       if (Number.isFinite(reading?.baseline)) settingDetails.push(`Original setting: ${h66ReadingValue(register, { ...reading, value: reading.baseline })}.`);
       const timestamp = reading?.receivedAt ?? reading?.at;
       const received = timestamp != null && Number.isFinite(new Date(timestamp).getTime()) ? time(timestamp) : null;
       setStatusDetail(value, { key: `h66-reading-${register}`, label: valueLabel, title: metadata.label,
-        detail: [metadata.description, `${availability.detail}${!availability.usable && Number.isFinite(reading?.value)
+        detail: [metadata.description, `${availability.detail}${!availability.usable && !recorded && Number.isFinite(reading?.value)
           ? ` Last reported value: ${h66ReadingValue(register, reading)}.` : ''}${received ? ` Received ${received}.` : ''}`,
         ...settingDetails].join('\n\n') });
     }
@@ -908,21 +907,22 @@ function render(s) {
   recordingHealth.update(s);
   secureWebAccess.update(s);
   readOnlyControls.update(lastStatus);
+  // Cards below read the recorded view; panels about this computer keep `status`.
+  const status = s; s = recordedView(status);
   garageControls.update(s);
   automationControls.update(s);
   mitsubishiControls.update(s);
   chargingPanel.update(s);
   chargingDiagnostics.update(s); chargingTests.update(s); chargingSetup.render(s);
   $('error').hidden = true;
-  pairPanel.update(pairPanelView(s));
+  pairPanel.update(pairPanelView(status));
   ++pairStatusRevision;
-  historyRecovery.update({ ...s, webAccess });
-  databaseVerification.update({ ...s, webAccess });
-  modelReconstruction.update({ ...s, webAccess });
-  const replica = renderReplicaStatus(document, s, { formatTime: time });
-  if (replica) garageDoors.close();
+  historyRecovery.update({ ...status, webAccess });
+  databaseVerification.update({ ...status, webAccess });
+  modelReconstruction.update({ ...status, webAccess });
+  const replica = renderReplicaStatus(document, status, { formatTime: time });
   renderHomePlannedChange(document, s);
-  heatingExplorer.update({ ...s, webAccess });
+  heatingExplorer.update({ ...status, webAccess });
   sensorChangePanel.update(isReadOnlyReplica(s) ? { ...s.sensorChanges, available: false, readOnly: true } : s.sensorChanges);
   renderConnection(lastStatus);
   for (const key of ['indoor', 'outdoor']) {
@@ -1022,7 +1022,7 @@ function render(s) {
   $('updated').textContent = `Updated ${time(s.now)}`;
   readOnlyControls.refresh();
   accessControls.refresh();
-  const replicaStatus = renderReplicaStatus(document, s, { formatTime: time });
+  const replicaStatus = renderReplicaStatus(document, status, { formatTime: time });
   dashboardOverviewLayout.refreshLayout();
   return replicaStatus;
 }
@@ -1100,7 +1100,11 @@ async function refresh({ forceChart = false, background = false, forceEvents = f
     void refreshRecordingOverview();
     void refreshAudits({ force: replaced });
     lastReplicaSnapshot = snapshot;
-    if (replica && !replica.available) { eventLog.unavailable(); return; }
+    if (replica && !replica.available) {
+      eventLog.unavailable();
+      if ($('history').dataset.ready !== 'true') $('chart-status').textContent = 'History appears when the first snapshot arrives.';
+      return;
+    }
     await Promise.all([historyChart.refresh(s, { force: forceChart || replaced }), eventLog.refresh({ force: forceEvents })]);
   } catch (error) {
     // Chart, event and rendering failures do not invalidate a received local
@@ -1132,7 +1136,7 @@ async function refreshPairing({ resume = false } = {}) {
     }
     readOnlyControls.update(lastStatus);
     if (!dashboardStatusReceived) $('read-only-help').textContent = 'Dashboard data is unavailable. Pairing management remains available; device commands and ordinary settings changes are disabled.';
-    garageDoors.update({ ...equipmentPanel.actions.snapshot(), status: lastStatus });
+    garageDoors.update({ ...equipmentPanel.actions.snapshot(), status: recordedView(lastStatus) });
     pairPanel.update(pairPanelView(lastStatus));
     ++pairStatusRevision;
     historyRecovery.update({ ...lastStatus, webAccess });

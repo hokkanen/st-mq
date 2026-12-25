@@ -3,6 +3,7 @@ import { durationText } from './reading-status.js';
 import { pairAllowsControl, pairIssueHelp } from './pair-status.js';
 import { renderCurrentPrice } from './current-price.js';
 import { setStatusDetail } from './status-details.js';
+import { TIME_ZONE } from '../src/domain/prices.js';
 
 export const isReadOnlyReplica = status => status?.readOnly === true
   || status?.role !== undefined && status.role !== 'master'
@@ -10,6 +11,7 @@ export const isReadOnlyReplica = status => status?.readOnly === true
   || status?.topology !== undefined && !['standalone', 'mirror', 'pair'].includes(status.topology)
   || status?.controlAuthority?.state === 'protected' || !pairAllowsControl(status);
 const timestamp = value => Number.isFinite(value) && value > 0 ? value : null;
+const requestLabels = { normal: 'Normal', preheat: 'Preheat', reduction: 'Reduction', recovery: 'Recovery' };
 
 /** The instance role is separate from whether the master is monitoring or controlling. */
 export function instanceRoleDisplay(status) {
@@ -89,6 +91,30 @@ export function chartObservationTime(status, fallback) {
   const snapshot = (status?.controlAuthority?.state === 'protected' ? timestamp(status.controlAuthority.stoppedAt) : null)
     ?? timestamp(status?.sync?.snapshotAt ?? status?.sync?.sourceAt);
   return isReadOnlyReplica(status) && snapshot !== null ? Math.min(now, snapshot) : now;
+}
+
+const snapshotClock = new Intl.DateTimeFormat('en-GB', { timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit' });
+const snapshotDay = new Intl.DateTimeFormat('en-GB', { timeZone: TIME_ZONE, day: 'numeric', month: 'short' });
+const snapshotYear = new Intl.DateTimeFormat('en-GB', { timeZone: TIME_ZONE, year: 'numeric' });
+
+/** The date is shown whenever the reader's own day would misplace the clock. */
+export function recordedTime(at, viewedAt) {
+  if (!Number.isFinite(at)) return 'time unknown';
+  const year = snapshotYear.format(at) === snapshotYear.format(viewedAt) ? '' : ` ${snapshotYear.format(at)}`;
+  return `${snapshotDay.format(at) === snapshotDay.format(viewedAt) && !year ? '' : `${snapshotDay.format(at)}${year} `}${snapshotClock.format(at)}`;
+}
+
+/** Household cards describe the home at the snapshot boundary: every schedule,
+ * age and freshness rule is evaluated there, however old the copy is. Role,
+ * pairing, storage and session views keep the current clock. `asOf` states the
+ * boundary; it is never a measurement time. */
+export function recordedView(status) {
+  if (!isReadOnlyReplica(status)) return status;
+  const viewedAt = status?.now, now = chartObservationTime(status, viewedAt);
+  const dated = timestamp(status?.sync?.snapshotAt ?? status?.sync?.sourceAt) !== null || status?.controlAuthority?.state === 'protected';
+  return { ...status, readOnly: true, now, viewedAt,
+    asOf: dated && Number.isFinite(now) ? `As of ${recordedTime(now, viewedAt)}` : 'No snapshot yet',
+    sameDay: Number.isFinite(now) && Number.isFinite(viewedAt) && snapshotDay.format(now) === snapshotDay.format(viewedAt) && snapshotYear.format(now) === snapshotYear.format(viewedAt) };
 }
 
 function ageLabel(ms) {
@@ -187,42 +213,45 @@ export function renderReplicaStatus(document, status, { formatTime = at => new D
   $('connection').textContent = stoppedController ? 'CONTROLLER STOPPED · READ-ONLY HISTORY'
     : status.pair?.role === 'protected' ? 'PROTECTED RECOVERY · HOME CONTROL DISABLED'
     : status.pair?.transition ? 'ROLE CHANGE · WAITING FOR CONFIRMATION'
-      : `${paired ? 'READ-ONLY HISTORY' : 'READ-ONLY SLAVE'} · ${display.state === 'ready' ? 'HISTORY AVAILABLE' : display.state === 'waiting' ? 'WAITING FOR SNAPSHOT' : 'SYNC NEEDS ATTENTION'}`;
+      : display.state === 'waiting' ? 'Waiting for the first snapshot' : display.state === 'ready' ? 'Recorded snapshot'
+        : display.state === 'clock-warning' ? 'Recorded snapshot · check the clocks' : 'Recorded snapshot · sync needs attention';
+  const view = recordedView(status);
   $('context').textContent = stoppedController ? 'Another controller owns control. This computer preserves its local history and remains read-only until its history is explicitly recovered.'
     : paired && status.pair?.role === 'protected' ? 'Local history is protected. Open Paired computers below to resolve startup or choose the next role.'
-    : 'Recorded history from the master computer. This viewer does not connect to devices or control the home. The master’s current operating state is unknown.';
+    : status.pair?.transition ? 'A role change is in progress. Controls return when the new role is confirmed.'
+    : display.state === 'waiting' || display.snapshotAt === null
+      ? `${display.summary} Cards fill in when it arrives. Make changes on the master computer.`
+      : `The home as the master recorded it ${ageLabel(Math.max(0, status.now - display.snapshotAt))}, ${view.sameDay ? 'at' : 'on'} ${recordedTime(display.snapshotAt, status.now)}. Its current state is not known here. Make changes on the master computer.${display.state === 'ready' || !paired ? '' : display.state === 'stale'
+        ? ' History is out of date and will catch up automatically when synchronization resumes.' : ` ${display.summary}`}`;
+  $('context').dataset.state = stoppedController || ['ready', 'waiting'].includes(display.state) ? '' : 'attention';
   for (const node of document.querySelectorAll('[data-snapshot-content]')) node.hidden = false;
   $('recording-adaptive-details').hidden = false;
   for (const key of ['indoor', 'outdoor']) {
     const observation = status.observations?.[key] ?? {};
     const at = timestamp(observation.observedAt ?? observation.sourceTime ?? observation.receivedAt);
-    const readingStatus = temperatureReadingStatus(observation, { now: status.now ?? Date.now(), formatTime, outdoor: key === 'outdoor' });
+    const readingStatus = temperatureReadingStatus(observation, { now: view.now ?? Date.now(), formatTime, outdoor: key === 'outdoor' });
     const source = key === 'outdoor' ? outdoorSourceLabel(observation.source) : providerName(observation.source);
     const recorded = at ? `Recorded ${formatTime(at)}.` : 'No recorded measurement time.';
     setStatusDetail($(key), { key: `metric-${key}`, title: key === 'indoor' ? 'Recorded indoor average' : 'Recorded outdoor temperature',
       label: readingStatus.usable ? `${observation.value.toFixed(1)} °C` : 'Unavailable',
-      detail: `${source ? `${source}. ` : ''}${recorded} ${readingStatus.detail}${display.state !== 'ready' ? ` ${display.summary}` : ''}` });
-    $(key).classList.toggle('stale', !readingStatus.usable || readingStatus.attention || display.state !== 'ready');
+      detail: `${view.asOf}. ${source ? `${source}. ` : ''}${recorded} ${readingStatus.detail}` });
+    $(key).classList.toggle('stale', !readingStatus.usable || readingStatus.attention);
     $(key).classList.toggle('metric-unavailable', !readingStatus.usable);
-    $(`${key}-age`).textContent = [source, 'Recorded', readingStatus.usable && readingStatus.attention ? 'Needs attention' : null].filter(Boolean).join(' · ');
+    $(`${key}-age`).textContent = readingStatus.usable ? [readingStatus.attention ? 'Needs attention' : null, view.asOf].filter(Boolean).join(' · ')
+      : at ? view.asOf : 'Not recorded';
     $(`${key}-age`).hidden = false;
   }
   const decision = status.lastDecision?.payload ?? status.lastDecision ?? (stoppedController ? status.decision : null) ?? {};
   const decisionAt = timestamp(status.lastDecision?.at ?? decision.at);
-  const recordedRequest = String(decision.phase ?? decision.action ?? 'Unknown').replaceAll(/[_-]/g, ' ');
+  const recordedRequest = requestLabels[decision.phase ?? decision.action] ?? 'Unknown';
   const recordedDetail = `${decisionAt ? `Recorded ${formatTime(decisionAt)}. ` : 'No recorded request time. '}Current home state unknown. Recorded history does not confirm the current heating request or device state.`;
   const requestTrigger = setStatusDetail($('requested'), { key: 'home-heating-request',
     title: 'Recorded home heating request', label: recordedRequest, detail: recordedDetail });
   $('requested').dataset.state = 'muted';
   requestTrigger?.setAttribute('aria-label', `Recorded home heating request: ${recordedRequest}. Current home state unknown. Show details`);
-  $('requested-label').textContent = 'RECORDED HEATING REQUEST';
-  const recordedStatus = { ...status, readOnly: true, now: chartObservationTime(status, status.now) };
-  renderCurrentPrice(document, recordedStatus);
-  renderCurrentPrice(document, recordedStatus, 'garage-');
-  for (const id of ['control-price', 'garage-control-price']) {
-    const node = $(id);
-    if (node) { node.textContent = 'View only'; if (node.parentElement) node.parentElement.dataset.state = 'muted'; }
-  }
+  $('requested-label').textContent = 'RECORDED REQUEST';
+  renderCurrentPrice(document, view);
+  renderCurrentPrice(document, view, 'garage-');
   $('updated').textContent = display.snapshotAt === null ? stoppedController ? 'Local history preserved' : 'Waiting for a snapshot'
     : `${stoppedController ? 'Local history' : 'Master snapshot'} ${formatTime(display.snapshotAt)}`;
   return display;

@@ -247,6 +247,13 @@ changes from published 0.9.5.
   command receipt. Its equipment fold keeps the scroll position on phones.
 - Garage status judges the outdoor weather reading by the shared 30-minute
   outdoor freshness, so a normal 10-minute-old reading is no longer shown as stale.
+- The slave dashboard shows the home as of its snapshot, with that time on the
+  overview, and one notice when the copy is out of date. The garage building
+  shows the last recorded door positions in neutral colours instead of unknown,
+  without movement or operating actions. Recorded heat-pump, floor, tariff,
+  vehicle and charging-report values now appear in the summaries as well as in
+  the details, missing settings are no longer shown as zero, and charging times
+  use dates when the copy is from another day.
 - Paired dashboards use master and slave consistently. Event history resumes
   after browser suspension, and late chart warming results cannot restore
   the status of an earlier configuration.

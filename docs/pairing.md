@@ -965,6 +965,16 @@ viewing the page never connects to devices or starts the controller. Local
 configuration defaults and equipment mappings are identified separately from
 values saved by the source computer.
 
+The cards describe the home at the snapshot time, stated as **As of** on the
+overview with the date when it is another day. Ages, expiry and schedules are
+judged at that time, so an old copy changes no recorded reading and raises one
+notice under the header instead of an alarm on every value. Recorded values use
+neutral colours; green confirmation belongs to the master's live evidence. An
+unchanged value keeps its original measurement time and shows separately when it
+was last confirmed. Settings that are not part of a snapshot are named as missing,
+never shown as zero. Pairing, storage and synchronization panels describe this
+computer and keep its current clock.
+
 Electricity, prices, vehicle telemetry and temperature/weather summaries use
 recorded-snapshot status on read-only computers. Individual readings retain
 their original source times; missing saved readings are identified explicitly,

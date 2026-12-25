@@ -175,6 +175,12 @@ test('economic disclosures keep fractional independent hurdles, negative benefit
     .policyRows.find(item => item.key === row.key);
   assert.equal(missing.value, 'Current monetary settings unavailable');
   assert.match(JSON.stringify(missing.calculation), /numeric defaults.*shared defaults/);
+  const copied = learningDisplay({ reconstruction: 'snapshot', parameters: { maxPreheatHours: 4 } }, { settings: { savingsStrategy: 'gentle' } })
+    .policyRows.find(item => item.key === row.key);
+  assert.equal(copied.value, 'Not in this snapshot');
+  assert.doesNotMatch(copied.detail, /\b0(\.0)? cents/, 'Settings missing from a copy are never shown as zero');
+  assert.match(JSON.stringify(copied.calculation), /cost_floor = not in this snapshot/);
+  assert.doesNotMatch(JSON.stringify(copied.calculation), /shared defaults/);
 });
 
 test('daily trials distinguish attempts, completion and assessed evidence without claiming learned savings', () => {

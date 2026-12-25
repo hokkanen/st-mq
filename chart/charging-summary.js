@@ -85,7 +85,7 @@ function chargingNoticeContent(charger, view, summary) {
     detail: view.defaultsPreview ? 'Configured defaults are shown for a new connection. Live charge, progress and cost need a confirmed vehicle connection.'
       : 'Charge, progress and cost will appear when a vehicle is confirmed connected. Saved settings remain available below.', state: 'quiet' };
   if (summary.completion.detail === 'Expected on time') return { label: ['Expected on time', view.periodCount].filter(Boolean).join(' · '),
-    detail: 'The current forecast reaches the target by the ready-by time. Estimates change with available power and vehicle readings.', state: 'good' };
+    detail: 'The current forecast reaches the target by the ready-by time. Estimates change with available power and vehicle readings.', state: charger.recorded === true ? 'quiet' : 'good' };
   if (view.deadline) return { label: 'Checking target readiness', detail: summary.completion.detail, state: 'quiet' };
   return { label: view.supported ? charger.settings?.enabled === true ? 'Automatic charging is on' : 'Automatic charging is off' : 'Vehicle controls charging',
     detail: `${summary.roleDetail} ${view.readingTime || ''}`.trim(), state: 'quiet' };

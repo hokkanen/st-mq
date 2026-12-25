@@ -151,12 +151,14 @@ function forecastAge(at, now) {
   return age < 60_000 ? 'just now' : `${durationText(Math.floor(age / 60_000) * 60_000)} ago`;
 }
 
-function forecastClock(label, values, { now, knownThrough = now, formatTime }) {
+function forecastClock(label, values, { now, knownThrough = now, formatTime, recorded = false }) {
   const times = values.filter(value => Number.isFinite(value) && value > 0 && value <= knownThrough);
   if (!times.length) return null;
   const first = Math.min(...times), last = Math.max(...times);
   const range = first === last ? formatTime(first) : `${formatTime(first)} – ${formatTime(last)}`;
-  return `${label} ${range} (${first === last ? '' : 'oldest '}${forecastAge(first, now)})${times.length < values.length ? '; some times unavailable' : ''}`;
+  // An age counted to a copied boundary would read as an age counted to now.
+  const age = recorded ? '' : ` (${first === last ? '' : 'oldest '}${forecastAge(first, now)})`;
+  return `${label} ${range}${age}${times.length < values.length ? '; some times unavailable' : ''}`;
 }
 
 /** Use the publications supplying the displayed values, never the time of a
@@ -358,7 +360,7 @@ function detailedDatasets(group, status, options) {
       const source = observedSources.length > 1 ? 'mixed' : observedSources[0] ?? selected;
       const dataset = { ...row, source: source === 'mixed' ? 'FMI + Open-Meteo'
         : ['fmi', 'openmeteo'].includes(source) ? providerName(source) : row.source,
-        reported: weatherForecastClocks(present ?? [], solar, { ...options, now: options?.now ?? status.now ?? Date.now() }) };
+        reported: weatherForecastClocks(present ?? [], solar, { ...options, recorded: recordedView(status), now: options?.now ?? status.now ?? Date.now() }) };
       if (status.weatherStatus === 'stale-forecast')
         return datasetStatus(dataset, 'Needs attention', 'The downloaded forecast is out of date.', true);
       if (status.weatherStatus === 'missing-forecast' || forecast?.length === 0)
@@ -449,7 +451,7 @@ function recordedProviderGroup(group, status, options) {
     } else if (group.key === 'main-temperatures') {
       const solar = row.signals.includes('solar_forecast'), field = solar ? 'solarRadiationWm2' : 'outdoorC';
       evidence = (status.forecast ?? []).filter(interval => Number.isFinite(interval[field]));
-      reported = weatherForecastClocks(evidence, solar, { ...options, now: options?.now ?? status.now ?? Date.now(), knownThrough: at });
+      reported = weatherForecastClocks(evidence, solar, { ...options, recorded: recordedView(status), now: options?.now ?? status.now ?? Date.now(), knownThrough: at });
     } else if (group.key === 'vehicle-telemetry') {
       const feed = status.charging?.vehicleFeeds?.find(feed => feed.label === row.label
         && ({ 'bmw-cardata': 'BMW CarData', teslamate: 'TeslaMate' })[feed.provider] === row.source);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isReadOnlyReplica, replicaDisplay, primaryReplicationDisplay, replicaSnapshotKey, chartObservationTime,
+import { isReadOnlyReplica, recordedTime, recordedView, replicaDisplay, primaryReplicationDisplay, replicaSnapshotKey, chartObservationTime,
   renderReplicaStatus as renderReplicaView, instanceRoleDisplay, renderInstanceRole, pairPanelView } from '../chart/replica-status.js';
 import { createReadOnlyControls, assertDashboardWrite } from '../chart/dashboard-access.js';
 import { historySeriesAt } from '../chart/history-model.js';
@@ -158,7 +158,7 @@ test('a replica renders without Engine status and never presents copied active f
   assert.equal(controls.hidden, false);
   assert(controls.controls.every(node => node.disabled));
   assert(sections.every(node => !node.hidden), 'cards stay visible before the first snapshot');
-  assert.match($('connection').textContent, /WAITING FOR SNAPSHOT/);
+  assert.equal($('connection').textContent, 'Waiting for the first snapshot');
   assert.equal($('requested').dataset.state, 'muted');
   const requestTrigger = $('requested').querySelector('.status-detail-trigger');
   assert.match(requestTrigger.getAttribute('aria-label'), /Current home state unknown/);
@@ -173,16 +173,20 @@ test('a replica renders without Engine status and never presents copied active f
   assert(controls.controls.every(node => node.disabled));
   assert.equal($('indoor').textContent, '21.3 °C');
   assert.equal($('outdoor').textContent, 'Unavailable');
-  assert.match($('indoor-age').textContent, /Recorded/);
-  assert.equal($('requested').textContent, 'reduction');
-  assert.equal($('requested-label').textContent, 'RECORDED HEATING REQUEST');
+  assert.match($('indoor-age').textContent, /^As of \d\d:\d\d$/);
+  assert.equal($('requested').textContent, 'Reduction');
+  assert.equal($('requested-label').textContent, 'RECORDED REQUEST');
   assert.equal($('requested').dataset.state, 'muted');
-  assert.match($('context').textContent, /master’s current operating state is unknown/);
+  assert.match($('context').textContent, /as the master recorded it 1 minute ago, at \d\d:\d\d\. Its current state is not known here/);
   assert.doesNotMatch($('connection').textContent, /LIVE CONTROL|LIVE OBSERVATION/);
   assert.equal($('recording-adaptive-details').hidden, false);
   renderReplicaStatus(document, { ...status, now: now + 3 * 86400_000 });
   assert.equal($('replica-notice').dataset.state, 'stale');
-  assert($('indoor').classes.has('stale'));
+  assert.equal($('indoor').textContent, '21.3 °C');
+  assert.equal($('indoor').classes.has('stale'), false, 'an old copy raises one notice, not an alarm on each value');
+  assert.match($('indoor-age').textContent, /^As of \d+ \w+ \d\d:\d\d$/, 'another day is named');
+  assert.equal($('context').dataset.state, 'attention');
+  assert.match($('context').textContent, /3 days ago, on \d+ \w+ \d\d:\d\d.*Make changes on the master/);
   assert(sections.every(node => !node.hidden), 'outages leave the last verified history accessible');
 });
 
@@ -195,7 +199,7 @@ test('replica renders the recorded indoor average and outdoor summary without ro
   } });
   for (const [key, value] of [['indoor', '21.0'], ['outdoor', '5.0']]) {
     assert.equal($(key).textContent, `${value} °C`);
-    assert.match($(`${key}-age`).textContent, /Recorded/);
+    assert.match($(`${key}-age`).textContent, /^As of /);
   }
   renderReplicaStatus(document, { ...ready(), observations: { indoor: observation(21), upstairs: observation(22) } });
   assert.equal($('outdoor').textContent, 'Unavailable', 'a missing copied observation must not retain an old value');
@@ -210,11 +214,25 @@ test('replica explains held indoor contributions without confusing sensor age wi
   } } });
   assert.equal($('indoor').textContent, '21.0 °C');
   assert($('indoor').classes.has('stale'));
-  assert.equal($('indoor-age').textContent, 'Recorded · Needs attention');
+  assert.match($('indoor-age').textContent, /^Needs attention · As of /);
   $('indoor').querySelector('.status-detail-trigger').click();
   assert.match($('status-detail-popover').textContent, /Recorded.*Needs attention.*Bedroom.*over 2 hours old.*sensor disconnected/);
   assert.doesNotMatch($('indoor-age').textContent, /Bedroom|sensor disconnected/);
   assert.equal($('replica-notice').dataset.state, 'ready', 'Sensor attention does not change the snapshot status');
+});
+
+test('household cards are viewed at the snapshot boundary while the reader keeps the current clock', () => {
+  const live = { role: 'master', now };
+  assert.equal(recordedView(live), live, 'the master view is untouched');
+  const fresh = recordedView(ready());
+  assert.equal(fresh.now, ready().sync.snapshotAt); assert.equal(fresh.viewedAt, now);
+  assert.equal(fresh.readOnly, true); assert.equal(fresh.sameDay, true);
+  const old = recordedView({ ...ready(), now: now + 3 * 86400_000 });
+  assert.equal(old.now, fresh.now, 'waiting never moves the recorded home forward');
+  assert.equal(old.sameDay, false); assert.match(old.asOf, /^As of \d+ \w+ \d\d:\d\d$/);
+  assert.equal(recordedView({ role: 'slave', now, sync: { state: 'waiting' } }).asOf, 'No snapshot yet');
+  assert.equal(recordedTime(null, now), 'time unknown');
+  assert.match(recordedTime(now, now + 366 * 86400_000), /20\d\d \d\d:\d\d$/, 'another year is named');
 });
 
 test('the primary keeps its dashboard and snapshot identity changes on replacement', () => {
@@ -281,14 +299,14 @@ test('paired slaves use the compact pair section while retaining snapshot and re
   renderReplicaStatus(document, { ...ready(), topology: 'pair', pair, automation: { home: { enabled: true } } });
   assert.equal($('instance-role').textContent, 'Pair · Slave');
   assert.equal($('replica-notice').hidden, true, 'paired details replace the duplicate full-size replica notice');
-  assert.match($('connection').textContent, /READ-ONLY HISTORY · HISTORY AVAILABLE/);
+  assert.match($('connection').textContent, /^Recorded snapshot$/);
   assert(!controls.hidden && controls.controls.every(node => node.disabled));
   assert(sections.every(node => !node.hidden));
   renderReplicaStatus(document, { role: 'slave', now, topology: 'pair', pair, sync: { state: 'waiting' } });
-  assert.match($('connection').textContent, /WAITING FOR SNAPSHOT/);
+  assert.equal($('connection').textContent, 'Waiting for the first snapshot');
   assert(sections.every(node => !node.hidden), 'cards stay visible before the first snapshot');
   renderReplicaStatus(document, { ...ready({ state: 'error' }), topology: 'pair', pair });
-  assert.match($('connection').textContent, /SYNC NEEDS ATTENTION/);
+  assert.match($('connection').textContent, /sync needs attention/);
   assert(sections.every(node => !node.hidden), 'the last verified history stays visible after a failed catch-up');
   renderReplicaStatus(document, ready());
   assert.equal($('replica-notice').hidden, false, 'unpaired slave databases keep their existing notice');

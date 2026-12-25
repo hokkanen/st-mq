@@ -13,6 +13,7 @@ import { validateGarageSenderSnapshot } from '../garage/sender.js';
 import { validateGarageAdapterSnapshot } from '../garage/contract.js';
 import { TEMPERATURE_SENSORS } from '../domain/indoor-sensors.js';
 import { CARAVAN_DEHUMIDIFIER_STATES } from '../domain/history-series.js';
+import { FLOOR_PREHEAT_CIRCUITS, FLOOR_PREHEAT_DEVICE } from '../domain/floor-circuits.js';
 import { canonicalEquipmentTemperature } from '../acquisition/equipment-config.js';
 import { recordedCaravanEnergy } from '../acquisition/shelly-energy.js';
 import { caravanTargetHumidityKey, validateCaravanTargetHumidity } from '../domain/caravan-target-humidity.js';
@@ -57,9 +58,19 @@ function observationReader(snapshot) {
     LEFT JOIN active_imports i ON i.id=o.import_id WHERE o.signal=? AND o.source_time<=? AND o.received_at<=?
     AND (? IS NULL OR o.source=?) AND (? IS NULL OR o.device=?)
     AND (o.import_id IS NULL OR i.status='complete') ORDER BY o.source_time DESC,o.id DESC LIMIT 1`);
-  return (signal, source = null, device = null) => {
+  // An unchanged value keeps one row while its coverage span follows later
+  // reports. The bound keeps rows without coverage from walking the stream.
+  const latestReport = db.prepare(`SELECT source_time FROM active_recorder_coverage
+    WHERE source=? AND device=? AND signal=? AND start_at>=? AND start_at<=? AND observation_id=?
+    AND status='fresh' AND end_at<=? AND source_time<=end_at ORDER BY start_at DESC,id DESC LIMIT 1`);
+  // A door's last contact stays its last recorded position after the connection
+  // was lost. The reading carries that loss instead of claiming the state held.
+  const lastContact = db.prepare(`SELECT o.* FROM active_observations o LEFT JOIN active_imports i ON i.id=o.import_id
+    WHERE o.source=? AND o.device=? AND o.signal=? AND o.source_time<=? AND o.received_at<=? AND o.value IN (0,1)
+    AND (o.import_id IS NULL OR i.status='complete') ORDER BY o.source_time DESC,o.id DESC LIMIT 1`);
+  return (signal, source = null, device = null, { contact = false } = {}) => {
     const at = snapshot.publication.sourceAt;
-    let row;
+    let row, unavailableSince = null;
     if (physical && equipmentSources.includes(source)) {
       if (device !== null) row = equipment.get(source, device, signal, at, at);
       else {
@@ -74,11 +85,19 @@ function observationReader(snapshot) {
       }
     } else if (!physical || source === null || hasScopedSignal(signal, source, device))
       row = query.get(signal, at, at, source, source, device, device);
+    if (contact && row && row.value === null) {
+      const last = lastContact.get(row.source, row.device, row.signal, at, at);
+      if (last) { unavailableSince = row.received_at; row = last; }
+    }
     if (!row) return null;
     const raw = JSON.parse(row.raw ?? '{}');
+    const reportAt = latestReport.get(row.source, row.device, row.signal,
+      Math.min(row.source_time, row.received_at), at, row.id, at)?.source_time;
     return { value: row.value, signal, source: row.source, unit: row.unit,
       observedAt: row.source_time, sourceTime: row.source_time, measuredAt: row.source_time,
       receivedAt: row.received_at, quality: JSON.parse(row.quality),
+      ...(reportAt > row.source_time ? { lastReportAt: reportAt } : {}),
+      ...(unavailableSince === null ? {} : { unavailableSince }),
       supported: raw.supported, accuracyVerified: raw.accuracyVerified, timeBasis: raw.timeBasis, basis: raw.basis,
       ...(signal === 'caravan_energy' ? { intervalStart: raw.intervalStart, intervalEnd: raw.intervalEnd, durationMs: raw.durationMs } : {}),
       ...(signal === 'caravan_dehumidifier_state' ? { identity: raw.identity, stateLabels: CARAVAN_DEHUMIDIFIER_STATES } : {}),
@@ -97,10 +116,15 @@ function equipmentSnapshot(config, read, snapshot) {
     const readings = Object.fromEntries(mappings.flatMap(mapping => {
       const temperature = canonicalEquipmentTemperature(device);
       const source = device.protocol === 'shelly' ? 'shelly-mqtt' : temperature ? 'mqtt-temperature' : 'mqtt-equipment';
-      const row = read(mapping.signal, source, temperature ? null : device.id);
+      const row = read(mapping.signal, source, temperature ? null : device.id, { contact: device.kind === 'door' });
       return row ? [[mapping.signal, { ...row, label: mapping.label }]] : [];
     }));
     const extra = {};
+    if (device.controlsHeat) {
+      const relay = readings[device.stateSignal ?? `${device.id}_active`];
+      if ([0, 1].includes(relay?.value)) extra.recordedTariffMode =
+        Boolean(relay.value) === (device.reductionOn ?? true) ? 'reduction' : 'normal';
+    }
     if (device.id === 'caravan') {
       const source = device.protocol === 'shelly' ? 'shelly-mqtt' : 'mqtt-equipment';
       const interval = read('caravan_energy', source, device.id);
@@ -168,6 +192,19 @@ function equipmentSnapshot(config, read, snapshot) {
   }
   return { configured: devices.length > 0, connected: null, checking: false,
     readOnly: true, recorded: true, snapshotAt, devices, topicGroups: [] };
+}
+
+/** Saved GPIO readbacks only. The master's lease, commissioning and release
+ * obligations are not reconstructed on a viewer. */
+function floorSnapshot(snapshot, read, unavailable) {
+  const channels = FLOOR_PREHEAT_CIRCUITS.flatMap(({ id }) => {
+    const row = read(`floor_groundfloor_${id}_active`, 'sonoff-floor');
+    return row ? [{ id, output: [0, 1].includes(row.value) ? row.value === 1 : null, outputEvidence: 'gpio_output_readback',
+      at: row.lastReportAt ?? row.observedAt, quality: row.quality }] : [];
+  });
+  const base = { ...unavailable, active: false, devices: [], recorded: true, snapshotAt: snapshot?.publication.sourceAt ?? null };
+  return channels.length ? { ...base, devices: [{ group: FLOOR_PREHEAT_DEVICE.group, available: false, readOnly: true, recorded: true,
+    at: Math.max(...channels.map(channel => channel.at)), channels }] } : base;
 }
 
 function garageSnapshot(snapshot, read) {
@@ -310,7 +347,8 @@ export function replicaReadModel(snapshot, config) {
   const circulationConfigured = Boolean(circulationDevice || circulation);
   const circulationRequest = state(input === 'simulated' ? 'executor:simulated' : 'executor:home')?.dhwrRequested;
   const readings = Object.fromEntries(Object.entries(H66_REGISTERS).flatMap(([register, definition]) => {
-    const row = read(definition.signal, 'husdata-h66');
+    // The decoder's register name differs from this one recorded signal.
+    const row = read(definition.signal === 'integral' ? 'heating_integral' : definition.signal, 'husdata-h66');
     return row ? [[register, { ...row, register }]] : [];
   }));
   const outlook = at === null ? { prices: [], forecast: [], spot: [] }
@@ -342,7 +380,7 @@ export function replicaReadModel(snapshot, config) {
         deviceId: circulationConfigured ? 'dhwr' : null, available: false,
         basis: circulation?.basis ?? null, state: circulation, power: null,
         readOnly: true, recorded: true, snapshotAt: at } },
-    preheatValves: { ...unavailable, active: false, devices: [] },
+    preheatValves: floorSnapshot(snapshot, read, unavailable),
     h66: { available: false, connected: null, brokerConnected: null, writesEnabled: false,
       controlsReady: false, reason, readings, controls: {}, documentation: H66_DOCUMENTATION,
       readOnly: true, recorded: true, snapshotAt: at },

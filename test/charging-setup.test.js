@@ -135,7 +135,7 @@ test('recorded vehicle setup describes snapshot evidence without diagnosing a li
     assert.match(view.vehicles[id].association, /Current connection and identity are unconfirmed/);
     assert.match(view.vehicles[id].association, /Last recorded home context/);
     assert.doesNotMatch(view.vehicles[id].association, /remains usable|is identified/);
-    assert.match(view.vehicles[id].fields.soc, /^Unavailable · Measured/);
+    assert.match(view.vehicles[id].fields.soc, /^0% · Measured/, 'A recorded zero stays readable beside its own time');
   }
   assert.match(view.vehicles.bmw.association, /^Last recorded association: BMW at Charger 2/);
   assert.match(view.vehicles.tesla.association, /^No physical charger association was confirmed in this snapshot/);

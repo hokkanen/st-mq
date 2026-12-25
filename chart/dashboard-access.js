@@ -61,9 +61,9 @@ export function createReadOnlyControls({ document, Observer = globalThis.Mutatio
     }
     const help = document.getElementById('read-only-help');
     if (help) {
-      help.hidden = !restricted;
-      help.textContent = readOnly ? 'View only · History, settings and device details remain readable. Database edits, settings changes and device commands are disabled.'
-        : writerRestriction;
+      // A viewer's own notice states where changes are made.
+      help.hidden = readOnly || !restricted;
+      help.textContent = readOnly ? '' : writerRestriction;
     }
     apply();
   }, refresh: apply, close() { observer?.disconnect(); for (const type of ['click', 'submit', 'change', 'input']) document.removeEventListener(type, block, true); } };

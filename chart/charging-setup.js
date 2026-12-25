@@ -105,7 +105,7 @@ function readingText(field, key) {
   const stamp = time(field?.timeBasis === 'receipt-only' ? field.receivedAt : field?.measuredAt);
   const clock = stamp ? ` · ${field.timeBasis === 'receipt-only' ? 'Received' : 'Measured'} ${stamp}` : '';
   const retained = field?.retained === true ? ' · Retained' : '';
-  if (field?.available !== true || field.value == null) return `Unavailable${clock}${retained}`;
+  if (field?.available !== true && field?.recorded !== true || field.value == null) return `Unavailable${clock}${retained}`;
   const booleanLabels = { atHome: ['Away', 'At home'], pluggedIn: ['Unplugged', 'Plugged in'], charging: ['Not charging', 'Charging'] };
   const value = booleanLabels[key] && typeof field.value === 'boolean' ? booleanLabels[key][Number(field.value)]
     : key === 'vehicleNotBefore' ? time(field.value)

@@ -45,6 +45,7 @@ export function equipmentDevices(status = {}) {
   // Availability describes the connection's current evidence. Commissioning,
   // lease ownership and release obligations belong to the Home controls.
   const available = channels.every(channel => channel.usable);
+  const recorded = isReadOnlyReplica(status);
   const connectionState = floor.integrationSupported !== true ? { label: 'Status unavailable', state: 'pending' }
     : floor.configured !== true ? { label: 'Not configured', state: 'pending' }
       : floor.connected === false ? { label: 'Disconnected', state: 'attention' }
@@ -54,10 +55,12 @@ export function equipmentDevices(status = {}) {
   devices.set(floorId, { ...FLOOR_PREHEAT_DEVICE, id: floorId, area: 'home', kind: 'floor_override',
     enabled: true, commissioned: floor.commissioned === true, available,
     topics: floor.topics ?? [], mqttStatus: floor.mqttStatus, lastReportAt: floorDevice?.at,
-    recorded: isReadOnlyReplica(status), readOnly: isReadOnlyReplica(status),
+    recorded, readOnly: recorded,
     readings: Object.fromEntries(channels.map(channel => [`floor_groundfloor_${channel.id}_active`, {
-      label: `${channel.id} · ${channel.label} · ${channel.lengthM} m`, value: channel.output === null ? null : Number(channel.output),
-      unit: 'state', observedAt: channel.at, stale: !channel.usable, quality: channel.usable ? [] : ['floor-feedback-unavailable'],
+      label: `${channel.id} · ${channel.label} · ${channel.lengthM} m`,
+      value: (channel.output ?? channel.recordedOutput) === null ? null : Number(channel.output ?? channel.recordedOutput),
+      unit: 'state', observedAt: channel.at, stale: !channel.usable,
+      quality: channel.usable || channel.recordedOutput !== null ? [] : ['floor-feedback-unavailable'],
     }])),
     controls: { switch: false, tariff: false },
     connectionState,
@@ -148,6 +151,8 @@ export function equipmentReadingRows(device) {
     const motion = device.kind === 'door' && state && fresh && known && ['opening', 'closing'].includes(reading.coverState)
       ? reading.coverState : null;
     const observed = Number.isFinite(reading.observedAt) ? clock.format(reading.observedAt) : 'time unavailable';
+    const later = [reading.lastReportAt > reading.observedAt ? `unchanged at ${clock.format(reading.lastReportAt)}` : '',
+      Number.isFinite(reading.unavailableSince) ? `connection lost ${clock.format(reading.unavailableSince)}` : ''].filter(Boolean).join(' · ');
     return { signal, label: device.kind === 'heat_pump' && /_active$/.test(signal) ? 'Power enabled'
       : `${reading.label ?? pretty(signal)}${reading.estimated ? ' (estimate)' : ''}`,
       value: motion ? motion[0].toUpperCase() + motion.slice(1) : fresh || recorded ? last : state ? 'Unknown' : 'Unavailable', stale: !fresh,
@@ -155,7 +160,8 @@ export function equipmentReadingRows(device) {
       ...(projected?.attention && fresh ? { qualifier: 'Needs attention' } : {}),
       detail: reading.fromEnergy && recorded ? `Recorded interval average · ${clock.format(reading.intervalStart)} – ${clock.format(reading.intervalEnd)} · derived from measured energy`
         : projected?.detail ?? (motion ? `Reported ${motion} · ${observed}`
-        : known ? `${fresh ? 'Last reported' : `Last reported ${last}`} · ${observed}` : 'No usable reading received'),
+        : known ? recorded ? `Reported ${observed}${later ? ` · ${later}` : ''}`
+          : `${fresh ? 'Last reported' : `Last reported ${last}`} · ${observed}` : 'No usable reading received'),
     };
   });
   if (device.energy) {
@@ -391,7 +397,7 @@ export function equipmentTopicGroups(topics = []) {
 export function equipmentConnectionSummary(device) {
   const mqtt = device.mqttStatus, check = device.check;
   const reportedAt = device.lastReportAt ?? mqtt?.lastLiveAt ?? Math.max(...Object.values(device.readings ?? {})
-    .map(reading => reading.observedAt ?? reading.receivedAt).filter(Number.isFinite));
+    .map(reading => reading.lastReportAt ?? reading.observedAt ?? reading.receivedAt).filter(Number.isFinite));
   if (device.recorded === true || device.readOnly === true) return {
     label: Number.isFinite(reportedAt) ? 'Recorded snapshot' : 'No recorded report', state: 'pending',
     recent: Number.isFinite(reportedAt) ? `Reported ${clock.format(reportedAt)}` : 'Live connection is inactive on this computer',
@@ -600,6 +606,11 @@ export function equipmentConnections(status = {}, devices = equipmentDevices(sta
   }
   // Replica snapshots carry saved device evidence without any active MQTT routes.
   // Keep those sources visible even though the slave has no subscriptions.
+  if (status.h66?.recorded === true && !rows.some(row => row.id === 'connection:h66:home')) {
+    const reported = Object.values(status.h66.readings ?? {}).map(reading => reading.lastReportAt ?? reading.observedAt).filter(Number.isFinite);
+    if (reported.length) rows.push({ id: 'connection:h66:home', kind: 'heat_pump', label: 'Heat pump', source: 'H66', area: 'home', topics: [],
+      recorded: true, readOnly: true, lastReportAt: Math.max(...reported) });
+  }
   if (status.garage?.recorded === true) for (const [group, kind, label, source, saved, reportedAt] of [
     ['garage-sender', 'sender', 'Garage local frost protection', 'Shelly', status.garage.protection?.sender,
       status.garage.protection?.sender?.observedAt ?? status.garage.protection?.sender?.receivedAt],
@@ -621,7 +632,7 @@ export function equipmentConnections(status = {}, devices = equipmentDevices(sta
   return rows.map(row => row.area === 'home' ? home[homeIndex++] : row).map(row => {
     if (!(status.readOnly === true || status.readView?.source === 'verified-snapshot')) return row;
     return { ...row, recorded: true, readOnly: true, available: false,
-      ...(row.id === status.dhwr?.feedback?.deviceId ? { lastReportAt: status.dhwr.feedback.state?.observedAt } : {}),
+      ...(row.id === status.dhwr?.feedback?.deviceId ? { lastReportAt: status.dhwr.feedback.state?.lastReportAt ?? status.dhwr.feedback.state?.observedAt } : {}),
       connectionDetail: 'Recorded device reports from the master. Live monitoring and device commands remain on the master.',
       packetDetail: 'Packet times belong to the recorded master reports; this computer has no live device subscription.' };
   });
@@ -830,10 +841,11 @@ export function createEquipmentPanel({ document, request, onStatus, beforeReques
       node.empty.hidden = rows.length > 0; node.list.hidden = !rows.length;
       if (node.floor) {
         node.floor.update(snapshot); node.list.hidden = true; node.empty.hidden = true;
-        const channels = floorChannels(status), known = channels.every(channel => channel.usable), count = channels.filter(channel => channel.output === true).length;
+        const channels = floorChannels(status), known = channels.every(channel => channel.usable || typeof channel.recordedOutput === 'boolean');
+        const count = channels.filter(channel => (channel.output ?? channel.recordedOutput) === true).length;
         const floor = status.preheatValves;
         node.preview.textContent = floor?.restorationPending || floor?.brokerMismatch || floor?.stateUnknown ? 'Release pending'
-          : known ? count ? `${count} of 4 overrides on` : '4 overrides off' : 'Output feedback unavailable';
+          : known ? count ? `${count} of 4 overrides on` : '4 overrides off' : isReadOnlyReplica(status) ? 'Not recorded' : 'Output feedback unavailable';
         node.preview.hidden = false;
       }
       if (node.caravan) {
@@ -954,9 +966,10 @@ export function createEquipmentPanel({ document, request, onStatus, beforeReques
       const root = $(`${area}-equipment-readings`);
       renderReadingList(root, visible, snapshot);
       if (!members.length && area === 'garage') $(`${area}-equipment-readings`).append(make('p', 'No garage devices enabled.', 'muted equipment-empty'));
+      const recorded = members.filter(device => equipmentReadingRows(device).some(row => row.recorded || !row.stale)).length;
       const overview = $(`${area}-equipment-status`), unavailable = members.filter(device => !device.available || device.needsAttention).length;
       if (overview) {
-        overview.textContent = !members.length ? '' : isReadOnlyReplica(status) ? `${members.length} recorded` : unavailable ? `${unavailable} ${unavailable === 1 ? 'needs' : 'need'} attention`
+        overview.textContent = !members.length ? '' : readOnly ? recorded ? `${recorded} recorded` : 'Nothing recorded' : unavailable ? `${unavailable} ${unavailable === 1 ? 'needs' : 'need'} attention`
           : `${members.length} available`;
         overview.dataset.state = isReadOnlyReplica(status) ? 'pending' : unavailable ? 'attention' : members.length ? 'available' : 'pending';
       }

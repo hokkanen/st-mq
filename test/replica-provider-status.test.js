@@ -94,11 +94,11 @@ test('recorded forecasts distinguish unknown issuance from download time and ret
     providers: { weather: { status: 'snapshot', source: 'openmeteo' } } };
   let group = dashboardProviders(status, { now: at, formatTime })[0];
   assert(group.datasets.every(row => row.state === 'Recorded snapshot'));
-  assert(group.datasets.every(row => row.reported === `Fetched ${formatTime(receivedAt)} (just now) · Issue time unavailable`));
+  assert(group.datasets.every(row => row.reported === `Fetched ${formatTime(receivedAt)} · Issue time unavailable`));
   assert.doesNotMatch(JSON.stringify(group.datasets), /Issued /);
   forecast.issuedAt = sourceAt;
   group = dashboardProviders(status, { now: at, formatTime })[0];
-  assert(group.datasets.every(row => row.reported === `Fetched ${formatTime(receivedAt)} (just now) · Issue time unavailable`),
+  assert(group.datasets.every(row => row.reported === `Fetched ${formatTime(receivedAt)} · Issue time unavailable`),
     'An explicitly fetched-snapshot basis cannot establish provider issuance');
   forecast.source = 'fmi';
   forecast.issuedAt = sourceAt;
@@ -107,7 +107,7 @@ test('recorded forecasts distinguish unknown issuance from download time and ret
   status.providers.weather = { status: 'snapshot', source: 'fmi', acquisition: { solarSource: 'openmeteo' } };
   group = dashboardProviders(status, { now: at, formatTime })[0];
   assert.equal(group.datasets.find(row => row.signals.includes('outdoor_forecast')).reported,
-    `Fetched ${formatTime(receivedAt)} (just now) · Issued ${formatTime(sourceAt)} (1 min ago)`);
+    `Fetched ${formatTime(receivedAt)} · Issued ${formatTime(sourceAt)}`);
   assert.equal(group.datasets.find(row => row.signals.includes('solar_forecast')).reported,
-    `Fetched ${formatTime(receivedAt)} (just now) · Issue time unavailable`);
+    `Fetched ${formatTime(receivedAt)} · Issue time unavailable`);
 });

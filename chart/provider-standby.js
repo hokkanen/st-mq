@@ -20,7 +20,7 @@ export function standbyCheckRows(providers, keys, { now, formatTime, recorded = 
     const state = recorded ? `Recorded · ${recordedState ?? 'Not checked'}` : check.checking === true ? 'Checking'
       : !checked || !['ok', 'partial', 'error'].includes(check.status) ? 'Not checked yet' : check.status === 'error' ? 'Check failed'
         : check.status === 'partial' ? 'Partial coverage' : inUse ? 'In use' : overdue ? 'Check overdue' : 'Usable at last check';
-    const evidence = checked ? `Checked ${formatTime(check.lastCheckedAt)} · ${durationText(age)} ago` : 'Checked hourly when not in use';
+    const evidence = checked ? `Checked ${formatTime(check.lastCheckedAt)}${recorded ? '' : ` · ${durationText(age)} ago`}` : 'Checked hourly when not in use';
     const detail = [recorded ? 'Saved master diagnostics; this computer does not check live backup feeds.'
       : inUse ? 'This provider is selected for the current feed. Ordinary acquisition checks it while selected; the last completed check is shown below.'
         : 'This provider is on standby. Its data is checked hourly while the primary feed is working.',

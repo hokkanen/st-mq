@@ -242,10 +242,12 @@ export function learningDisplay(learning = {}, context = {}) {
   const policy = context.settings ?? {};
   const strategy = HEATING_STRATEGIES.find(option => option.id === policy.savingsStrategy);
   const economicPolicy=heatingEconomics(learning.parameters);
-  const economicSettingsKnown = learning.parameters != null && typeof learning.parameters === 'object';
+  // Snapshots hold the learning inputs, not the master's monetary settings.
+  const snapshotWithoutPolicy = learning.reconstruction === 'snapshot' && !Object.hasOwn(learning.parameters ?? {}, 'minimumHomeBenefitCents');
+  const economicSettingsKnown = learning.parameters != null && typeof learning.parameters === 'object' && !snapshotWithoutPolicy;
   if (strategy) {
     basis('Savings strategy', `${strategy.label} (${strategy.retainedBenefitFraction * 100}%)`, `${strategy.description} The strategy changes only the retained share of the best eligible conservative saving after temperature deviation and duration penalties. Monetary settings are independent; it never widens average-temperature limits, enables an unsupported action or grants equipment authority. It carries no annual savings guarantee. Edit the saved configuration, then Apply reviewed configuration. Schedule & away changes the return time or automatic resume time; Plan & possibilities explores limits for a separately approved cycle.`);
-    basis('Worthwhile cycle threshold', economicSettingsKnown ? `${number(economicPolicy.minimumHomeBenefitCents)} ct minimum + ${number(economicPolicy.cycleStartCostCents)} ct start` : 'Current monetary settings unavailable', `The independent monetary policy requires conservative benefit above ${number(economicPolicy.minimumHomeBenefitCents, 0)} cents to start, plus ${number(economicPolicy.homeDiscomfortCentsPerDegreeSquaredHour, 1)} cents per weighted hot/cold °C²-hour, ${number(economicPolicy.cycleHourCostCents,1)} cents per extra active hour and a ${number(economicPolicy.cycleStartCostCents,1)}-cent cycle start penalty. These penalties guide selection; they are not electricity charges. Ongoing-cycle checks omit a positive minimum and the cycle start penalty; a reviewed negative minimum remains applicable. Among qualified plans, the mildest retaining at least ${number(strategy.retainedBenefitFraction * 100, 0)}% of the best conservative benefit is preferred.`);
+    basis('Worthwhile cycle threshold', economicSettingsKnown ? `${number(economicPolicy.minimumHomeBenefitCents)} ct minimum + ${number(economicPolicy.cycleStartCostCents)} ct start` : snapshotWithoutPolicy ? 'Not in this snapshot' : 'Current monetary settings unavailable', `${!snapshotWithoutPolicy ? `The independent monetary policy requires conservative benefit above ${number(economicPolicy.minimumHomeBenefitCents, 0)} cents to start, plus ${number(economicPolicy.homeDiscomfortCentsPerDegreeSquaredHour, 1)} cents per weighted hot/cold °C²-hour, ${number(economicPolicy.cycleHourCostCents,1)} cents per extra active hour and a ${number(economicPolicy.cycleStartCostCents,1)}-cent cycle start penalty.` : 'The monetary policy sets a minimum benefit, a temperature deviation cost, and penalties for extra hours and cycle starts. Its values are configured on the master computer and are not part of this snapshot.'} These penalties guide selection; they are not electricity charges. Ongoing-cycle checks omit a positive minimum and the cycle start penalty; a reviewed negative minimum remains applicable. Among qualified plans, the mildest retaining at least ${number(strategy.retainedBenefitFraction * 100, 0)}% of the best conservative benefit is preferred.`);
     basis('Shared economic stress checks', 'Same scenarios for action and reference', 'Selection, dispatch and continuation compare paired physical scenarios: heat response ±15%, heat loss ±15%, initial reserve/slab ±0.5 °C, compressor duty ±0.08, source electricity within its operating-point allowance and AUX exposure ±50%. The configured uncertainty deduction (default zero) is a minimum; a larger stress deduction takes precedence. These are engineering stress cases, not probability bounds or measured savings. The bounded search examines a nominal shortlist independently of savings strategy; no exhaustive optimum is claimed.');
   }
   if (Object.keys(policy).length) {
@@ -387,8 +389,8 @@ export function learningDisplay(learning = {}, context = {}) {
   const economics = policyRows.find(row => row.key === 'Worthwhile cycle threshold');
   if (economics) {
     economics.detail = 'A new cycle must cover the starting hurdle, additional discomfort and extra active time under the shared stress checks. Qualified plans are compared by benefit and comfort. Continuation omits a positive minimum and the start penalty while keeping a reviewed negative minimum.';
-    economics.calculation = economicCalculation(strategy?.id,learning.parameters);
-    if (!economicSettingsKnown) economics.calculation.paragraphs.unshift('Current monetary settings are unavailable; numeric defaults in this calculation describe shared defaults.');
+    economics.calculation = economicCalculation(strategy?.id,learning.parameters,{known:!snapshotWithoutPolicy});
+    if (!economicSettingsKnown && !snapshotWithoutPolicy) economics.calculation.paragraphs.unshift('Current monetary settings are unavailable; numeric defaults in this calculation describe shared defaults.');
   }
   const policySummaries = {
     'Preheat and comfort policy': 'Preheat raises ROOM above its saved normal setting and, when available, enables the pooled valve override. It keeps normal recirculation scheduling. Occupied-average limits remain hard constraints.',
@@ -495,6 +497,10 @@ export function h66ReadingStatus(h66 = {}, reading, { now = Date.now() } = {}) {
     : 'Age uses the source measurement time.';
   if (usable) return { usable: true, reason: null, detail: `Current H66 device readback.${age === null ? ''
     : ` Age ${durationText(age)}; limit ${durationText(maxAgeMs)}.`} ${timeBasis}` };
+  if (h66.recorded === true && finite(reading?.value) && !(Array.isArray(reading.quality) ? reading.quality : [])
+    .some(flag => /invalid|unknown|unsupported|sentinel/i.test(flag))) return { usable: false, recorded: true,
+    reason: 'recorded value', detail: 'Recorded in this snapshot. The value may have changed since then.' };
+  if (h66.recorded === true) return { usable: false, reason: 'not recorded', detail: 'This reading is not recorded in the snapshot.' };
   const reasons = [];
   if (h66.enabled === false) reasons.push('H66 is disabled');
   if (h66.brokerConnected === false || h66.brokerConnected == null && h66.connected !== true) reasons.push('H66 disconnected');
@@ -532,20 +538,24 @@ export function h66HomeSummary(status = {}) {
   const describe = reading => h66ReadingStatus(h66, reading, { now: status.now ?? Date.now() });
   const unavailable = reading => `Unavailable · ${describe(reading).reason}`;
   const current = register => describe(readings[register]).usable;
+  const recordedRange = ['0212', '0208'].every(register => describe(readings[register]).recorded);
   const readingRow = (key, title, register) => {
     const display = describe(readings[register]);
-    return { key, title, available: display.usable,
-      value: display.usable ? h66ReadingValue(register, readings[register]) : unavailable(readings[register]), detail: display.detail };
+    return { key, title, available: display.usable, ...(display.recorded ? { recorded: true } : {}),
+      value: display.usable || display.recorded ? h66ReadingValue(register, readings[register]) : unavailable(readings[register]), detail: display.detail };
   };
-  const start = readings['0212'], stop = readings['0208'], rangeAvailable = current('0212') && current('0208');
+  const start = readings['0212'], stop = readings['0208'], rangeAvailable = current('0212') && current('0208'), range = rangeAvailable || recordedRange;
   const rangeReasons = ['0212', '0208'].filter(register => !current(register)).map(register =>
     `${register === '0212' ? 'Start' : 'Stop'} setting: ${describe(readings[register]).reason}`);
   const rows = [readingRow('mode', 'Heat pump mode', '2201'), readingRow('room', 'Heat pump room setting', '0203'),
-    { key: 'dhw', title: 'DHW start / stop settings', available: rangeAvailable,
-      value: rangeAvailable ? `${number(start.value, Number.isInteger(start.value) ? 0 : 1)}–${number(stop.value, Number.isInteger(stop.value) ? 0 : 1)} °C`
-        : `Unavailable · ${rangeReasons.join('; ')}`, detail: rangeAvailable
-          ? `Current H66 start–stop temperature settings for domestic hot water. The stop setting may govern AUX operation only; it is not an established compressor cutoff. ${describe(start).detail} ${describe(stop).detail}`
+    { key: 'dhw', title: 'DHW start / stop settings', available: rangeAvailable, ...(recordedRange ? { recorded: true } : {}),
+      value: range ? `${number(start.value, Number.isInteger(start.value) ? 0 : 1)}–${number(stop.value, Number.isInteger(stop.value) ? 0 : 1)} °C`
+        : `Unavailable · ${rangeReasons.join('; ')}`, detail: range
+          ? `${recordedRange ? 'Recorded' : 'Current'} H66 start–stop temperature settings for domestic hot water. The stop setting may govern AUX operation only; it is not an established compressor cutoff. ${describe(start).detail} ${describe(stop).detail}`
           : rangeReasons.join('. ') }];
+  // A viewer has no live executor. Its relay report is the saved device reading.
+  const relayMode = h66.recorded === true
+    ? status.equipment?.devices?.find(device => device.recordedTariffMode)?.recordedTariffMode ?? null : null;
   const actual = status.observations?.actual;
   const knownMode = ['normal', 'reduction'].includes(actual?.mode);
   const confirmed = knownMode && actual.verified === true && actual.stale !== true;
@@ -553,11 +563,14 @@ export function h66HomeSummary(status = {}) {
     : ['normal', 'preheat', 'recovery'].includes(actual?.requestedPhase) ? 'normal'
       : actual?.source === 'mqtt-request' && actual?.stale !== true && knownMode ? actual.mode : null;
   rows.push({ key: 'tariff', title: 'Tariff control', available: confirmed,
-    summaryValue: confirmed ? actual.mode === 'reduction' ? 'Reduced' : 'Normal'
+    ...(relayMode ? { recorded: true } : {}),
+    summaryValue: relayMode ? relayMode === 'reduction' ? 'Reduced' : 'Normal'
+      : confirmed ? actual.mode === 'reduction' ? 'Reduced' : 'Normal'
       : requestedMode ? requestedMode === 'reduction' ? 'Reduce requested' : 'Normal requested' : 'Unknown',
-    summaryNote: confirmed ? status.input === 'simulated' ? 'Simulated' : 'Device confirmed'
+    summaryNote: h66.recorded === true ? relayMode ? 'Recorded' : 'Not recorded' : confirmed ? status.input === 'simulated' ? 'Simulated' : 'Device confirmed'
       : requestedMode ? 'Not confirmed' : 'No device readback',
-    value: confirmed ? `${actual.mode === 'reduction' ? 'Reduction' : 'Normal heating'}${status.input === 'simulated' ? ' · simulated' : ' · confirmed'}`
+    value: relayMode ? `${relayMode === 'reduction' ? 'Reduction' : 'Normal heating'} · recorded`
+      : confirmed ? `${actual.mode === 'reduction' ? 'Reduction' : 'Normal heating'}${status.input === 'simulated' ? ' · simulated' : ' · confirmed'}`
       : requestedMode ? `${requestedMode === 'reduction' ? 'Reduction' : 'Normal heating'} requested · unverified` : 'Unknown · no device readback',
     detail: 'The tariff relay is verified from its own device report after a request. H66 ROOM is a heat-pump demand setting and its tariff reduction setting is a temperature offset; they do not need to be equal and do not report the relay state.' });
   rows.push(readingRow('compressor', 'Compressor', '1A01'), readingRow('destination', 'Heating destination', '1A07'),
@@ -571,10 +584,11 @@ export function h66HomeSummary(status = {}) {
 export function h66EquipmentSummary(status = {}) {
   const h66 = status.h66 ?? {}, readings = h66.readings ?? {}, now = status.now ?? Date.now();
   const availability = h66ReadingStatus(h66, readings['1A01'], { now });
-  const activity = { key: 'state', title: 'Compressor state', available: availability.usable,
-    value: availability.usable ? h66ReadingValue('1A01', readings['1A01']) : 'Unavailable', detail: availability.detail };
+  const known = availability.usable || availability.recorded === true;
+  const activity = { key: 'state', title: 'Compressor state', available: availability.usable, ...(availability.recorded ? { recorded: true } : {}),
+    value: known ? h66ReadingValue('1A01', readings['1A01']) : 'Unavailable', detail: availability.detail };
   const value = readings['1A01']?.value, tracked = h66.compressorState;
-  if (activity.available && [0, 1].includes(value)) {
+  if (known && [0, 1].includes(value)) {
     activity.value = value === 1 ? 'Running' : 'Idle';
     if (tracked?.value === value && finite(tracked.since) && tracked.since <= now) {
       const minutes = Math.floor((now - tracked.since) / 60_000);
@@ -586,8 +600,8 @@ export function h66EquipmentSummary(status = {}) {
         : ' This state was already active when observation began. The duration is the minimum continuously observed time; its actual start is unknown.';
     } else activity.detail += ' The current state is known, but its duration is not yet available.';
     activity.detail += ' Running means the compressor is on; Idle means it is off. Auxiliary heating may operate separately.';
-  } else if (activity.available) {
-    activity.available = false;
+  } else if (known) {
+    activity.available = false; delete activity.recorded;
     activity.detail = 'The heat pump has not reported a recognized compressor state.';
   }
   const settings = h66HomeSummary(status);
