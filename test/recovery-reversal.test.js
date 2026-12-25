@@ -68,6 +68,20 @@ test('reverting an older recovery retains newer recoveries and rebuilds through 
   assert.equal(f.master.db.prepare('PRAGMA foreign_key_check').get(), undefined);
 });
 
+test('restoring the newest recovery returns its learning when nothing was learned after it', async t => {
+  const f = fixture(t); sample(f.master, start + W);
+  const donor = await f.donor(); sample(donor, start + 2 * W);
+  await recover(f, await f.snapshot(donor));
+  sample(donor, start + 3 * W); sample(donor, start + 4 * W);
+  const latest = await recover(f, await f.snapshot(donor));
+  const learned = () => f.master.learningJournal({ input: 'mqtt', limit: 100 }).filter(row => row.kind === 'sample').map(row => (row.at - start) / W);
+  await change(f, latest.report.recoveryId, false);
+  assert.deepEqual(learned(), [1, 2]);
+  const restored = await change(f, latest.report.recoveryId, true);
+  assert.deepEqual(learned(), [1, 2, 3, 4]);
+  assert.deepEqual(replayLearningJournal(f.master, 'mqtt', null, { rebuild: true }), restored.checkpoint);
+});
+
 test('rejecting recovery prevents silent reimport from a different snapshot of the same bad evidence', async t => {
   const f = fixture(t), donor = await f.donor(); observation(donor, start, 999);
   const first = await recover(f, await f.snapshot(donor));

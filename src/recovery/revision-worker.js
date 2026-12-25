@@ -377,14 +377,18 @@ async function buildProjection() {
 
   // Only original payloads participate, including new live records written in
   // later epochs. Compact copied ordering references never become new evidence.
+  // The restored entries themselves can be newer than the selected head when no
+  // learning was recorded since their recovery.
   let cursor = null;
   for (;;) {
     const rows = db.prepare(`SELECT e.*,CASE kind WHEN 'context' THEN 0 WHEN 'sample' THEN 1 ELSE 2 END rank
-      FROM learning_journal_entries e WHERE input=? AND at>=? AND source_entry_id IS NULL AND id<=?
+      FROM learning_journal_entries e WHERE input=? AND at>=? AND source_entry_id IS NULL
+      AND (id<=? OR EXISTS(SELECT 1 FROM recovery_members own WHERE own.recovery_id=? AND own.table_name='learning_journal'
+        AND own.record_key=CAST(e.id AS TEXT)))
       AND NOT EXISTS(SELECT 1 FROM recovery_exclusions x WHERE x.generation=? AND x.table_name='learning_journal' AND x.record_key=CAST(e.id AS TEXT))
       AND ${publishedRoot}
       AND (? IS NULL OR (at,CASE kind WHEN 'context' THEN 0 WHEN 'sample' THEN 1 ELSE 2 END,id)>(?,?,?))
-      ORDER BY at,rank,id LIMIT 64`).all(input, prefix?.at??Number.MIN_SAFE_INTEGER, sourceHead, generation, sourceEpoch, cursor?.at ?? null, cursor?.at ?? 0, cursor?.rank ?? 0, cursor?.id ?? 0);
+      ORDER BY at,rank,id LIMIT 64`).all(input, prefix?.at??Number.MIN_SAFE_INTEGER, sourceHead, workerData.recoveryId, generation, sourceEpoch, cursor?.at ?? null, cursor?.at ?? 0, cursor?.rank ?? 0, cursor?.id ?? 0);
     if (!rows.length) break;
     store.transaction(() => { for (const row of rows) { stage(row); cursor = row; } });
     progress('projecting', { unit: 'entries' }); await yieldTurn();
