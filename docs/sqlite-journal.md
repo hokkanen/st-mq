@@ -102,7 +102,9 @@ The prepared journal checkpoint is the durable receipt for a transaction with
 logical changes. If the worker loses its reply, the owner joins its termination
 and checks the committed checkpoint before settling application effects. It never
 repeats the callback or treats a lost reply as proof of rollback. A failed writer
-remains fenced until restart even when its durable result can be established.
+remains fenced until the active master has stopped its controller, replaced the
+exited writer and rebuilt control from disk, or until restart. See
+[recording](recording.md) for the limits of that recovery.
 Shutdown rejects pending jobs, joins the active transaction and closes the worker
 before releasing its reader. Specialized correction, recovery and peer workers
 retain their existing publication fences; a local exclusive publication reserves

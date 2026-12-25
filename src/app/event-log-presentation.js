@@ -53,6 +53,8 @@ const reason = value => lookup({ 'automatic-control-disabled': 'Automatic heatin
 }, value) ?? null;
 const fixed = (area, title, summary, { severity = 'info', evidence = 'Recorded application event', important = true } = {}) => ({ area, title, summary, severity, evidence, important, details: [] });
 const DEFINITIONS = {
+  'storage-writer-recovered': ['system', 'Recording storage restarted', 'The recording writer had stopped. Control was rebuilt from the saved state, as after a restart.', { severity: 'warning' }],
+  'storage-writer-recovery-failed': ['system', 'Recording storage not recovered', 'The recording writer stopped and automatic recovery failed. Check storage, then restart the application.', { severity: 'error' }],
   'settings-reloaded': ['system', 'Configuration applied', 'The application applied the current configuration.'],
   'settings-reload-failed': ['system', 'Configuration could not be applied', 'Review the current configuration status. This event records the result at that time.', { severity: 'error' }],
   'settings-changed': ['system', 'Controller settings changed', 'Controller settings changed at this time.'],

@@ -414,7 +414,7 @@ export function* databaseOverviewQueries({ store, now = Date.now() }) {
     ['mqtt', "type LIKE 'mqtt-%'", 'MQTT connection and acquisition events', 'Connection, subscription and transport failures or recovery, separate from scalar sensor coverage.'],
     ['learning', "type LIKE 'learning-%' OR type LIKE 'checkpoint-%' OR type='scheduled-cycle-rejected'", 'Learning and planning diagnostics', 'Learning worker faults, checkpoint reconstruction and rejected scheduled cycles.'],
     ['history', "type LIKE 'history%'", 'History import and recovery events', 'Import completion and atomic recovery outcomes; source files and private paths are not displayed.'],
-    ['application', "type IN ('controller-error','provider-cache-rebuild','settings-reloaded','settings-reload-failed','charging-session-check-conflict')", 'Application diagnostics', 'Controller errors, cache rebuilds, configuration reload results and conflicting charger checks.'],
+    ['application', "type IN ('controller-error','provider-cache-rebuild','settings-reloaded','settings-reload-failed','storage-writer-recovered','storage-writer-recovery-failed','charging-session-check-conflict')", 'Application diagnostics', 'Controller errors, cache rebuilds, configuration reload results and conflicting charger checks.'],
   ];
   const eventTypes = yield* request(`SELECT CASE ${eventCategories.map(([id, where]) => `WHEN ${where} THEN ${quote(id)}`).join(' ')} ELSE 'other' END category,
     type,COUNT(*) count,MIN(at) firstAt,MAX(at) lastAt FROM events GROUP BY category,type ORDER BY type`, 'all');

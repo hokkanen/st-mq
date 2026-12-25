@@ -2591,6 +2591,21 @@ Changed files/history, shutdown, idle worker loss, protocol failures and uncerta
 COMMIT outcomes retain the unavailable-writer fence. Slow asynchronous COMMIT is
 separate: this recovery does not raise a device deadline or retry an uncertain save.
 
+On the active master the application then recovers from a stopped writer by itself.
+It acts only after the old writer thread has exited and the interrupted save has
+settled. The database decides that save's result: saved, not saved, or, if it cannot
+be read, explicitly unknown (`durability: 'unknown'`). The save is never repeated.
+Before opening a new writer the application stops the controller, device connections
+and learning without sending restoration commands. Afterwards it rebuilds them from
+the saved state, as after a restart, so an unsaved decision cannot reach a device and
+saved restoration duties remain. Recovery makes at most three attempts, 1, 10 and 60
+seconds apart; an hour without a further stop restores the full number. Success
+records one `storage-writer-recovered` event. After the last attempt saving and
+control stay fenced, the dashboard reports **Writer unavailable**, and an application
+restart is required. That failure is written to the application log; its event is
+saved only if the database accepts it. Shutdown, handover, pairing reset, a slave
+or withdrawn control starts no recovery and ends one in progress.
+
 `storageTimings.slowAttempts` retains the last 16 main Store attempts whose
 measured total duration reached one second, with a cumulative count for this
 Store run. It is memory-only diagnostic evidence, not another warning threshold

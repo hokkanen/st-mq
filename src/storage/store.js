@@ -362,8 +362,7 @@ export class Store {
   close() {
     if (this.closePending) return this.closePending;
     this.walMaintenance?.close();
-    this.writeQueue.close();
-    void recoveringWriters.get(this)?.terminate().catch(() => {});
+    this.abandonWriterRecovery();
     if (!this.writer && !this.writerStartPending && !this.writeQueue.running) { if (this.db.isOpen) this.db.close(); return; }
     this.closePending = (async () => {
       // Startup may own a worker before publishing its connection. Join that
@@ -398,7 +397,7 @@ export class Store {
       } catch (error) {
         await writer.close().catch(() => {}); reader?.close(); throw error;
       }
-      this.writer = writer; this.writerReader = reader;
+      this.writer = writer; this.writerReader = reader; this._watchWriter(writer);
       writerFiles.set(this, identity);
       this.storageConfiguration = ready.storageConfiguration;
       this.writePending = false; this.writerFailed = false; this.writeSettledListeners = new Set();
@@ -414,6 +413,19 @@ export class Store {
     });
     return this.writerStartPending;
   }
+
+  // Only an exited thread has released its connection. An active save settles
+  // from disk first, and its own timeout recovery may already have replaced it.
+  _watchWriter(writer) {
+    void writer.exitPromise.then(() => this.whenWritesSettled()).then(() => {
+      if (this.writer !== writer || this.writeQueue.closed) return;
+      this.writerFailed = true; this.onWriterLost?.();
+    });
+  }
+  /** Replace an exited writer. The caller must first stop every owner of RAM
+   * state and afterwards rebuild it from this committed database. */
+  recoverWriter() { return this.runPublication(() => this._recoverWriter(this.writer, this.checkpoint()), { priority: 'control' }); }
+  abandonWriterRecovery() { this.writeQueue.close(); void recoveringWriters.get(this)?.terminate().catch(() => {}); }
 
   async _recoverWriter(failedWriter, checkpoint) {
     // Only the owning uncommitted transaction may use this path. Joining the
@@ -432,7 +444,7 @@ export class Store {
         || !isDeepStrictEqual(identity, await writerFile(this.path))
         || !isDeepStrictEqual(ready.checkpoint, checkpoint)
         || !isDeepStrictEqual(this.checkpoint(), checkpoint)) throw new Error('Recording storage changed during writer recovery.');
-      this.writer = replacement;
+      this.writer = replacement; this._watchWriter(replacement);
       this.storageConfiguration = ready.storageConfiguration;
       this.writerFailed = false;
       return true;
@@ -515,7 +527,7 @@ export class Store {
           try {
             const actual = this.checkpointAt(prepared.checkpoint.sequence);
             committed = Boolean(actual && isDeepStrictEqual(actual, prepared.checkpoint));
-          } catch { /* Unknown durability keeps command authority fenced. */ }
+          } catch { error.durability = 'unknown'; /* The caller must not treat this save as rolled back. */ }
         }
       } else {
         // A negative BEGIN response can follow successful lock acquisition if

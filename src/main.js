@@ -8,6 +8,7 @@ import { backupDirectory } from './storage/backup-directory.js';
 import { createBackupCatalog } from './storage/backup-catalog.js';
 import { isDeepStrictEqual } from 'node:util';
 import { Store } from './storage/store.js';
+import { storageFailureCode } from './storage/write-health.js';
 import { validateRuntimeInput } from './app/configuration-source.js';
 import { loadConfig, configurationReader, configurationSource, configurationLoader } from './app/config.js';
 import { Engine } from './app/engine.js';
@@ -24,7 +25,8 @@ import { createConfigurationReviews, configurationRestartRequired, configuration
 
 export async function start({ config = loadConfig(), readConfig = configurationReader(config),
   clock = Date.now, providerOptions = {}, mqttOptions = {}, pairContext = null, pairOptions = {},
-  installSignalHandlers = true, shutdownSignal = null, startupTransaction = null, historyRecoveryOptions = {} } = {}) {
+  installSignalHandlers = true, shutdownSignal = null, startupTransaction = null, historyRecoveryOptions = {},
+  storageRecoveryWaitsMs = [1000, 10_000, 60_000] } = {}) {
   const validateTopology = candidate => {
     validateRuntimeInput(candidate.input);
     if (!['standalone', 'mirror', 'pair'].includes(candidate.topology ?? 'standalone')) throw new Error('Invalid local topology');
@@ -108,6 +110,7 @@ export async function start({ config = loadConfig(), readConfig = configurationR
       const storageDeadline = setInterval(() => {
         const waitingSince = store.writeQueueStatus().waitingSince;
         if (waitingSince !== null && Date.now() - waitingSince >= 5000) store.writeQueue.close();
+        if (store.writerFailed && reloadPending) store.abandonWriterRecovery();
       }, 100);
       storageDeadline.unref?.();
       const attempt = async fn => { try { return await fn(); } catch (error) { errors.push(error); } };
@@ -311,15 +314,56 @@ export async function start({ config = loadConfig(), readConfig = configurationR
       await provider.ready;
     }
   }
+  let storageRecoveries = 0, storageRecoveredAt = -Infinity;
+  const onlyStorageFailed = error => error.errors ? error.errors.every(onlyStorageFailed) : storageFailureCode(error) !== null;
+  /** A stopped writer thread: rebuild control from disk, as after a restart.
+   * Nothing held by the old runtime reaches a device; its duties stay saved. */
+  async function recoverStorage() {
+    await startupSettled;
+    while (reloadPending) await reloadPending.catch(() => {});
+    if (closed || !runtimeUsable || !canControl() || !store.writerFailed) return;
+    if (performance.now() - storageRecoveredAt >= 3_600_000) storageRecoveries = 0;
+    runtimeUsable = false; engine.suspended = true;
+    const attempt = async waitMs => {
+      await stopRuntime({ restore: false }).catch(error => {
+        // Its final saves cannot succeed. Any other failure may leave an owner alive.
+        if (!onlyStorageFailed(error)) { storageRecoveries = storageRecoveryWaitsMs.length; throw error; }
+      });
+      for (const until = performance.now() + waitMs; performance.now() < until;) {
+        requireRunning(); await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      requireRunning();
+      if (!await store.recoverWriter()) return false;
+      await createRuntime(); await startProviderRuntime(); requireRunning();
+      await store.runWrite(() => store.event('storage-writer-recovered', { attempt: storageRecoveries }, clock()));
+      runtimeUsable = true;
+      await startBackground();
+      return !store.writerFailed;
+    };
+    reloadPending = (async () => {
+      let recovered = false;
+      while (!recovered && !closed && canControl() && storageRecoveries < storageRecoveryWaitsMs.length)
+        recovered = runtimeUsable = await attempt(storageRecoveryWaitsMs[storageRecoveries++]).catch(() => false);
+      storageRecoveredAt = performance.now();
+      if (recovered || closed || !canControl()) return;
+      await stopRuntime({ restore: false }).catch(() => {});
+      runtimeLog.error({ event: 'storage-writer-recovery-failed' });
+      await store.runWrite(() => store.event('storage-writer-recovery-failed', {}, clock())).catch(() => {});
+    })();
+    try { await reloadPending; } finally { reloadPending = null; schedule(); }
+  }
+  store.onWriterLost = () => { void recoverStorage().catch(reportControllerError); };
   const settingsReloadStatus = () => ({
     available: !closed && typeof readConfig === 'function' && runtimeUsable && canControl(),
     stopping: closed,
     busy: Boolean(reloadPending) || starting,
-    unavailable: closed || !runtimeUsable && !reloadPending && canControl(),
+    unavailable: closed || !runtimeUsable && !reloadPending && !store.writerFailed && canControl(),
     configuration: config.configuration ?? { environment: config.addon ? 'home-assistant' : 'ubuntu' },
     access: webAccess?.status(),
     result: configurationResult,
-    reason: closed ? 'The application is shutting down.' : !runtimeUsable && !reloadPending
+    reason: closed ? 'The application is shutting down.' : store.writerFailed && !reloadPending
+      ? 'Recording storage stopped and could not be recovered. Check storage, then restart the application.'
+      : !runtimeUsable && !reloadPending
       ? 'Settings recovery failed. Restart the application after checking configuration.'
       : typeof readConfig === 'function'
         ? 'Applies configuration and reconnects providers. Input, listening addresses, ports and storage changes require restart.'
