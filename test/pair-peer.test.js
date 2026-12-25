@@ -47,7 +47,7 @@ for (const asyncSink of [false, true]) test(`actual SQLite contention keeps its 
   store.db.exec('BEGIN IMMEDIATE');
   try {
     await assert.rejects(client.request('checkpoint', { synthetic: 'private request body' }),
-      { code: 'peer_protocol_failed', message: 'peer_protocol_failed' });
+      { code: 'storage_failed', message: 'storage_failed' });
   } finally { store.db.exec('ROLLBACK'); }
   assert.equal(diagnostics.length, 1);
   assert.equal(diagnostics[0].operation, 'checkpoint'); assert.equal(diagnostics[0].sqliteCode, 5);

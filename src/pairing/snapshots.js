@@ -10,6 +10,7 @@ import { DIGEST_ALGORITHM, durableJson, ownedDirectory, privateFile,
   publishSnapshot, readReplicaPublication, syncDirectory } from '../replication/publication.js';
 import { NODE_PATTERN, pairError, validClaim } from './state.js';
 import { databaseErrorDetails } from '../storage/database-errors.js';
+import { storageFailure } from '../replication/storage-failure.js';
 import { verifyDatabase } from '../storage/full-verifier.js';
 import { databaseCheckpoint, JOURNAL_DIGEST, sameCheckpoint, validCheckpoint } from '../replication/incremental.js';
 
@@ -90,9 +91,9 @@ export async function createReplicaPublicationGuard({ directory, accepted, signa
         if (!isDeepStrictEqual(before, current)) throw pairError('verification_failed');
         const checkpoint = await databaseCheckpoint({ dbPath: publication.dbPath, signal });
         if (!sameCheckpoint(checkpoint, publication.checkpoint)) throw pairError('verification_failed');
-      } catch {
+      } catch (error) {
         if (signal?.aborted) throw signal.reason ?? pairError('stopped');
-        throw pairError('verification_failed');
+        throw pairError(storageFailure(error) ? 'storage_failed' : 'verification_failed');
       }
     };
     await verifySnapshot(publication.dbPath, publication, signal);
@@ -102,7 +103,7 @@ export async function createReplicaPublicationGuard({ directory, accepted, signa
     if (signal?.aborted) throw signal.reason ?? pairError('stopped');
     if (error?.code === 'stopped') throw error;
     const details = databaseErrorDetails(error);
-    throw Object.assign(pairError(details?.code ?? 'verification_failed'), details);
+    throw Object.assign(pairError(details?.code ?? (storageFailure(error) ? 'storage_failed' : 'verification_failed')), details);
   }
 }
 

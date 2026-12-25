@@ -11,6 +11,7 @@ import { enrollJournalPeer, peerAnchor, validatePeerTransferExport, preparePeerT
   applyPeerTransfer, acceptPeerCheckpoint, rewindPeer, releasePeerSource } from '../storage/journal-peer.js';
 import { PEER_TRANSFER_VERSION, PEER_TRANSFER_FIELDS, validPeerSourceClocks } from './peer-transfer-contract.js';
 import { databaseErrorDetails } from '../storage/database-errors.js';
+import { storageFailure } from './storage-failure.js';
 
 const invalid=()=>{throw Object.assign(new Error('Invalid consolidated transfer'),{code:'journal_peer_invalid'});};
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
@@ -119,6 +120,6 @@ try {
   } else invalid();
   parentPort.postMessage({ok:true,value});
 } catch(error) {
-  const details=databaseErrorDetails(error),code=details?.code ?? (/^journal_[a-z_]+$/.test(error?.code ?? '') ? error.code : 'verification_failed');
+  const details=databaseErrorDetails(error),code=details?.code ?? (/^journal_[a-z_]+$/.test(error?.code ?? '') ? error.code : storageFailure(error) ? 'storage_failed' : 'verification_failed');
   parentPort.postMessage({ok:false,error:{code,...details}});
 } finally {if(store)storageStep(()=>store.close());}

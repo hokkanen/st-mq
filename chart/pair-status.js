@@ -85,6 +85,7 @@ export function pairIssueHelp(view) {
     pair_reset_history_unavailable: 'The local history database could not be identified. Keep local history cannot continue. Start fresh can archive existing files without opening the old database.',
     pair_reset_restoration_required: 'Resolve outstanding temporary equipment changes before starting fresh. Keep local history preserves their restoration records. Archiving records does not restore equipment.',
     snapshot_failed: 'The history source could not be opened or copied. Keep its database files intact and check the application log on the source computer. Any last verified snapshot remains available.',
+    storage_failed: 'The pair could not read or write its database files. Check free disk space and storage health on both computers. The last verified snapshot is kept, and mirroring is tried again every minute.',
     verification_failed: 'The copied snapshot could not be verified. Keep the source files intact and check the source and receiving computers’ logs. Any last verified snapshot remains selected.',
     full_verification_checkpoint_mismatch: 'Full comparison needs the same transaction checkpoint on both computers. Let mirroring catch up, then retry the check. Different advancing checkpoints do not prove damaged data.',
     full_verification_content_mismatch: 'The full database check found different contents at the same transaction checkpoint. Preserve both databases and investigate before replacing either copy.',

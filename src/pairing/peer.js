@@ -4,6 +4,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID }
 import { pairError } from './state.js';
 import { RECOVERY_ERROR_CODES } from '../recovery/errors.js';
 import { databaseErrorDetails } from '../storage/database-errors.js';
+import { storageFailure } from '../replication/storage-failure.js';
 import { SCHEMA_VERSION } from '../storage/schema.js';
 
 const MAX_BODY = 2 * 1024 * 1024;
@@ -101,7 +102,7 @@ function requestPeer(url, { method, body, headers, signal }, agents) {
 const PUBLIC_ERRORS = new Set(['peer_unavailable', 'peer_authentication_failed', 'peer_clock_mismatch', 'peer_message_too_large',
   'handover_shutdown_failed', 'action_interrupted',
   'peer_protocol_failed', 'peer_replay', 'peer_busy', 'not_master', 'protected_history', 'invalid_claim',
-  'invalid_action', 'snapshot_unavailable', 'snapshot_failed', 'verification_failed', 'integrity_failed',
+  'invalid_action', 'snapshot_unavailable', 'snapshot_failed', 'storage_failed', 'verification_failed', 'integrity_failed',
   'lineage_mismatch', 'authority_changed', 'recovery_required', 'invalid_transition', 'transfer_incomplete',
   'invalid_pair_state', 'confirmation_required', 'invalid_request_id', 'recovery_unavailable', 'snapshot_expired',
   'vip_failed', 'vip_helper_unavailable', 'vip_helper_permission', 'vip_policy_invalid', 'vip_policy_mismatch',
@@ -114,7 +115,7 @@ const PUBLIC_ERRORS = new Set(['peer_unavailable', 'peer_authentication_failed',
   'ocpp_handover_not_ready', 'mqtt_handover_not_ready', 'mqtt_source_context_invalid', 'mqtt_source_contract_mismatch', 'stopped', 'timed_out',
   ...RECOVERY_ERROR_CODES]);
 export function publicPairError(error) {
-  const code = databaseErrorDetails(error)?.code ?? error?.code;
+  const code = databaseErrorDetails(error)?.code ?? (storageFailure(error) ? 'storage_failed' : error?.code);
   return PUBLIC_ERRORS.has(code) ? code : 'peer_protocol_failed';
 }
 
@@ -198,7 +199,7 @@ export class PairPeer {
     try { reply = { ok: true, value: await this.handler(request.operation, request.body ?? {}) }; }
     catch (error) {
       reply = { ok: false, error: publicPairError(error) };
-      if (reply.error === 'peer_protocol_failed' && error?.code !== 'peer_protocol_failed') {
+      if (['peer_protocol_failed', 'storage_failed'].includes(reply.error) && error?.code !== reply.error) {
         try { void Promise.resolve(this.reportHandlerFailure(error, request.operation)).catch(() => {}); }
         catch { /* Diagnostics cannot replace the bounded public error reply. */ }
       }

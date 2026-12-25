@@ -146,6 +146,7 @@ function stagePeerTransfer(db,{after,sourcePath,sourceSnapshot,refresh,clock,ste
   if(after && !matchingCheckpoint(after,anchor.checkpoint)) fail();
   const id=randomUUID(),path=`${location(db)}.peer-${id}.sqlite`,partial=`${path}.partial`,state=journalConnection(db);
   let spool,metadata,source;
+  // A full disk ends the staging transaction itself; keep that original error.
   try {
     step(()=>{const file=openSync(partial,'wx',0o600);closeSync(file);});
     const sourceDb=step(()=>sourcePath ? (source=new DatabaseSync(sourcePath,{readOnly:true})) : db);
@@ -182,7 +183,7 @@ function stagePeerTransfer(db,{after,sourcePath,sourceSnapshot,refresh,clock,ste
               put.run(rows++,saved.table_name,saved.record_key,encoded,afterRow);
               bytes+=Buffer.byteLength(encoded)+Buffer.byteLength(afterRow??'');count++;
             } while(count<16&&bytes<128*1024&&performance.now()-started<8);
-          } catch(error){spool.exec('ROLLBACK');throw error;}
+          } catch(error){if(spool.isTransaction)spool.exec('ROLLBACK');throw error;}
         });
       } finally {if(!complete)step(()=>cursor.return?.());}
       // The private transaction spans yielding batches, never the live source writer.
@@ -191,7 +192,7 @@ function stagePeerTransfer(db,{after,sourcePath,sourceSnapshot,refresh,clock,ste
       metadata={version:PEER_TRANSFER_VERSION,id,base:anchor.checkpoint,target,contentHash,rows,sourceStartedAt,sourceAt};
       step(()=>{
         try {spool.prepare('INSERT INTO meta VALUES(?)').run(JSON.stringify(metadata));spool.exec('COMMIT');}
-        catch(error){spool.exec('ROLLBACK');throw error;}
+        catch(error){if(spool.isTransaction)spool.exec('ROLLBACK');throw error;}
       });
     } finally {step(()=>{reader.exec('ROLLBACK');source?.close();source=null;});}
     step(()=>{spool.close();spool=null;});

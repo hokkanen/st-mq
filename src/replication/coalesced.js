@@ -7,6 +7,7 @@ import { ownedDirectory, GENERATION_PATTERN, replicationError } from './publicat
 import { acquireReceiverLock } from './receiver.js';
 import { PEER_TRANSFER_VERSION, PEER_TRANSFER_FIELDS, validPeerSourceClocks } from './peer-transfer-contract.js';
 import { sameCheckpoint, validCheckpoint } from './incremental.js';
+import { storageFailure } from './storage-failure.js';
 import { attachStorageAdmission, terminateStorageWorker } from '../storage/worker-admission.js';
 
 export const CHANGE_CHUNK_BYTES = 256 * 1024;
@@ -31,7 +32,7 @@ export function peerOperation(operation,{dbPath,signal,onYield,onStorage,managed
           .catch(failure=>{error=failure;void terminateStorageWorker(worker);});});
       } else result=message;
     });
-    worker.once('error',()=>{error??=replicationError('verification_failed');});
+    worker.once('error',failure=>{error??=replicationError(storageFailure(failure)?'storage_failed':'verification_failed');});
     worker.once('exit',code=>{signal?.removeEventListener('abort',abort);
       observation.finish(signal?.aborted?'cancelled':!error&&code===0&&result?.ok?'completed':'failed',
         {reason:signal?.aborted?'cancelled':!error&&code===0&&result?.ok?null:'operation-failed'});

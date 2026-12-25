@@ -1,6 +1,7 @@
 import { storageOperationHealth } from '../storage/operation-health.js';
 import { Worker } from 'node:worker_threads';
 import { replicationError } from './publication.js';
+import { storageFailure } from './storage-failure.js';
 export { matchingCheckpoint as sameCheckpoint, validCheckpoint } from '../storage/journal.js';
 
 export const JOURNAL_DIGEST = 'sha256-transaction-journal-v2';
@@ -33,7 +34,7 @@ export function journalOperation(operation, { dbPath, signal, ...args }) {
       if (signal?.aborted) return; // Cancellation joins the terminated worker.
       finish(message.ok ? null : Object.assign(replicationError(message.error?.code ?? 'verification_failed'), message.error), message.value);
     });
-    worker.once('error', () => { if (!signal?.aborted) finish(replicationError('verification_failed')); });
+    worker.once('error', error => { if (!signal?.aborted) finish(replicationError(storageFailure(error) ? 'storage_failed' : 'verification_failed')); });
     // terminate() resolves after exit. Preserve the cancellation reason when
     // that event wins, rather than reporting an intact replica as unverified.
     worker.once('exit', () => {
