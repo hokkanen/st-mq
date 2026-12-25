@@ -1,5 +1,5 @@
 import { observeStorageOperation } from './operation-health.js';
-import { chmod, mkdir, mkdtemp, open, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, open, readdir, rm, stat, statfs } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { backup as sqliteBackup } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
@@ -36,6 +36,31 @@ function finishSnapshot(path, sourcePath, { exportedAt, onProgress, signal, chec
   });
 }
 
+const STAGING_PREFIXES = ['.stmq-export-', '.sqlite-backup-'], ABANDONED_AFTER_MS = 24 * 60 * 60_000;
+const FREE_SPACE_RESERVE_BYTES = 256 * 1024 ** 2;
+
+/** A crash or power cut during a copy leaves its private, unpublished directory
+ * behind, as large as the database. No copy runs for a day, so an older one has
+ * no owner. Published copies have their own names and are never touched. */
+export async function removeAbandonedStaging(directory, now = Date.now()) {
+  for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isDirectory() || !STAGING_PREFIXES.some(prefix => entry.name.startsWith(prefix))) continue;
+    const path = join(directory, entry.name);
+    // Another user's directory in a shared temporary folder is simply left alone.
+    try { if (now - (await stat(path)).mtimeMs >= ABANDONED_AFTER_MS) await rm(path, { recursive: true, force: true }); } catch {}
+  }
+}
+
+/** Copies usually share the disk with live recording. Refuse one that would
+ * fill it instead of losing measurements until the copy itself fails. */
+async function requireSpace(sourcePath, directory) {
+  let needed = FREE_SPACE_RESERVE_BYTES;
+  for (const suffix of ['', '-wal']) needed += await stat(`${sourcePath}${suffix}`).then(file => file.size, () => 0);
+  const disk = await statfs(directory).catch(() => null);
+  if (disk?.blocks > 0 && disk.bavail * disk.bsize < needed)
+    throw Object.assign(new Error('There is not enough free disk space for a database copy.'), { code: 'backup_space_insufficient' });
+}
+
 /** One portable backup format for downloads, CLI backups and reset archives.
  * A caller supplying sourcePath must hold that file's lifetime for this call.
  * A worker pins a WAL read snapshot, allowing live recording to continue.
@@ -50,6 +75,7 @@ async function performDatabaseBackup({ database, sourcePath, destination, export
       { code: 'database_destination_occupied' });
   await assertNewDatabaseDestination(path);
   await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  if (sourcePath) await requireSpace(resolve(sourcePath), dirname(path));
   const directory = await mkdtemp(join(dirname(path), '.sqlite-backup-'));
   try {
     await chmod(directory, 0o700);

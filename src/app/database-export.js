@@ -5,11 +5,13 @@ import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { randomUUID } from 'node:crypto';
 import { publishDatabaseFile } from '../storage/publication.js';
+import { removeAbandonedStaging } from '../storage/backup.js';
 import { storageOperationHealth } from '../storage/operation-health.js';
 
 const errors = {
   backup_source_incompatible: 'This database uses an unsupported format, learning algorithm or saved control state. Keep it intact and use matching application software or a supported backup. No backup was published.',
   backup_source_invalid: 'The database could not be verified as intact. Keep the original files and use a verified backup. No backup was published.',
+  backup_space_insufficient: 'There is not enough free disk space for a copy of this database. Free some space or choose another backup folder, then retry. No backup was published.',
   backup_failed: 'The database backup could not be completed. Check available storage space, filesystem permissions and other database work, then retry.',
 };
 export const databaseExportErrorMessage = code => typeof code === 'string' && Object.hasOwn(errors, code) ? errors[code] : null;
@@ -50,6 +52,7 @@ export function createDatabaseExport({ getDirectory, onBackupEvent = () => {} })
       notify('start');
       const destination = save ? resolve(getDirectory()) : tmpdir();
       if (save) await mkdir(destination, { recursive: true, mode: 0o700 });
+      await removeAbandonedStaging(destination);
       // Staging alongside the destination permits atomic, no-overwrite linking
       // even when the system temporary directory is on a different filesystem.
       directory = await mkdtemp(join(destination, '.stmq-export-'));

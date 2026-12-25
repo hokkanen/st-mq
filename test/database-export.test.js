@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, readdirSync, readFileSync, statSync, existsSync, mkdirSync, symlinkSync, lstatSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readdirSync, readFileSync, statSync, existsSync, mkdirSync, symlinkSync, lstatSync, utimesSync } from 'node:fs';
 import { once, EventEmitter } from 'node:events';
 import { Writable } from 'node:stream';
 import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -287,6 +288,33 @@ test('saved copies skip names with SQLite companions, including dangling links',
   assert.equal((await response.json()).filename, `${stem}-5.sqlite`);
   for (const name of companions) assert.equal(readFileSync(join(exportDirectory, name), 'utf8'), 'preserve companion');
   assert(lstatSync(dangling).isSymbolicLink());
+});
+
+test('a saved copy first removes private staging that a crash left behind', async t => {
+  const { url, exportDirectory } = await fixture(t);
+  const old = new Date(Date.now() - 25 * 60 * 60_000);
+  for (const name of ['.stmq-export-crashed', '.sqlite-backup-crashed', '.stmq-export-recent', 'stmq-export-user']) {
+    mkdirSync(join(exportDirectory, name), { recursive: true });
+    writeFileSync(join(exportDirectory, name, 'history.sqlite'), 'synthetic partial copy');
+    if (!name.endsWith('recent')) utimesSync(join(exportDirectory, name), old, old);
+  }
+  const response = await saveCopy(url);
+  assert.equal(response.status, 200);
+  assert.deepEqual(readdirSync(exportDirectory).sort(), ['.stmq-export-recent', 'stmq-export-user', (await response.json()).filename].sort());
+});
+
+test('a copy that would fill the recording disk is refused before it writes anything', async t => {
+  const { store, url, exportDirectory } = await fixture(t);
+  t.mock.method(fs, 'statfs', async () => ({ bsize: 4096, blocks: 1_000_000, bavail: 65_536 }));
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  for (const request of [() => saveCopy(url), () => fetch(url)]) {
+    const response = await request();
+    assert.equal(response.status, 503);
+    assert.match((await response.json()).error, /not enough free disk space/);
+  }
+  assert.deepEqual(readdirSync(exportDirectory), []);
+  store.setState('still-recording', true);
 });
 
 test('backup health reports only completed outer saves and distinguishes failure from cancellation', async t => {

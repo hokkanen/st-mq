@@ -2513,6 +2513,10 @@ A publication whose directory flush failed is never acknowledged as successful.
 The complete published file remains available for diagnosis and a later verified
 copy, including when saving from the dashboard; its power-loss durability is
 unconfirmed. Ordinary cancelled exports still clean their private staging files.
+A crash or power cut can leave such a staging directory behind; the next saved
+copy or download removes the ones older than a day. A copy is refused before it
+starts when the destination disk has less free space than the database, its WAL
+and a 256 MiB reserve, because a full disk would also stop live recording.
 Authorization revoked during an otherwise successful web publication still
 removes that unacknowledged export. No caller overwrites the live database.
 
