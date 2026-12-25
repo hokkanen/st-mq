@@ -110,3 +110,27 @@ and transfers alone do not establish runtime readiness or physical behavior.
 Neither script promotes or hands over. If Linux was the original master, first
 use ordinary handover to make it a synchronized slave, then follow this sequence
 and restore your chosen final roles explicitly.
+
+## Change the app version
+
+`deploy:linux` installs any clean committed descendant, whatever its version.
+`deploy:ha` cannot change the version: it refuses a checkout whose version
+differs from the installed app. Home Assistant gets a new version, such as 1.0.0
+after 0.9.5, only through its own update of the published branch. The steps
+below assume that the release changes no database schema or learning algorithm;
+otherwise follow that release's upgrade procedure.
+
+1. Publish the qualified release commit on `main`.
+2. Make Linux master and HA a synchronized slave. Home Assistant's update stops
+   and restarts the app without checking its role.
+3. Create a Home Assistant backup that includes the st-mq app. It stops the app
+   while it runs. This is the way back, because a version cannot be lowered there.
+4. In **Settings → Apps**, check for updates, then update st-mq. Versions listed
+   in `breaking_versions` are never installed automatically. The new image is
+   built before the app stops. Wait until HA is a synchronized slave again.
+5. Hand over to HA, then run `npm run deploy:linux` from the release commit.
+6. Hand back to Linux if you want it as master.
+
+`deploy:ha` works again once both versions match. To go back, restore the backup
+on HA while it is slave. On Linux, commit a revert of the release and deploy it,
+since `deploy:linux` refuses a commit that does not descend from the installed one.
