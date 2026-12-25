@@ -5,7 +5,7 @@ export function createRuntimeLogger({ level = 'info', wall = Date.now,
     (['warn', 'error'].includes(severity) ? console.error : console.log)(JSON.stringify(row)),
 } = {}) {
   const repeats = new Map(), intervalMs = 60_000, limit = 128;
-  const keyFields = ['event', 'reason', 'source', 'attemptedEvent', 'operation', 'stage', 'route', 'location', 'sqliteCode'];
+  const keyFields = ['event', 'reason', 'source', 'attemptedEvent', 'operation', 'stage', 'route', 'location', 'errorCategory', 'sqliteCode'];
   const setLevel = value => {
     if (!['info', 'debug'].includes(value)) throw new Error('Log detail must be info or debug.');
     level = value;

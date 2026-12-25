@@ -1,7 +1,7 @@
+import { errorCause } from '../app/error-cause.js';
 import { runtimeLog } from '../app/runtime-log.js';
 import { createEquipmentCapture } from './equipment.js';
-import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import mqtt from 'mqtt';
 import { gateMqttPublications } from '../control/mqtt-publication-gate.js';
 import { heatingErrorCode, heatingErrorMessage } from '../control/mqtt.js';
@@ -24,30 +24,7 @@ import { retainStorageWithdrawal } from './storage-withdrawal.js';
 
 export { decodeMqttTemperature } from './mqtt-temperature.js';
 
-const sourceRoot = fileURLToPath(new URL('../', import.meta.url));
-const observationErrorCodes = new Map([
-  ['STORAGE_WRITE_CANCELLED', 'write_cancelled'], ['STORAGE_WRITE_STALE', 'write_stale'],
-  ['STORAGE_QUEUE_FULL', 'write_queue_full'],
-]);
-function observationFailure(cause) {
-  const sqliteCode = Number.isSafeInteger(cause?.errcode) ? cause.errcode : null;
-  const errorCategory = observationErrorCodes.get(cause?.code)
-    ?? (sqliteCode !== null ? [5, 6].includes(sqliteCode & 255) ? 'database_busy' : 'database_error'
-      : cause instanceof TypeError ? 'type_error' : cause instanceof RangeError ? 'range_error'
-        : cause instanceof ReferenceError ? 'reference_error' : cause instanceof SyntaxError ? 'syntax_error'
-          : cause === undefined ? 'observation_rejected' : 'observation_error');
-  // Only a current repository source file and numeric line/column survive.
-  // Error messages, function names, external paths and arbitrary error codes
-  // may contain installation data and must never enter the recorded event.
-  const location = typeof cause?.stack === 'string' ? cause.stack.split('\n').slice(1).flatMap(line => {
-    if (!/^\s+at /.test(line)) return [];
-    const path = line.match(/(?:\(|\s)(?:file:\/\/)?(\/[^()\n]+\.js:\d+:\d+)\)?$/)?.[1];
-    const relative = path?.startsWith(sourceRoot) ? path.slice(sourceRoot.length) : null;
-    return relative && /^[a-zA-Z0-9_/-]+\.js:\d+:\d+$/.test(relative)
-      && existsSync(path.replace(/:\d+:\d+$/, '')) ? [`src/${relative}`] : [];
-  })[0] : null;
-  return { errorCategory, ...(location ? { location } : {}) };
-}
+const observationFailure = cause => errorCause(cause, cause === undefined ? 'observation_rejected' : 'observation_error');
 
 // A failed save refuses device commands until the same reading is saved again.
 // Periodic readings do that by themselves. Change-only ones might take days.

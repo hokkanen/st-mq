@@ -12,13 +12,15 @@ const until = async (t, predicate) => {
   while (!predicate()) await delay(10, undefined, { signal: t.signal });
 };
 
-function assertControllerErrorReports(reports) {
+function assertControllerErrorReports(reports, errorCategory = 'controller_error') {
   assert.equal(reports.length, 1);
   const { time, level, ...event } = reports[0];
   assert.equal(level, 'error');
   assert.equal(typeof time, 'string');
   assert.equal(new Date(time).toISOString(), time, 'Runtime log timestamps use canonical UTC');
-  assert.deepEqual(event, { event: 'controller-error', reason: 'controller-tick-failed', eventStored: false });
+  const { location, ...rest } = event;
+  assert.deepEqual(rest, { event: 'controller-error', reason: 'controller-tick-failed', errorCategory, eventStored: false });
+  assert.match(location ?? 'src/unknown.js:1:1', /^src\/[a-z/-]+\.js:\d+:\d+$/);
   assert.doesNotMatch(JSON.stringify(reports), /synthetic-sensitive/);
 }
 
@@ -104,7 +106,9 @@ test('stored controller errors retain a fixed reason without exposing exception 
   now += 59_999; app.engine.onTemporaryChange();
   await until(t, () => attempts > 1 && app.store.events().some(event => event.type === 'controller-error'));
   const stored = app.store.events().find(event => event.type === 'controller-error');
-  assert.deepEqual(stored.payload, { reason: 'controller-tick-failed' });
+  const { location, ...payload } = stored.payload;
+  assert.deepEqual(payload, { reason: 'controller-tick-failed', errorCategory: 'controller_error' });
+  assert.match(location, /^src\/[a-z/-]+\.js:\d+:\d+$/, 'The event names a place in the source, without a private path');
   assert.doesNotMatch(JSON.stringify(app.store.events()), /synthetic-sensitive/);
   for (const token of [admin, family]) {
     const response = await fetch(`http://127.0.0.1:${app.server.address().port}/api/events`, {
@@ -158,10 +162,10 @@ for (const boundary of ['shutdown', 'revocation']) test(`scheduled lifecycle can
   finally { saved.close(); }
 });
 
-for (const [name, error, shutdown] of [
-  ['a real storage failure during shutdown', { code: 'ERR_SQLITE_ERROR', errcode: 10 }, true],
-  ['an uncertain committed outcome during shutdown', { code: 'STORAGE_WRITE_CANCELLED', committed: true }, true],
-  ['an unexpected cancellation in the current runtime', { code: 'STORAGE_WRITE_CANCELLED' }, false],
+for (const [name, error, shutdown, category] of [
+  ['a real storage failure during shutdown', { code: 'ERR_SQLITE_ERROR', errcode: 10 }, true, 'database_error'],
+  ['an uncertain committed outcome during shutdown', { code: 'STORAGE_WRITE_CANCELLED', committed: true }, true, 'write_cancelled'],
+  ['an unexpected cancellation in the current runtime', { code: 'STORAGE_WRITE_CANCELLED' }, false, 'write_cancelled'],
 ]) test(`scheduled error reporting retains ${name}`, { timeout: 10_000 }, async t => {
   const directory = mkdtempSync(join(tmpdir(), 'stmq-tick-error-boundary-'));
   let now = Date.parse('2026-09-08T12:00:00Z'), release, enter;
@@ -176,6 +180,6 @@ for (const [name, error, shutdown] of [
   const stopping = shutdown ? app.close() : Promise.resolve();
   release(); await stopping;
   await until(t, () => reports.length > 0);
-  assertControllerErrorReports(reports);
+  assertControllerErrorReports(reports, category);
   assert.doesNotMatch(JSON.stringify(reports), /synthetic-sensitive/);
 });

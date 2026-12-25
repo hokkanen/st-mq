@@ -1,3 +1,4 @@
+import { createCauseLimit, errorCause } from './app/error-cause.js';
 import { runtimeLog } from './app/runtime-log.js';
 import { startupFailureDiagnostic } from './pairing/manager.js';
 import { weatherAcquisitionIdentity } from './acquisition/weather-identity.js';
@@ -81,17 +82,19 @@ export async function start({ config = loadConfig(), readConfig = configurationR
   let finishStartup, closePending = null, runtimeStopPending = null;
   const startupSettled = new Promise(resolve => { finishStartup = resolve; });
   const abortStartup = () => { void close().catch(() => { process.exitCode = 1; }); };
+  const admitControllerError = createCauseLimit();
   function reportControllerError(error) {
     store.writeHealth.failure(error);
     const databaseBusy = error?.code === 'ERR_SQLITE_ERROR' && [5, 6].includes(error.errcode & 0xff);
-    if (!databaseBusy) {
-      void store.runWrite(() => store.event('controller-error', { reason: 'controller-tick-failed' }, clock()))
+    const cause = errorCause(error, 'controller_error'), stored = databaseBusy ? null : admitControllerError(cause);
+    if (stored) {
+      void store.runWrite(() => store.event('controller-error', { reason: 'controller-tick-failed', ...stored }, clock()))
         .catch(() => {});
     }
     // A failed write cannot reliably report itself with another database write.
     // Keep stderr useful without exposing arbitrary errors or private payloads.
     runtimeLog.error({ event: 'controller-error',
-      reason: databaseBusy ? 'database-busy' : 'controller-tick-failed', eventStored: false });
+      reason: databaseBusy ? 'database-busy' : 'controller-tick-failed', ...cause, eventStored: false });
   }
   function close({ restore = true, preserveWebAccess = false } = {}) {
     if (closePending) return closePending;

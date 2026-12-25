@@ -35,6 +35,9 @@ These are omitted log calls, not a count of physical failures. Producer-specific
 limits, including replica-read and MQTT event limits, remain separate. Buckets
 and counters are bounded; counts beyond 65,535 set `suppressedRepeatsClipped`.
 Source/receipt/commit fields retain their original clocks independently of `time`.
+A failed controller update also names its cause: `errorCategory` and, when known,
+the `location` in the ST-MQ source, never the error text. The event log stores
+the same cause at most once an hour, with `omittedRepeats` counting the others.
 Credentials, raw frames and installation identities are excluded from these
 application summaries. Logging failure cannot change controller decisions.
 
