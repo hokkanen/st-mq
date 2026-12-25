@@ -106,18 +106,34 @@ test('repeated writer deaths stop after three attempts and keep the fence', asyn
   const last = app.engine, recover = t.mock.method(store, '_recoverWriter', () => assert.fail('A fourth attempt started'));
   await kill(store);
   const headers = config.token ? { Authorization: `Bearer ${config.token}` } : {};
-  let reload, status;
+  const get = async path => (await fetch(`http://127.0.0.1:${app.server.address().port}${path}`, { headers })).json();
+  // A controller that never completed its first update has no status to show;
+  // the same reason then replaces it.
+  let reason, status;
   const deadline = performance.now() + 15_000;
   do {
     assert.ok(performance.now() < deadline, 'The final fence was not reported');
-    const response = await fetch(`http://127.0.0.1:${app.server.address().port}/api/status`, { headers });
-    status = await response.json(); reload = status.settingsReload;
-  } while (reload?.available !== false || reload.busy);
-  assert.equal(status.recordingHealth.recording.writer.state, 'unavailable');
-  assert.match(reload.reason, /could not be recovered.*restart the application/);
+    status = await get('/api/status');
+    reason = status.settingsReload?.available === false && !status.settingsReload.busy ? status.settingsReload.reason : status.error;
+  } while (!/could not be recovered.*restart the application/.test(reason));
+  assert.equal((await get('/api/recording-health')).recording.writer.state, 'unavailable');
   assert.equal(recover.mock.callCount(), 0);
   assert.equal(app.engine, last); assert.equal(last.suspended, true); assert.equal(store.canDispatch(), false);
   await assert.rejects(store.runWrite(() => assert.fail('A fenced save ran')), { code: 'STORAGE_WRITER_FAILED' });
+});
+
+test('a rebuilt controller without a first update still reports why control stopped', async t => {
+  const { app, store, config } = await setup(t, { storageRecoveryWaitsMs: [1] }), old = app.engine;
+  t.mock.method(Object.getPrototypeOf(old), 'update', async () => { await kill(store); throw Object.assign(new Error('Writer lost'), { code: 'STORAGE_WRITER_FAILED' }); });
+  await kill(store);
+  await until(() => app.engine !== old && store.writerFailed, 'The second loss was not noticed');
+  assert.equal(app.engine.latestStatus ?? app.engine.committedStatus ?? null, null);
+  const headers = config.token ? { Authorization: `Bearer ${config.token}` } : {}, deadline = performance.now() + 10_000;
+  let error;
+  do {
+    assert.ok(performance.now() < deadline, `Unexplained reply: ${error}`);
+    ({ error } = await (await fetch(`http://127.0.0.1:${app.server.address().port}/api/status`, { headers })).json());
+  } while (!/could not be recovered.*restart the application/.test(error));
 });
 
 test('a failed replacement is retried and then succeeds', async t => {

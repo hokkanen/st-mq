@@ -357,7 +357,10 @@ export async function start({ config = loadConfig(), readConfig = configurationR
     available: !closed && typeof readConfig === 'function' && runtimeUsable && canControl(),
     stopping: closed,
     busy: Boolean(reloadPending) || starting,
-    unavailable: closed || !runtimeUsable && !reloadPending && !store.writerFailed && canControl(),
+    // With the writer lost, the last complete status stays readable. A rebuilt
+    // controller that never completed one can only report this reason.
+    unavailable: closed || !runtimeUsable && !reloadPending && canControl()
+      && !(store.writerFailed && (engine.latestStatus ?? engine.committedStatus)),
     configuration: config.configuration ?? { environment: config.addon ? 'home-assistant' : 'ubuntu' },
     access: webAccess?.status(),
     result: configurationResult,
