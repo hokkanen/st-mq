@@ -131,7 +131,8 @@ export function decodeFmiForecast(xml, { fetchedAt, coordinates } = {}) {
     if (coordinates && distanceKm(coordinates, location) > 10) throw new Error('FMI forecast location mismatch');
     const period = typed(observation.phenomenonTime, 'TimePeriod', observations.references);
     const from = instantMs(period?.beginPosition), to = instantMs(period?.endPosition);
-    if (from > to || from < fetchedAt - HOUR || to > fetchedAt + 72 * HOUR) throw new Error('Invalid FMI forecast horizon');
+    // A request sent just before a full hour is answered just after it.
+    if (from > to || from < fetchedAt - HOUR - MINUTE || to > fetchedAt + 72 * HOUR) throw new Error('Invalid FMI forecast horizon');
     const values = readings(observation, 73, from, to, parameter === 'radiationglobal'
       ? { minimum: 0, maximum: 2000, label: 'global radiation' } : {});
     if (values.some(([start]) => start % HOUR !== 0)) throw new Error('Expected hourly FMI forecast points');
@@ -180,7 +181,7 @@ export function decodeFmiObservation(xml, { fetchedAt, coordinates } = {}) {
     const station = position(observation), distance = distanceKm(coordinates, station);
     if (station.codeSpace !== 'http://xml.fmi.fi/namespace/stationcode/fmisid' || !/^\d+$/.test(station.id ?? ''))
       throw new Error('Missing FMI observation station identifier');
-    const values = readings(observation, 13, fetchedAt - 2 * HOUR, fetchedAt + MINUTE);
+    const values = readings(observation, 13, fetchedAt - 2 * HOUR - MINUTE, fetchedAt + MINUTE);
     const latest = values.filter(([at, value]) => value !== null && at <= fetchedAt && fetchedAt - at <= 30 * MINUTE).at(-1);
     if (!latest || distance > 50) continue;
     candidates.push({ distance, observation: { source: 'fmi', device: `fmisid:${station.id}`,

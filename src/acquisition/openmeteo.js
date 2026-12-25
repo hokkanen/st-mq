@@ -28,7 +28,7 @@ export function decodeOpenMeteo(body, { fetchedAt, coordinates } = {}) {
     || !Array.isArray(radiation) || radiation.length !== times.length) throw new Error('Invalid Open-Meteo forecast arrays');
   for (let i = 0; i < times.length; i++) {
     const start = times[i] * 1000;
-    if (!Number.isSafeInteger(times[i]) || start % HOUR !== 0 || start < fetchedAt - HOUR
+    if (!Number.isSafeInteger(times[i]) || start % HOUR !== 0 || start < fetchedAt - HOUR - MINUTE
       || start > fetchedAt + 49 * HOUR || (i && times[i] <= times[i - 1])) throw new Error('Invalid Open-Meteo forecast horizon');
     if (temperatures[i] !== null && !validValue(temperatures[i], -90, 65)) throw new Error('Invalid Open-Meteo forecast temperature');
     if (radiation[i] !== null && !validValue(radiation[i], 0, 2000)) throw new Error('Invalid Open-Meteo solar radiation');

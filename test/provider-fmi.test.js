@@ -144,3 +144,11 @@ test('FMI rejects conflicting or invalid radiation metadata without inventing va
     xml.replace('<wml2:value>450', '<wml2:value>-1'),
     xml.replace('<wml2:value>450', '<wml2:value>2001')]) assert.throws(() => decodeFmiForecast(bad, options));
 });
+
+test('a response that arrives just after a full hour keeps the primary source', () => {
+  const forecast = decodeFmiForecast(forecastXml, { ...options, fetchedAt: Date.parse('2026-09-07T07:00:05Z') });
+  assert.equal(new Date(forecast.forecast[0].start).toISOString(), '2026-09-07T08:00:00.000Z');
+  assert.throws(() => decodeFmiForecast(forecastXml, { ...options, fetchedAt: Date.parse('2026-09-07T07:02:00Z') }), /horizon/);
+  const boundary = observationXml.replace('2026-09-07T06:00:00Z', '2026-09-07T04:20:00Z');
+  assert.equal(decodeFmiObservation(boundary, { ...options, fetchedAt: at + 5000 })[0].source, 'fmi');
+});

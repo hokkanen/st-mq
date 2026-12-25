@@ -161,3 +161,8 @@ test('HTTP completion clocks are distinct from request start and still reject tr
   await assert.rejects(fetchOpenMeteoCurrent({ connections, now: at, clock: () => now,
     http: { json: async () => current } }), /acquisition failed/);
 });
+
+test('an Open-Meteo response that arrives just after a full hour stays usable', () => {
+  const start = body.hourly.time[0] * 1000;
+  assert.equal(decodeOpenMeteo(body, { ...options, fetchedAt: start + HOUR + 5000 }).forecast[0].start, start + HOUR);
+});
