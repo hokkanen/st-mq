@@ -18,7 +18,7 @@ export function recordingSourceLabel(row = {}) {
   if (row.source === 'voltage-estimate') {
     const provenance = row.voltage;
     if (!validVoltageProvenance(provenance)) return 'Source unknown';
-    const labels = { 1: 'Easee · OCPP', 2: 'Easee · Cloud', 4: 'Equalizer · Easee Cloud', 8: 'Simulation' };
+    const labels = { 1: 'Easee · OCPP', 2: 'Easee · Cloud', 4: 'Equalizer · Easee cloud', 8: 'Simulation' };
     return labels[provenance.input];
   }
   if (row.source !== 'easee') return null;

@@ -12,9 +12,9 @@ const descriptions = {
   dhwr_request: 'Timed hot-water circulation request; not confirmed pump operation or water flow.',
   spot_price: 'Market electricity price, excluding VAT and other charges.',
   all_in_price: 'Calculated electricity price with the applicable historical tariff; inspect points for assumed prices.',
-  heat_pump_power: 'Reconstructed whole heat-pump electricity estimate, including auxiliary heating.',
+  heat_pump_power: 'Reconstructed whole heat-pump electricity estimate, including the electric heater.',
   learning_profit: 'Saved rolling assessment of completed space-heating cycles after recovery; hot-water service excluded.',
-  learning_aux_profit: 'Saved rolling assessment of space-heating cycles with auxiliary recovery.',
+  learning_aux_profit: 'Saved rolling assessment of space-heating cycles with electric-heater recovery.',
   learning_recovery_error: 'Saved rolling mean absolute recovery-cost prediction error; lower is better.',
   learning_indoor_temperature: 'Learned normal indoor reference, not a thermostat command.',
   solar_radiation: 'Latest valid weather estimate known at each historical time; not a solar sensor reading or a later revised forecast.',
@@ -80,11 +80,11 @@ export function explorerActivityTrack(key) {
           : key === 'garage_frost_available' ? [[0, 'Unavailable', 'alert'], [1, 'Available', color]]
             : key === 'garage_external_enabled' ? [[0, 'Disabled', 'muted'], [1, 'Enabled', color]]
     : ['controller_phase', 'model_controller_phase'].includes(key)
-          ? [[0, 'Normal', 'reference'], [1, 'Preheat', 'firewood'], [2, 'Reduction', 'heatOff'], [3, 'Recovery', 'learning']]
-          : key === 'model_valve_override' ? [[0, 'Normal GPIO output mode', 'reference'], [1, 'GPIO override confirmed', color],
-            [2, 'Partial GPIO override', 'alert'], [3, 'Unconfirmed GPIO override', 'muted', 'unknown']]
+          ? [[0, 'Normal', 'reference'], [1, 'Preheat', 'firewood'], [2, 'Reduced heating', 'heatOff'], [3, 'Recovery', 'learning']]
+          : key === 'model_valve_override' ? [[0, 'Normal floor output', 'reference'], [1, 'Floor circuits opened together', color],
+            [2, 'Some floor circuits opened', 'alert'], [3, 'Floor output unconfirmed', 'muted', 'unknown']]
             : key === 'operating_mode' ? [[0, 'Off', 'muted'], [1, 'Auto', 'indoor'], [2, 'Compressor only', 'outdoor'],
-              [3, 'Auxiliary only', 'auxiliary'], [4, 'Hot water only', 'compressorDhw']]
+              [3, 'Electric heater only', 'auxiliary'], [4, 'Hot water only', 'compressorDhw']]
               : key === 'caravan_dehumidifier_state' ? Object.entries(CARAVAN_DEHUMIDIFIER_STATES).map(([value, label]) =>
                 [Number(value), label, ['muted', 'garageFront', 'garage', 'alert'][Number(value)]])
                 : key.includes('door') ? [[0, 'Closed', 'muted'], [1, 'Open', color]]

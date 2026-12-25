@@ -84,7 +84,7 @@ test('current imported model inputs use saved segment values and source labels w
   assert.deepEqual(average.series.model_indoor_temperature.map(row => [row.y, row.inputSource]), [[20, 'Imported history']]);
 });
 
-test('the default Average indoor is the saved model input and missing sensors cannot change average membership', t => {
+test('the default Indoor average is the saved model input and missing sensors cannot change average membership', t => {
   const store = new Store(':memory:'); t.after(() => store.close());
   for (const [signal, value] of [['indoor_temperature', 23], ['downstairs_temperature', 20],
     ['bedroom_temperature', 19], ['garage_temperature', 12]])
@@ -100,7 +100,7 @@ test('the default Average indoor is the saved model input and missing sensors ca
     assert.deepEqual(chart.series.model_indoor_temperature.map(row => [row.x, row.y]),
       [[start + 15 * MINUTE, 20.25], [start + 30 * MINUTE, null]]);
     const average = historyDatasets(chart.series, CHART_VIEW_BY_KEY.power).find(row => row.key === 'model_indoor_temperature');
-    assert.equal(average.label, 'Average indoor');
+    assert.equal(average.label, 'Indoor average');
     assert.equal(average.yAxisID, 'right');
     assert.equal(average.borderColor, '#81ca99');
     assert.deepEqual(historySeriesAt(chart).model_indoor_temperature, chart.series.model_indoor_temperature,
@@ -109,7 +109,7 @@ test('the default Average indoor is the saved model input and missing sensors ca
   }
 });
 
-test('a narrow zoom keeps the Average indoor segment between saved endpoints and preserves missing windows', t => {
+test('a narrow zoom keeps the Indoor average segment between saved endpoints and preserves missing windows', t => {
   const store = new Store(':memory:'); t.after(() => store.close());
   put(store, start + 15 * MINUTE, sample(0, 15, [segment(0, 15)], { indoorC: 20 }), 'mqtt');
   put(store, start + 30 * MINUTE, sample(15, 30, [segment(15, 30)], { indoorC: 23 }), 'mqtt');
@@ -219,7 +219,7 @@ test('temperature context cannot hide unavailable selected values while delibera
   assert.equal(availability(), '');
   preferences.model_compressor_duty = false;
   assert.equal(availability(), '', 'A deliberately temperature-only view remains available');
-  assert.equal(historyStateLabel('model_controller_phase', 2), 'Tariff reduction');
+  assert.equal(historyStateLabel('model_controller_phase', 2), 'Reduced heating');
   assert.equal(historyStateLabel('operating_mode', 2), 'Compressor only');
 });
 
@@ -261,8 +261,8 @@ test('combined thermal input and actual valve modes preserve saved treatment evi
   assert(result.series.model_hydronic_heat.some(row => row.y === 0));
   assert(result.series.model_hydronic_heat.filter(row => row.x >= start + 15 * MINUTE).every(row => row.y === null));
   for (const value of [1, 2, 3]) assert(result.series.model_valve_override.some(row => row.y === value));
-  assert.equal(historyStateLabel('model_valve_override', 1), 'Pooled GPIO override confirmed');
-  assert.equal(historyStateLabel('model_valve_override', 2), 'Partial GPIO override');
-  assert.equal(historyStateLabel('model_valve_override', 3), 'Unconfirmed GPIO override');
+  assert.equal(historyStateLabel('model_valve_override', 1), 'Floor circuits opened together');
+  assert.equal(historyStateLabel('model_valve_override', 2), 'Some floor circuits opened');
+  assert.equal(historyStateLabel('model_valve_override', 3), 'Floor output unconfirmed');
   assert.doesNotMatch(JSON.stringify(result), /private-treatment/);
 });

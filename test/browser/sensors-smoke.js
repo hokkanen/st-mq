@@ -113,7 +113,7 @@ try {
   assert.equal(await evaluate("document.querySelector('#home-heat-pump-details > summary #sensor-change-details') === null"), true,
     'The compact Home overview has no sensor maintenance controls');
   assert.equal(await evaluate("document.getElementById('sensor-change-details').closest('[data-model-input]')?.dataset.modelInput"),
-    'model_indoor_temperature', 'Sensor changes belong to the Average indoor model input');
+    'model_indoor_temperature', 'Sensor changes belong to the Indoor average model input');
   assert.equal(await evaluate("document.querySelectorAll('#outdoor-sensor-change-details').length"), 1);
   assert.equal(await evaluate("document.getElementById('outdoor-sensor-change-details').closest('[data-model-input]')?.dataset.modelInput"),
     'model_outdoor_temperature', 'Outdoor sensor changes have their own model input fold');
@@ -148,7 +148,7 @@ try {
   assert.equal(await evaluate("document.querySelector('[data-provider=main-temperatures] .provider-heading > strong').textContent"),
     'Main temperatures & Weather');
   assert.equal(await evaluate("document.querySelectorAll('#chart-legend [data-chart-key=\"model_indoor_temperature\"]').length"), 1);
-  assert.equal(await evaluate("document.querySelector('#chart-legend [data-chart-key=\"model_indoor_temperature\"]').textContent"), 'Average indoor');
+  assert.equal(await evaluate("document.querySelector('#chart-legend [data-chart-key=\"model_indoor_temperature\"]').textContent"), 'Indoor average');
   for (const signal of ['indoor_temperature', 'downstairs_temperature', 'bedroom_temperature']) {
     assert.equal(await evaluate(`document.querySelector('#chart-legend [data-chart-key="${signal}"]') === null`), true);
   }
@@ -161,7 +161,7 @@ try {
       && document.getElementById('history').dataset.view === '${key}'`);
   };
   assert.equal(await evaluate("document.querySelector('#chart-legend [data-axis=right] [data-chart-key=garage_temperature]').textContent"), 'Garage rear');
-  assert.equal(await evaluate("document.querySelector('#chart-legend [data-axis=right] [data-chart-key=model_indoor_temperature]').textContent"), 'Average indoor');
+  assert.equal(await evaluate("document.querySelector('#chart-legend [data-axis=right] [data-chart-key=model_indoor_temperature]').textContent"), 'Indoor average');
   await chooseView('temperatures');
   for (const signal of ['indoor_temperature', 'bedroom_temperature', 'downstairs_temperature', 'garage_temperature', 'garage_temperature_2']) {
     assert.equal(await evaluate(`document.querySelectorAll('#chart-legend [data-axis=right] [data-chart-key="${signal}"]').length`), 1,
@@ -202,7 +202,7 @@ try {
   await evaluate("document.getElementById('theme-toggle').click()");
   await evaluate(`document.querySelectorAll('${sensorParents}').forEach(fold => { fold.open = true; })`);
   assert.equal(await evaluate("document.getElementById('sensor-change-submit').checkVisibility()"), false,
-    'Viewing the Average indoor explanation leaves the maintenance form collapsed');
+    'Viewing the Indoor average explanation leaves the maintenance form collapsed');
   assert.equal(await evaluate("document.querySelector('#sensor-change-details > summary').checkVisibility()"), true);
   await evaluate("document.querySelector('#sensor-change-details > summary').focus()");
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13,
@@ -251,7 +251,7 @@ try {
   const historicalReadings = () => ['indoor_temperature', 'downstairs_temperature', 'bedroom_temperature', 'outdoor_temperature']
     .map(signal => app.store.observations({ signal, from: now - 8 * 3600_000, to: now - 1, limit: 5000 }));
   const originalReadings = historicalReadings();
-  await confirmClick('#sensor-change-submit', false, /the normal-temperature reference are kept/);
+  await confirmClick('#sensor-change-submit', false, /the Normal reference are kept/);
   assert.equal((await fetch(`${base}/api/sensor-changes`).then(response => response.json())).events.length, 0,
     'Cancelling the confirmation does not record a sensor change');
   assert.equal(await evaluate('globalThis.sensorSmokeSavedRequest === undefined'), true);
@@ -289,7 +289,7 @@ try {
       return { id: node.id, left: box.left - parent.left, right: parent.right - box.right, width: box.width };
     })`);
     assert.ok(controls.every(control => control.left >= 0 && control.right >= 0 && control.width >= 100),
-      `Nested sensor controls stay usable inside Average indoor at ${width}px`);
+      `Nested sensor controls stay usable inside Indoor average at ${width}px`);
     writeFileSync(`var/sensor-change-${width}.png`, Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   }
   // A lost response keeps the original request id. Reload must reveal the nested retry control.
@@ -338,7 +338,7 @@ try {
   assert.deepEqual(historicalReadings(), originalReadings, 'Recording and reverting leave historical raw temperatures intact');
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ result: 'sensor-ui-smoke-passed', checks: ['room cards removed', 'raw room readings retained', 'weighted indoor average',
-    'one Average indoor chart legend', 'Garage rear stays on the right axis across views', 'current chart view picker replaces retired axis controls', 'rooms and both Garage probes on one temperature scale',
+    'one Indoor average chart legend', 'Garage rear stays on the right axis across views', 'current chart view picker replaces retired axis controls', 'rooms and both Garage probes on one temperature scale',
     'MQTT temperature source', 'distinct room colours in both themes', 'average and outdoor preserve colours',
     'separate indoor and outdoor sensor maintenance folds', 'unchanged closed Home and Data card heights', 'keyboard disclosure access',
     'configured sensor choices and reason labels', 'selection, focus and open state survive status refresh', 'real sensor-change API submission',

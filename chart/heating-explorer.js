@@ -1,4 +1,4 @@
-import { heatingReasonText } from './heating-reasons.js';
+import { heatingReasonText } from '../src/domain/heating-reasons.js';
 import { homePlannedChange } from './heating-plan.js';
 import { isReadOnlyReplica } from './replica-status.js';
 import { confirmAction } from './confirmation.js';
@@ -22,7 +22,7 @@ const money = value => {
   return `${value < 0 && Number(amount) > 0 ? '−' : ''}€${amount}`;
 };
 const atTime = value => Number.isFinite(value) ? timeFormat.format(value) : 'Time unavailable';
-const phaseName = phase => ({ normal: 'Normal heating', preheat: 'Preheat', reduction: 'Reduction', recovery: 'Recovery', hold: 'Normal heating' })[phase] ?? 'Heating';
+const phaseName = phase => ({ normal: 'Normal heating', preheat: 'Preheat', reduction: 'Reduced heating', recovery: 'Recovery', hold: 'Normal heating' })[phase] ?? 'Heating';
 const humanize = value => String(value ?? '').replace(/[-_]/g, ' ');
 const reasonsText = reasons => (reasons ?? []).map(heatingReasonText).join(' · ');
 const sentence = text => !text ? '' : /[.!?]$/.test(text) ? text : `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
@@ -204,8 +204,8 @@ export function heatingApprovalText(result) {
     `The reviewed limits apply only to this cycle${result.application?.expiresAt ? ` and expire by ${atTime(result.application.expiresAt)}` : ''}.`,
     Number.isFinite(benefit) ? `Estimated ${extraCost(benefit) ? 'extra cost' : 'saving'} against Normal heating: ${money(Math.abs(benefit))}.` : '',
     Number.isFinite(scenario.outcomes?.maxIndoorDropC) ? `Largest predicted drop below the Normal reference: ${decimal(scenario.outcomes.maxIndoorDropC)} °C.` : '',
-    scenario.trial ? `Learning trial: modeled cost exposure ${money(scenario.trialExposureCents)}${Number.isFinite(allowance) ? `, within the ${learning.allowanceBasis === 'reviewed-one-cycle' ? 'reviewed one-cycle' : 'captured automatic'} ${money(allowance)} experiment allowance` : '; the captured allowance is unavailable'}. This is not a bill guarantee.` : '',
-    typeof result.limits?.learningTrials === 'boolean' ? `Learning trials are ${result.limits.learningTrials ? 'enabled' : 'disabled'} for this reviewed cycle; saved automatic permission is unchanged.` : '',
+    scenario.trial ? `Learning trial: modeled extra cost ${money(scenario.trialExposureCents)}${Number.isFinite(allowance) ? `, within the ${learning.allowanceBasis === 'reviewed-one-cycle' ? 'one-cycle' : 'captured automatic'} trial allowance of ${money(allowance)}` : '; the captured trial allowance is unavailable'}. This is not a bill guarantee.` : '',
+    typeof result.limits?.learningTrials === 'boolean' ? `Learning trials are ${result.limits.learningTrials ? 'enabled' : 'disabled'} for this approved cycle; saved automatic permission is unchanged.` : '',
     'Approval authorizes this one cycle even if Home automation is paused or disabled. Your saved choices and configured defaults stay unchanged.',
     'The controller rechecks current conditions and temperature limits, and may shorten or cancel the cycle. Independent manual actions and native protection remain active.',
   ].filter(Boolean).join(' ');
@@ -322,10 +322,10 @@ const awaitingConfirmation = current => current?.phase === 'recovery' && current
 export function heatingPlanOverview(result) {
   const current = result?.current ?? {};
   if (!heatingCycleDescription(current)) return { headline: 'No preheat or reduction is planned. Heating follows Normal demand.' };
-  const { schedule } = current, first = schedule.preheatEnd > schedule.preheatStart ? 'Preheat' : 'Reduction';
+  const { schedule } = current, first = schedule.preheatEnd > schedule.preheatStart ? 'Preheat' : 'Reduced heating';
   return { headline: awaitingConfirmation(current) ? `The withheld heat was repaid by ${atTime(current.total.recovery.at)}. Heating is back to Normal; a new cycle can start once the controller confirms the recovery.`
     : current.phase === 'recovery' ? `The reduction ended at ${atTime(schedule.reductionEnd)}. Recovery to Normal heating is under way.`
-    : current.inProgress && current.phase === 'preheat' ? `Preheat is under way. Reduction follows at ${atTime(schedule.reductionStart)}.`
+    : current.inProgress && current.phase === 'preheat' ? `Preheat is under way. Reduced heating follows at ${atTime(schedule.reductionStart)}.`
       : current.inProgress ? `Reduction is under way until ${atTime(schedule.reductionEnd)}.`
         : `${first} starts ${atTime(current.treatmentStartAt ?? Math.min(schedule.preheatStart, schedule.reductionStart))}. Normal heating until then.` };
 }
@@ -438,7 +438,7 @@ export function heatingTrialDetails(result) {
         : outcome.basis === 'unassessed-thermal-input-gap'
           ? 'Recovery met the limits using conservative stored-heat bounds. Gaps in equipment observations leave savings unassessed.'
         : outcome.basis === 'unassessed-stored-heat-not-settled'
-          ? 'Room temperature recovered, but modelled stored heat had not settled within 12 hours. Savings remain unassessed.'
+          ? 'Room temperature recovered, but modeled stored heat had not settled within 12 hours. Savings remain unassessed.'
         : 'A savings assessment is unavailable. Recorded operation alone does not establish savings.'
       : active ? 'Available after the cycle and recovery, if recorded evidence is sufficient.'
         : trial.cycleStatus === 'active'
@@ -547,7 +547,7 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
       const timing = element('time', Number.isFinite(phase.start) ? `${atTime(phase.start)}${Number.isFinite(phase.end) ? ` – ${sameDate ? clockFormat.format(phase.end) : atTime(phase.end)}` : openEnd}` : 'No scheduled change');
       if (Number.isFinite(phase.start)) timing.dateTime = new Date(phase.start).toISOString();
       const description = phase.phase === 'recovery' ? `Normal settings return and withheld heat is repaid; not continuous extra heating. ${reached ? 'The heat has been repaid.' : Number.isFinite(phase.end) ? 'The end is a forecast.'
-        : phase.completion === 'measured' ? 'Ends when measurements confirm Normal indoor temperature and stored heat.'
+        : phase.completion === 'measured' ? 'Ends when measurements confirm the Normal reference and stored heat.'
           : phase.completion === 'beyond-forecast' ? `Not complete before the forecast ends${Number.isFinite(summary?.evaluationEndAt) ? ` at ${atTime(summary.evaluationEndAt)}` : ''}.`
             : 'A completion estimate is unavailable.'}`
         : phase.phase === 'reduction' ? 'Reduced space-heating demand; protection and required services remain.'
@@ -918,10 +918,10 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
     const automaticPermission = result.learningContext?.automaticEnabled;
     $('heating-explorer-learning-context').textContent = [
       typeof automaticPermission === 'boolean' ? `Automatic trial permission: ${automaticPermission ? 'enabled' : 'disabled'}.` : 'Captured automatic trial permission is unavailable.',
-      Number.isFinite(contextBudget) ? `Captured allowance available for a new automatic trial: ${money(contextBudget)}.` : 'Captured automatic allowance is unavailable.',
+      Number.isFinite(contextBudget) ? `Captured trial allowance available for a new automatic trial: ${money(contextBudget)}.` : 'Captured automatic trial allowance is unavailable.',
       Number.isFinite(capturedLimit) ? `Automatic per-cycle limit: ${money(capturedLimit)}.` : '',
       state.limits.learningTrials !== true ? 'These values are retained but are not used while trials are disabled.'
-        : budgetEdited ? 'The edited budget supplies a separate allowance for this reviewed cycle.' : 'An unchanged budget retains the captured automatic allowance.',
+        : budgetEdited ? 'The edited trial allowance applies only to this cycle if approved.' : 'An unchanged value keeps the captured automatic trial allowance.',
     ].filter(Boolean).join(' ');
     $('heating-explorer-snapshot').textContent = `${state.stale ? 'Plan capture needs refreshing' : 'Plan captured'} · ${atTime(result.snapshotAt)} · Europe/Helsinki`;
     $('heating-explorer-calculate').disabled = busy;
@@ -931,7 +931,7 @@ export function createHeatingExplorerPanel({ document, request, afterMutation = 
     $('heating-explorer-dirty').hidden = !state.dirty || !result.previewId;
     const context = [status?.input === 'simulated' ? 'Simulated installation: all conditions and outcomes are synthetic.' : '',
       status?.automation?.home?.enabled === false ? 'Automatic control is paused. Heating can continue. Exploring does not enable automatic control.' : '',
-      result.indoorInput?.estimated ? `The captured indoor average includes an estimate for one unavailable room, retaining its configured weight.${Number.isFinite(result.indoorInput.uncertaintyC) ? ` Its starting uncertainty allowance is ±${decimal(result.indoorInput.uncertaintyC)} °C.` : ' Its uncertainty allowance is unavailable.'} This estimate adds no learning evidence.` : '',
+      result.indoorInput?.estimated ? `The captured indoor average includes an estimate for one or two unavailable rooms, which keep their configured weights.${Number.isFinite(result.indoorInput.uncertaintyC) ? ` Its starting uncertainty is ±${decimal(result.indoorInput.uncertaintyC)} °C.` : ' Its uncertainty is unavailable.'} The uncertainty does not tighten the comfort limits, and the estimate adds no learning evidence.` : '',
       state.stale ? 'Conditions may have changed. Refresh before comparing or applying; this preview keeps its original inputs.' : ''].filter(Boolean).join(' ');
     setText('heating-explorer-context', context); $('heating-explorer-context').hidden = !context;
     const admin = status?.webAccess?.role === 'admin';

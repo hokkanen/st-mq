@@ -306,7 +306,7 @@ export function createRecordingHealth({ getConfig = () => ({}), clock = Date.now
       lastFailureAt: writes?.lastFailureAt ?? null, errorCode: writes?.errorCode ?? null };
     if (readOnly || store?.readOnly || current?.input === 'offline' || engine?.config?.input === 'offline') {
       recordingRun = null; recordingScopeSeen = true;
-      return { ...base, history: null, state: 'read-only', detail: 'This computer is showing recorded history. Live recording health must be checked on the active master.' };
+      return { ...base, history: null, state: 'read-only', detail: 'This computer is showing recorded history. Live recording health must be checked on the master computer.' };
     }
     base.writer = storage?.writer ?? writerStatus(store, writes);
     base.runtimeTiming = runtimeTimingStatus(engine);

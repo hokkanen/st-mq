@@ -17,7 +17,7 @@ paused. Live input and each feature's control permission are separate choices.
   preheat/reduction/recovery assessment, manual controls and durable restoration
   of owned heat-pump settings.
 - Garage heating: persistent Normal/Away targets, native pump controls and
-  independent device-local frost protection through the CN105 controller and
+  independent device-freeze protection through the CN105 controller and
   protection sender. Garage has no learned heat model or economic scheduler.
 - EV charging: coordinated Easee and Shelly EVSE schedules, per-connection
   controls, BMW/Tesla vehicle evidence and recorded session reports. Native

@@ -113,7 +113,7 @@ test('Home decision summaries distinguish trial budgets, configured ceilings and
     maxPreheatHours: 2, maxReductionHours: 4, maxAwayReductionHours: 12, maxUnobservedReductionHours: 0.5,
   } }, decision: { plan: { economics: { lowerBenefitCents: 45, hurdleCents: 38 } } } };
   const values = homePolicyValues(status);
-  assert.match(values.trialBudget, /€0.25 per trial and €1 per day.*remaining budget/);
+  assert.match(values.trialBudget, /€0.25 per trial and €1 per day.*remaining allowance/);
   assert.match(values.durations, /preheat 2 h; reduction 4 h at home or 12 h away.*0.5 h.*can shorten/);
   assert.match(values.benefit, /€0.45 conservative space-heating benefit.*€0.38 required benefit.*estimates/);
   const trial = structuredClone(status);
@@ -144,9 +144,9 @@ test('partly estimated indoor display never changes the measured average or room
 
 test('reference summary distinguishes bootstrap, weather-inferred evidence and verified references', () => {
   const status = reference => ({ learning: { adaptive: { comfortReference: reference } } });
-  assert.equal(homeReferenceSummary(status({ provisional: true, confidence: 'observed-heating-baseline' })), 'Provisional normal temperature');
-  assert.equal(homeReferenceSummary(status({ provisional: false, confidence: 'provisional-heating-demand-baseline' })), 'Provisional normal temperature');
-  assert.equal(homeReferenceSummary(status({ provisional: false, confidence: 'observed-heating-baseline' })), 'Learned normal temperature');
+  assert.equal(homeReferenceSummary(status({ provisional: true, confidence: 'observed-heating-baseline' })), 'Provisional Normal reference');
+  assert.equal(homeReferenceSummary(status({ provisional: false, confidence: 'provisional-heating-demand-baseline' })), 'Provisional Normal reference');
+  assert.equal(homeReferenceSummary(status({ provisional: false, confidence: 'observed-heating-baseline' })), 'Learned Normal reference');
   assert.equal(homeReferenceSummary({ learning: { adaptive: { comfortLearning: { status: 'heating-demand-unavailable' } } } }), 'Waiting for heating demand');
 });
 

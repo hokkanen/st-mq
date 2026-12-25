@@ -2,12 +2,12 @@ import { databaseErrorDetails } from '../storage/database-errors.js';
 
 const messages = Object.freeze({
   recovery_state_invalid: 'Saved recovery state is invalid. Preserve this database and use a fresh current database.',
-  recovery_active_required: 'Open history recovery on the active recording computer. This computer cannot write to the current database.',
+  recovery_active_required: 'Open history recovery on the master computer. This computer cannot write to the current database.',
   recovery_busy: 'A history or paired-computer operation is already running. Wait for it to finish, then reload results.',
   recovery_backups_unavailable: 'Saved backups could not be listed. Check the export folder and access permissions, then reload results.',
   recovery_storage_not_ready: 'Recovery working storage is unavailable. Check this computer’s storage and access permissions before retrying.',
-  recovery_stopped: 'The recovery service has stopped. Reopen history recovery on the active recording computer after startup completes.',
-  recovery_authority_changed: 'This computer’s permission to recover history changed. Reload results on the active recording computer before continuing.',
+  recovery_stopped: 'The recovery service has stopped. Reopen history recovery on the master computer after startup completes.',
+  recovery_authority_changed: 'This computer’s permission to recover history changed. Reload results on the master computer before continuing.',
   recovery_action_invalid: 'Choose a recovery action with a unique request ID.',
   recovery_verification_invalid: 'Choose whether to verify with a full snapshot.',
   recovery_fields_invalid: 'Unsupported recovery action fields.',
@@ -23,9 +23,9 @@ const messages = Object.freeze({
   recovery_revision_review_required: 'Review the recovery impact and confirm this change first.',
   recovery_upload_type: 'Upload a self-contained SQLite backup file.',
   recovery_upload_too_large: 'This backup exceeds the 8 GiB upload limit.',
-  recovery_upload_authority_changed: 'Upload permission changed before the backup was registered. Sign in on the active recording computer and reload results before uploading again.',
+  recovery_upload_authority_changed: 'Upload permission changed before the backup was registered. Sign in on the master computer and reload results before uploading again.',
   recovery_upload_timed_out: 'The backup upload exceeded its time limit. Reload results, then use a smaller backup or a faster connection before uploading again.',
-  recovery_upload_interrupted: 'The backup upload was interrupted before registration. Reload results on the active recording computer before uploading again.',
+  recovery_upload_interrupted: 'The backup upload was interrupted before registration. Reload results on the master computer before uploading again.',
   recovery_upload_storage_failed: 'The backup upload could not be stored.',
   recovery_upload_not_database: 'This file is not a SQLite database.',
   recovery_upload_not_snapshot: 'Use a self-contained SQLite backup created by Export database or a reset archive.',
@@ -47,7 +47,7 @@ const messages = Object.freeze({
   database_schema_invalid: 'The database structure does not match its declared schema. Use an intact current-schema backup or deliberately start with a fresh database.',
   database_algorithm_mismatch: 'This database uses a different learning algorithm. Its history is preserved. Use matching software to inspect it; recovery requires a supported database for this version.',
   database_state_incompatible: 'This database contains saved application state that this version cannot safely use. Its history is preserved. Use matching software to inspect it before choosing a supported recovery path.',
-  database_journal_invalid: 'The transaction journal or checkpoint could not be verified. Preserve the database and run full verification or choose an intact current-format backup.',
+  database_journal_invalid: 'The transaction journal or checkpoint could not be verified. Preserve the database and run a full database check or choose an intact current-format backup.',
   database_integrity_failed: 'This database failed its integrity checks and cannot be used safely. Keep its files intact and check storage or choose an intact verified backup.',
 });
 

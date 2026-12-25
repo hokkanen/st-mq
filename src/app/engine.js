@@ -863,11 +863,11 @@ export class Engine {
       || this.dispatchPending || this.executor.status().busy),
     reason: available ? 'Sends a real command to the configured MQTT broker.'
       : !this.canControl() ? 'This computer is read-only.'
-      : ['simulated', 'offline'].includes(this.config.input) ? 'Real MQTT tests are unavailable in simulation and offline mode.'
-        : 'Configure an MQTT broker to enable real device tests.',
+      : ['simulated', 'offline'].includes(this.config.input) ? 'Manual heating override is unavailable in simulation and offline mode.'
+        : 'Configure an MQTT broker to enable manual heating override.',
     preheatAvailable, preheatRoomBoostC: preheatAvailable ? roomBoostC : null,
     preheatTargetC: preheatAvailable && (native.normalRoomReady || Number.isFinite(ownedRoom)) ? request.roomSettingC : null, preheatReason: preheatAvailable ? null
-      : 'Preheating needs a fresh writable ROOM setting with room for the configured increase, or commissioned floor overrides.',
+      : 'Preheat needs a fresh writable ROOM setting with room for the configured increase, or commissioned floor overrides.',
     lastResult: this.store.getState(`heating-test:${this.config.input}`),
     lastResults: Object.fromEntries(['heating', 'circulation'].map(control =>
       [control, this.store.getState(`heating-test:${this.config.input}:${control}`)])),
@@ -922,7 +922,7 @@ export class Engine {
   }
   equipmentTestStatus() {
     return this.equipmentTests?.status() ?? { available: false, busy: false, active: null,
-      reason: 'Configure a controllable MQTT device to enable switch tests.' };
+      reason: 'Configure a controllable MQTT device to enable manual controls.' };
   }
   equipmentControlStatus() {
     return this.equipmentTests?.manualStatus() ?? { available: false, busy: false, lastResult: null,
@@ -945,7 +945,7 @@ export class Engine {
       || typeof input.scope !== 'string' || input.scope.length < 1 || input.scope.length > 128)
       throw new TypeError('Choose a floor circuit, a bounded override time and its current control scope.');
     if (!this.canControl() || !['mqtt', 'providers'].includes(this.config.input))
-      throw Object.assign(new Error('Floor controls require the active master and a live device connection.'), { statusCode: 409 });
+      throw Object.assign(new Error('Floor controls need the master computer and a live device connection.'), { statusCode: 409 });
     if (!this.floorOverride?.manual)
       throw Object.assign(new Error('Floor controls are unavailable. Check the floor controller connection.'), { statusCode: 409 });
     await this.floorOverride.manual({ ...input, now: this.clock() });
@@ -1076,7 +1076,7 @@ export class Engine {
     const capability = this.heatingTests();
     if (!capability.available) throw new Error(capability.reason);
     if (input.command === 'preheat' && !capability.preheatAvailable) throw new Error(capability.preheatReason);
-    if (this.heatingTestBusy) throw new Error('An MQTT test is already in progress.');
+    if (this.heatingTestBusy) throw new Error('A manual heating request is already in progress. Wait for its result.');
     if (this.automationChangePending) throw new Error('Wait for the current automation change to finish.');
     if (this.dispatchPending)
       throw new Error('Wait for the current heating transition to finish before selecting a manual override.');
@@ -2049,12 +2049,12 @@ export class Engine {
         }, { priority: 'control' });
       }).catch(error => this.runWrite(() => {
         const code = heatingErrorCode(error?.code);
-        const reason = code ? heatingErrorMessage(code) : 'Command or native-setting readback failed; restoration remains pending';
+        const reason = code ? heatingErrorMessage(code) : 'The command or setting was not confirmed; restoration remains pending';
         this.store.event('control-execution-failed',{input,phase:decision.phase,...(code ? { code } : {}),reason},this.clock());
         // A failed or unconfirmed command does not revoke accepted intent.
         // Native restoration/readback owns reconciliation before the next attempt.
         if (this.latestStatus?.now === now) this.latestStatus.execution = { status:'failed', sent:receivedSent, actual:null,
-          ...(code ? { code } : {}), reason: code ? reason : 'Command or readback failed; retrying restoration' };
+          ...(code ? { code } : {}), reason: code ? reason : 'The command was not confirmed; retrying restoration' };
       }, { priority: 'control' })).catch(error => {
         this.store.writeHealth.failure(error);
       }).finally(() => {
@@ -2098,7 +2098,7 @@ export class Engine {
         trials: { ...reportedTrialProgress, blockingReason: reportedTrialProgress.blockingReason ?? (decision.plan?.trial ? null : decision.reasons[0]),
           opportunity: decision.plan?.trialOpportunity ?? null },
         parameters:this.control,background:this.store.getState('learning:health')},
-      savings:{status:'estimated',explanation:'Completed-cycle differences use a modelled alternative. Daily chart timing benchmarks keep the observed energy fixed.'} };
+      savings:{status:'estimated',explanation:'Completed-cycle differences use a modeled alternative. Daily chart timing benchmarks keep the observed energy fixed.'} };
     if (this.learningStartupPending) this.store.afterCommit(() => {
       this.learningStartupPending = false; this.learningStartupError = null;
     });
@@ -2339,7 +2339,7 @@ export class Engine {
     const status = this.learningStartupError ? 'reconstruction-failed' : 'rebuilding';
     const reason = retained
       ? 'The heating model is rebuilding. The accepted cycle continues from its saved planning basis; new plans wait for the complete model.'
-      : 'The heating model is rebuilding from recorded inputs. New automatic heat optimisation waits for the complete model.';
+      : 'The heating model is rebuilding from recorded inputs. New automatic heat optimization waits for the complete model.';
     this.latestStatus = { now, input: this.config.input, environment: this.environment(),
       runtimeTiming: this.runtimeTiming?.() ?? null, automation: this.automationStatus(), settings: this.settings,
       heatingScenario: this.heatingExplorer.publicTrial(), observations, override, demoComfortTargetC: null,

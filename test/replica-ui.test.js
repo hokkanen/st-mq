@@ -174,7 +174,7 @@ test('a replica renders without Engine status and never presents copied active f
   assert.equal($('indoor').textContent, '21.3 °C');
   assert.equal($('outdoor').textContent, 'Unavailable');
   assert.match($('indoor-age').textContent, /^As of \d\d:\d\d$/);
-  assert.equal($('requested').textContent, 'Reduction');
+  assert.equal($('requested').textContent, 'Reduced heating');
   assert.equal($('requested-label').textContent, 'RECORDED REQUEST');
   assert.equal($('requested').dataset.state, 'muted');
   assert.match($('context').textContent, /as the master recorded it 1 minute ago, at \d\d:\d\d\. Its current state is not known here/);
@@ -328,7 +328,7 @@ test('fast role updates cannot present a stale promoted viewer as a ready master
   assert.equal(controls.hidden, false);
   renderReplicaStatus(document, { ...ready(), topology: 'pair', pair: { role: 'protected', canControl: false } });
   assert.equal($('instance-role').textContent, 'Pair · Protected');
-  assert.match($('connection').textContent, /HOME CONTROL DISABLED/);
+  assert.match($('connection').textContent, /Home control is off/);
   assert.match($('context').textContent, /Local history is protected/);
   assert.doesNotMatch($('context').textContent, /Recorded history from the primary/);
   assert.equal($('replica-notice').hidden, true);

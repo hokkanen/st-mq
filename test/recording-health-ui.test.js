@@ -30,7 +30,7 @@ test('recording counts explain expected standby evidence without calling it usab
     observedStreams: 2, usableStreams: 1, attentionStreams: 0, unknownStreams: 0, standbyStreams: 1, issues: [],
   } } }), undefined, now);
   assert.equal(view.recording.observed, '2'); assert.equal(view.recording.usable, '1'); assert.equal(view.recording.attention, '0');
-  assert.match(view.recording.coverage, /backup reading on standby/);
+  assert.match(view.recording.coverage, /unused backup reading/);
   assert.match(view.recording.coverage, /Backup checks/);
   assert.equal(view.recording.issues.length, 0);
 });
@@ -99,7 +99,7 @@ test('snapshot has local disk evidence and read-only recording without inferred 
   const view = recordingHealthView(health({ scope: 'snapshot', recording: { state: 'read-only', lastSourceCheckAt: now - 7 * 86400_000 } }), undefined, now);
   assert.equal(view.scope, 'On this server · Recorded snapshot');
   assert.match(view.recording.coverage, /recorded history.*not acquiring/);
-  assert.equal(view.recording.label, 'Read-only history');
+  assert.equal(view.recording.label, 'Read-only copy');
   assert.equal(view.disk.free, '60 GB');
   assert.equal(view.disk.fraction, .6);
   assert.deepEqual(view.attention, []);
@@ -152,7 +152,7 @@ test('backup catalog loads only for an expanded visible admin view and retains d
   assert.match(view.element('recording-backup-size').textContent, /1 copy listed.*2 kB/);
   const row = view.element('recording-backup-list').children[0];
   assert.match(row.children[2].textContent, /Export dated.*1 d ago/);
-  assert.match(row.children[3].textContent, /Verified during creation.*verification time not recorded.*No later check is available/);
+  assert.match(row.children[3].textContent, /Checked during creation.*time not recorded.*No later check is available/);
   fail = true; await view.panel.refreshCopies({ force: true, scan: true });
   assert.match(view.element('recording-backup-catalogStatus').textContent, /Could not refresh.*last successful list.*1 min ago/);
   assert.equal(view.element('recording-backup-list').children[0], row);
@@ -768,7 +768,7 @@ test('storage performance absence, zero samples, zero coverage and unsupported s
     assert.equal(view.available, false);
     assert.equal(view.activityTitle, 'Local activity');
     assert.equal(view.current, '');
-    assert.match(view.notice, scope === 'snapshot' ? /live controller.*memory.*not included.*snapshot/ : /not monitored.*history viewer/);
+    assert.match(view.notice, scope === 'snapshot' ? /memory of the master computer.*not included.*snapshot/ : /not monitored.*history viewer/);
   }
   assert.doesNotThrow(() => storagePerformanceView(health({ recording: { history: performanceHistory({ startedAt: Number.MAX_VALUE }) } }), 'day', { now }));
 });
@@ -1157,7 +1157,7 @@ test('an independent health refresh clears inventory when its source scope chang
   view.panel.inventory({ generatedAt: now, database: { adaptiveEstimatedBytes: 6e9 } });
   await view.panel.refresh();
   assert.equal(view.element('recording-growth-retained').textContent, 'Not checked');
-  assert.equal(view.element('recording-recording-state').textContent, 'Read-only history');
+  assert.equal(view.element('recording-recording-state').textContent, 'Read-only copy');
 });
 
 
@@ -1420,7 +1420,7 @@ test('one healthy logical item contains provider problems separately from curren
   assert.equal(card.children[2].textContent, '2 source issues need attention.');
   assert.equal(sourceToggle(card).textContent, 'Feed details · 2 issues');
   group.status = 'partial'; sources.impactCount = 1; update();
-  assert.equal(card.children[0].children[1].textContent, 'Limited');
+  assert.equal(card.children[0].children[1].textContent, 'Partly available');
   assert.equal(card.children[0].children[1].dataset.tone, 'warning');
   assert.equal(card.children[2].textContent, 'Required data is incomplete.');
   assert.equal(view.element('recording-recording-card').dataset.tone, 'warning');
@@ -1458,7 +1458,7 @@ test('a failed saved-copy recheck supersedes creation evidence and reaches colla
   view.panel.update({ recordingHealth: health(), webAccess: { role: 'admin' } }); view.expireIntro();
   await view.panel.refreshCopies({ force: true });
   const row = view.element('recording-backup-list').children[0];
-  assert.match(row.children[3].textContent, /Full check failed.*Verified during creation/);
+  assert.match(row.children[3].textContent, /Full check failed.*Checked during creation/);
   assert.doesNotMatch(row.children[3].textContent, /No later check is available/);
   assert.match(row.children[3].textContent, /schema does not match/);
   assert.equal(row.children[3].dataset.tone, 'warning');

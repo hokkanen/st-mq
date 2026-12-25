@@ -17,7 +17,7 @@ test('Home next change uses the chosen future schedule and skips zero-duration p
     detail: 'The controller rechecks the plan as conditions change.',
   });
   status.decision.plan.schedule.preheatStart = now + 2 * hour;
-  assert.equal(homePlannedChange(status).value, 'Reduce heating at 17:00');
+  assert.equal(homePlannedChange(status).value, 'Reduced heating at 17:00');
   status.decision.plan.trial = true;
   assert.match(homePlannedChange(status).detail, /bounded learning trial/);
 });
@@ -26,7 +26,7 @@ test('active Home phases expose their next transition without assigning a recove
   const status = scheduled();
   status.now += hour;
   status.decision.phase = 'preheat';
-  assert.equal(homePlannedChange(status).value, 'Reduce heating at 17:00');
+  assert.equal(homePlannedChange(status).value, 'Reduced heating at 17:00');
   status.now += hour;
   status.decision.phase = 'reduction';
   status.decision.expiresAt = now + 3 * hour;
@@ -71,7 +71,7 @@ test('an independently approved remaining cycle stays visible while Automatic is
   status.now += 1.5 * hour;
   status.decision.plan.schedule.preheatEnd = status.now;
   status.decision.plan.schedule.preheatStart = now + hour;
-  assert.equal(homePlannedChange(status).value, 'Reduce heating at 17:00', 'A gap does not hide the retained reduction');
+  assert.equal(homePlannedChange(status).value, 'Reduced heating at 17:00', 'A gap does not hide the retained reduction');
 });
 
 test('manual preheat end and automatic resume expose the earliest independent action', () => {

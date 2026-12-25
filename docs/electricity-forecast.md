@@ -156,19 +156,19 @@ Prices need not reach the later ready-by time when both plans can deliver the
 same required energy within the available priced horizon. The comparison labels
 incomplete coverage and explains that later prices may change the saving.
 
-**Allow one more day** is the separate affirmative action. It permits charging
+**Allow one extra day** is the separate affirmative action. It permits charging
 at any economical time before the later deadline; it does not request a 24-hour
 delay. The effective Ready by shows a red **+1 day** cue while the previous
 deadline is still ahead. At that checkpoint the cue disappears and the approved
 later deadline becomes the ordinary binding deadline. Only then can another
 day be authorized through a new comparison and explicit action. Grants cannot
-stack or renew automatically. **Cancel flexibility** before the checkpoint
+stack or renew automatically. **Cancel extra day** before the checkpoint
 restores the earlier deadline with best-effort charging if it is no longer
 achievable. An explicit Ready by edit replaces the grant.
 
 The shared dialog uses native keyboard/focus behavior, initially focuses Close
 and returns focus to its opener. Admin and family-password users have the full
-workflow: view and refresh, allow one more day and cancel an active allowance.
+workflow: view and refresh, allow one extra day and cancel an active allowance.
 The same equipment, physical-session, request and control checks apply. Read-only
 views can inspect available results but cannot approve or cancel an allowance.
 The temporary cue clears on a local checkpoint timer and tab visibility change;

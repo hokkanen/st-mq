@@ -6,11 +6,11 @@ test('flexibility report evidence distinguishes approval, cancellation, and cons
   const baseline = Date.parse('2026-10-09T03:00:00Z'), later = Date.parse('2026-10-10T03:00:00Z');
   const approval = { action: 'allow', normalReadyByAt: baseline, checkpointAt: baseline, effectiveReadyByAt: later };
   const approved = chargingPlanChanges([{ field: 'flexibility', before: null, after: approval }])[0];
-  assert.equal(approved.label, 'One-day flexibility'); assert.match(approved.after, /One extra day approved.*10 Oct.*marker until.*9 Oct/);
+  assert.equal(approved.label, 'One extra day'); assert.match(approved.after, /One extra day approved.*10 Oct.*marker until.*9 Oct/);
   const consumed = chargingPlanChanges([{ field: 'flexibility', before: approval, after: { action: 'consume', effectiveReadyByAt: later } }])[0];
   assert.match(consumed.after, /Approved deadline is now normal/); assert.doesNotMatch(consumed.after, /marker|approved.*extra day/i);
   const canceled = chargingPlanChanges([{ field: 'flexibility', before: approval, after: { action: 'cancel', effectiveReadyByAt: baseline } }])[0];
-  assert.match(canceled.after, /Allowance canceled.*9 Oct/);
+  assert.match(canceled.after, /Extra day cancelled.*9 Oct/);
 });
 
 test('shared identification observation wording does not identify the vehicle as BMW', () => {
@@ -139,7 +139,7 @@ test('native SYS incident details use ordinary report entries and include recove
     firmware: 'synthetic-fw', model: 'synthetic-model' }]);
   await f.open();
   const text = textOf(f.dialog);
-  assert.match(text, /SYS startup retry attempted/);
+  assert.match(text, /Charger system startup retry attempted/);
   assert.match(text, /Retry 2 of 3/);
   assert.match(text, /Scheduled charging/);
   assert.match(text, /Current setting 14 A/);
@@ -518,10 +518,10 @@ test('report facts distinguish a dashboard Pause from a retained native instruct
     automaticEnabled: true, reasonCode: 'session-pause', scheduleState: 'unknown', manual: true, pending: true,
   } };
   let facts = Object.fromEntries(chargingReportFacts(report));
-  assert.match(facts['Control at last assessment'], /Automatic charging on · Paused here until unplugging/);
+  assert.match(facts['Control at last assessment'], /Automatic charging on · Paused until unplugging/);
   assert.match(facts['Control at last assessment'], /Charger instruction unconfirmed/);
   assert.doesNotMatch(facts['Control at last assessment'], /Schedule state unknown|Manual charger instruction/);
-  assert.equal(facts['Planning reason'], 'Paused here until unplugging');
+  assert.equal(facts['Planning reason'], 'Paused until unplugging');
   report.current.reasonCode = 'manual-stop';
   facts = Object.fromEntries(chargingReportFacts(report));
   assert.match(facts['Control at last assessment'], /Manual charger instruction has priority/);

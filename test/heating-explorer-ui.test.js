@@ -470,10 +470,10 @@ test('unknown uncertainty breaks the chart allowance without becoming zero certa
 });
 
 
-test('cycle approval explains paid trials, modeled exposure and its separate control authority',()=>{
+test('cycle approval explains paid trials, modeled extra cost and its separate control authority',()=>{
   const text=heatingApprovalText({controls:[{key:'maxTrialCostCents',value:150}],learningContext:{allowanceBasis:'reviewed-one-cycle'},scenario:{trial:true,
     total:{available:true,savingCents:-25},trialExposureCents:40,outcomes:{maxIndoorDropC:1.25}}});
-  assert.match(text,/extra cost.*€0.25/);assert.match(text,/exposure €0.40.*€1.50/);
+  assert.match(text,/extra cost.*€0.25/);assert.match(text,/modeled extra cost €0.40.*€1.50/);
   assert.match(text,/drop below the Normal reference: 1.25 °C/);assert.match(text,/even if Home automation is paused or disabled/);
   assert.match(text,/saved choices and configured defaults stay unchanged/);
 });

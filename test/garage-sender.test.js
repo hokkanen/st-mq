@@ -138,7 +138,7 @@ test('missing confirmation retries once with an unused challenge, then stops unt
   for (let index = 0; index < 10; index++) { f.receive(); await f.sender.reconcile(); }
   assert.equal(f.publications.length, 2);
   assert.equal(f.sender.status().configuration.status, 'mismatch');
-  assert.match(f.sender.status().configuration.reason, /Apply configuration to retry/);
+  assert.match(f.sender.status().configuration.reason, /Apply the reviewed configuration to retry/);
   f.sender.setConnected(false); f.sender.setConnected(true); f.receive({ bootId: 'new-boot' });
   assert.equal(f.publications.length, 2, 'Broker and sender restarts cannot restart an exhausted retry loop');
 });

@@ -272,7 +272,7 @@ test('guide target confirmation remains isolated even when an explicit ordinary 
     assert.ok(tests.status().runs[0].findings.some(row => row.code === 'vehicle-limit-differs-from-preparation'));
     const action = { id: run.id, association: run.association, sessionId: charger.request.sessionId,
       targetRevision: tests.status().runs[0].target.revision, nativeTargetSoc: 90 };
-    assert.throws(() => tests.confirmTarget({ ...action, targetRevision: 99 }, f.view), /session changed/);
+    assert.throws(() => tests.confirmTarget({ ...action, targetRevision: 99 }, f.view), /(session|connection) changed/);
     assert.throws(() => tests.confirmTarget({ ...action, revision: charger.request.revision }, f.view), /Invalid physical charging test action/);
     charger.request.revision += 5;
     const before = structuredClone(f.view);
@@ -628,7 +628,7 @@ test('later schedule suggestions and confirmation use ordinary remaining energy 
     f.plan(charger, START + 9 * HOUR); tests.update(f.view);
     const suggested = tests.status().runs[0].recommendation;
     assert.equal(suggested.state, 'available', `${vehicleId} ${basis}: ${suggested.message}`);
-    assert.match(suggested.message, /current session/);
+    assert.match(suggested.message, /for this connection/);
     assert.equal(suggested.startAt, START + 9 * HOUR + 15 * MINUTE);
     const action = { id: run.id, association: run.association, sessionId: charger.request.sessionId };
     tests.confirmSchedule({ ...action, startAt: suggested.startAt }, f.view);
@@ -678,7 +678,7 @@ test('applicable production required energy works without a progress object and 
     remainingGridKwh: 0, basis: { source: 'recorded-charger-energy', status: 'tracking' } };
   charger.requiredGridKwh = 0; tests.update(f.view);
   assert.equal(tests.status().runs[0].recommendation.readinessRisk, false);
-  assert.match(tests.status().runs[0].recommendation.message, /estimates no charging remains/);
+  assert.match(tests.status().runs[0].recommendation.message, /No charging is estimated to remain on this connection/);
   assert.equal(tests.status().runs[0].milestones.completion, undefined);
   assert.throws(() => tests.confirmSchedule({ id: run.id, association: run.association,
     sessionId: charger.request.sessionId, startAt: START + 9 * HOUR + 15 * MINUTE }, f.view), /Wait for observed vehicle completion/);

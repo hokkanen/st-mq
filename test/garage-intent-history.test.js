@@ -26,7 +26,7 @@ test('saved Normal and Away cover later days without reports, preserve clocks an
   assert(!JSON.stringify(result).includes('a'.repeat(64)), 'Physical identities stay private');
   const text = historyTooltipLabel({dataset:{key:'garage_away_mode',label:'Selection',unit:'state'},
     raw:result.series.garage_away_mode[0],parsed:{x:start+2*DAY,y:0}});
-  assert.match(text,/identity-bound intent; not device readback/);
+  assert.match(text,/identity-bound intent; not a device report/);
   assert.match(text,/selected/);
 });
 

@@ -11,12 +11,12 @@ const finite = Number.isFinite;
 const LIMITS = Object.freeze({
   maxReductionHours: { label: 'Maximum reduction', min: .25, max: 46, step: .25, unit: 'h' },
   maxAwayReductionHours: { label: 'Maximum reduction while away', min: .25, max: 46, step: .25, unit: 'h' },
-  maxUnobservedReductionHours: { label: 'Reduction limit without pump telemetry', min: .25, max: 46, step: .25, unit: 'h' },
+  maxUnobservedReductionHours: { label: 'Reduction limit without heat-pump control', min: .25, max: 46, step: .25, unit: 'h' },
   maxDropC: { label: 'Allowed average temperature drop', min: 0, max: 35, step: .25, unit: '°C' },
   maxRiseC: { label: 'Allowed average temperature rise', min: .25, max: 35, step: .25, unit: '°C' },
   maxPreheatHours: { label: 'Maximum preheat', min: .25, max: 24, step: .25, unit: 'h' },
   preheatRoomBoostC: { label: 'ROOM setting increase', min: 1, max: 5, step: 1, unit: '°C', integer: true },
-  maxTrialCostCents: { label: 'One-cycle experiment budget', min: 0, max: 1_000_000_000, step: 1, unit: 'cents' },
+  maxTrialCostCents: { label: 'One-cycle trial allowance', min: 0, max: 1_000_000_000, step: 1, unit: 'cents' },
   minimumHomeBenefitCents: { label: 'Minimum estimated saving', min: -1_000_000_000, max: 1_000_000_000, step: 1, unit: 'cents' },
   homeDiscomfortCentsPerDegreeSquaredHour:{label:'Temperature deviation penalty',min:0,max:1_000_000_000,step:1,unit:'c/°C²h'},
   cycleStartCostCents:{label:'Cycle start penalty',min:0,max:1_000_000_000,step:1,unit:'cents'},
@@ -27,19 +27,19 @@ const LIMITS = Object.freeze({
 const CONTROL_DETAILS = Object.freeze({
   savingsStrategy:{help:'Chooses how much of the best eligible conservative saving, net of the temperature deviation and duration penalties, to retain: Gentle 60%, Balanced 80%, More savings 100%. Among qualifying cycles, the planner prefers the lowest temperature deviation penalty, then the shortest combined preheat and reduction. Monetary settings and temperature limits are independent of this choice. The percentages are relative to the best eligible cycle, not a promised reduction in your heating bill.'},
   maxReductionHours:{help:'The longest reduction the planner may choose while the home is occupied, in hours. It may choose a shorter reduction or none. The normal-temperature limits and forecast coverage still apply; this is a ceiling, not a requested duration.'},
-  maxAwayReductionHours:{help:'The longest reduction the planner may choose while the home is away, in hours. Native frost protection remains active. A cycle must leave enough time for normal heating to restore the occupied limits by the declared return, also when prices are not yet known that far ahead.'},
+  maxAwayReductionHours:{help:'The longest reduction the planner may choose while the home is away, in hours. The heat pump’s own freeze protection remains active. A cycle must leave enough time for normal heating to restore the occupied limits by the declared return, also when prices are not yet known that far ahead.'},
   maxDropC:{help:'The largest permitted drop of the weighted indoor average below its normal reference, in °C. For example, a 21 °C reference and 1.0 °C drop give a 20 °C lower boundary. The predicted temperature must stay above it, also if the house loses heat faster than estimated; during a reduction, fresh measurements end the reduction before its predicted path would cross. Zero permits no predicted drop below the reference.'},
   maxRiseC:{help:'The largest permitted rise of the weighted indoor average above its normal reference, in °C. For example, a 21 °C reference and 1.5 °C rise give a 22.5 °C upper boundary. The planner also checks delayed warming after preheat; fresh measurements end preheat before its predicted path would cross.'},
   maxPreheatHours:{help:'The longest preheat before a reduction, in hours. Preheat stores warmth ahead of expensive electricity. The planner chooses whether and how long to preheat while checking the temperature rise, recovery and complete-cycle cost.'},
   preheatRoomBoostC:{help:'The maximum increase of the heat pump’s native ROOM setting during preheat. This setting shifts the heating curve; it does not request the same increase in indoor temperature. The model assumes roughly 3 °C more heating-water temperature per 1 °C ROOM increase. Native limits may require a smaller increase; the separate allowed indoor rise still applies.'},
-  maxUnobservedReductionHours:{advanced:true,help:'An additional reduction ceiling for a cycle planned while current native heat-pump telemetry is unavailable. For example, 0.5 h means at most 30 minutes; a shorter ordinary reduction limit still applies. With native telemetry available, only the ordinary reduction ceiling applies. An accepted cycle keeps its schedule if telemetry is lost later. This is separate from model training or startup. Actual command capability and restoration remain required.'},
-  maxTrialCostCents:{advanced:true,help:'The estimated cost-exposure budget for one manually reviewed learning cycle, in cents: 150 cents is €1.50. It covers modeled extra cost and a better saving opportunity the experiment might displace. Leaving this value unchanged retains the automatic per-cycle limit and remaining daily allowance. Changing it supplies a separate reviewed one-cycle allowance; it does not enable trials. Zero permits only trials with no modeled extra cost or displaced saving. It is an estimate, not a guarantee of the final bill.'},
+  maxUnobservedReductionHours:{advanced:true,help:'An additional reduction ceiling for a cycle planned while fresh heat-pump settings are unavailable or changing them is disabled. For example, 0.5 h means at most 30 minutes; a shorter ordinary reduction limit still applies. With fresh settings that can be changed, only the ordinary reduction ceiling applies. An accepted cycle keeps its schedule if the readings are lost later. This is separate from model training or startup. Actual command capability and restoration remain required.'},
+  maxTrialCostCents:{advanced:true,help:'The largest estimated extra cost allowed for one approved learning cycle, in cents: 150 cents is €1.50. It covers modeled extra cost and a better saving opportunity the trial might displace. Leaving this value unchanged retains the automatic per-cycle limit and remaining daily allowance. Changing it sets a separate trial allowance for the one approved cycle; it does not enable trials. Zero permits only trials with no modeled extra cost or displaced saving. It is an estimate, not a guarantee of the final bill.'},
   minimumHomeBenefitCents:{advanced:true,help:'The minimum conservative estimated saving required to start a cycle, in cents, before adding the other penalties. Zero requires a positive saving after those penalties. A negative value explicitly permits estimated extra cost. Full preheat, reduction, recovery and remaining heat debt are included in the electricity-cost comparison.'},
   homeDiscomfortCentsPerDegreeSquaredHour:{advanced:true,help:'An economic penalty for extra indoor-temperature deviation compared with Normal heating, within the permitted limits. Hot and cold deviations from the normal reference are squared and integrated over time, then compared with Normal heating. If Normal stays at the reference, a 1 °C deviation for 2 h gives 2 °C²h; a 2 °C deviation for 1 h gives 4 °C²h. Multiply by this rate in cents. Zero removes this penalty while keeping the temperature limits.'},
   cycleStartCostCents:{advanced:true,help:'An extra economic hurdle for starting a new cycle, in cents. For example, 10 cents requires the estimated saving to cover an extra 10 cents before starting. Zero adds no start penalty. This is a planning preference, not an electricity charge, and is not charged again when continuing the same cycle.'},
-  cycleHourCostCents:{advanced:true,help:'An extra economic penalty per additional preheat and reduction hour, in cents per hour. For example, 5 c/h over 3 extra hours adds a 15-cent hurdle. Recovery hours are not counted by this penalty; recovery electricity is already included in energy cost. Zero removes this duration penalty.'},
+  cycleHourCostCents:{advanced:true,help:'An extra economic penalty per additional hour from the start of preheat to the end of the reduction, in cents per hour. For example, 5 c/h over 3 extra hours adds a 15-cent hurdle. Recovery hours are not counted by this penalty; recovery electricity is already included in energy cost. Zero removes this duration penalty.'},
   economicUncertaintyFloorCents:{advanced:true,help:'A minimum deduction from nominal estimated savings, in cents. The planner uses the greater of this amount and the deduction indicated by its paired physical stress cases. For example, 10 cents means deducting at least 10 cents, not adding 10 cents to an existing larger deduction. Zero adds no minimum; the stress checks still apply.'},
-  learningPriorityPriceCents:{advanced:true,help:'The current all-in electricity price at or below which learning gets greater priority, in cents per kWh. At 15 c/kWh, the planner is more willing to spend its experiment budget on useful information. This is not a trial price ceiling. Budget, temperature and equipment checks still apply. Trials are compared with the selected savings plan, and estimated displaced saving counts against the experiment budget. A trial with lower predicted benefit must finish its modeled recovery before the selected expensive-price plan starts.'},
+  learningPriorityPriceCents:{advanced:true,help:'The current all-in electricity price at or below which learning gets greater priority, in cents per kWh. At 15 c/kWh, the planner is more willing to spend its trial allowance on useful information. This is not a trial price ceiling. Trial allowance, temperature and equipment checks still apply. Trials are compared with the selected savings plan, and estimated displaced saving counts against the trial allowance. A trial with lower predicted benefit must finish its modeled recovery before the selected expensive-price plan starts.'},
   learningTrials: { advanced: true, help: 'Allow learning trials in this preview and any explicitly approved cycle. The initial choice follows automatic trial permission. Changing this checkbox does not change saved settings or grant a new budget. Leaving the budget unchanged retains the captured automatic allowance; changing it supplies a separate reviewed allowance for this one cycle. Equipment, temperature and evidence checks remain required.' },
 });
 
@@ -292,7 +292,7 @@ function constraints(input, decision, evidence, selected) {
   };
   const referenceSource = finite(referenceC) && Object.hasOwn(referenceDescriptions, input.normalReferenceSource)
     ? input.normalReferenceSource : null;
-  result.unshift({ key: 'normalReference', label: 'Normal temperature reference', kind: 'evidence',
+  result.unshift({ key: 'normalReference', label: 'Normal reference', kind: 'evidence',
     status: referenceSource ? `reference-${referenceSource}` : 'unknown', value: referenceC, unit: '°C',
     detail: `${referenceSource ? referenceDescriptions[referenceSource] : finite(referenceC)
       ? 'The reference value is available, but its origin is unavailable in this capture.' : 'A normal-temperature reference is unavailable.'} The allowed occupied drop and rise remain separate.` });
@@ -321,7 +321,7 @@ function constraints(input, decision, evidence, selected) {
   const prerequisites = {
     'missing-or-stale-indoor': { label: 'Indoor temperature evidence', kind: 'evidence',
       detail: 'Usable indoor observations are unavailable. Editing limits supplies no new temperature readings.' },
-    'awaiting-normal-temperature-reference': { label: 'Normal temperature reference', kind: 'evidence',
+    'awaiting-normal-temperature-reference': { label: 'Normal reference', kind: 'evidence',
       detail: 'A usable Normal reference is needed. Editing limits does not establish measured Normal heating evidence.' },
     'awaiting-fireplace-response-evidence': { label: 'Fireplace response evidence', kind: 'evidence',
       detail: 'The required fireplace response evidence is unavailable. Scenario calculations add no observed evidence.' },
@@ -330,7 +330,7 @@ function constraints(input, decision, evidence, selected) {
     'trial-comfort-or-forecast-limited': { label: 'Learning trial limits and forecast', kind: 'policy',
       detail: 'The evaluated trials do not fit this scenario’s temperature limits or available forecast. You can explore other limits; calculations supply no new forecast data.' },
     'trial-incremental-cost-exceeds-allowance': { label: 'Learning trial allowance', kind: 'economic',
-      detail: 'The evaluated trials exceed this scenario’s available experiment allowance. An explicitly edited experiment budget supplies a separate allowance for a reviewed cycle; trial permission and equipment readiness remain required.' },
+      detail: 'The evaluated trials exceed this scenario’s available trial allowance. An edited trial allowance applies only to the one approved cycle; trial permission and equipment readiness remain required.' },
   };
   for (const reason of decision.reasons) if (Object.hasOwn(prerequisites, reason)) result.push({ key: reason,
     ...prerequisites[reason], status: 'blocking', value: null, unit: null });
@@ -491,7 +491,7 @@ export function exploreHeatingPlan(input, overrides = {}, options = {}) {
     computation: { plannerRuns, maxAutomaticProbeRuns: 3 },
     limitations: [
       'All figures are estimates on a frozen snapshot. Simulations do not operate equipment, change configuration or teach the model.',
-      'Cycle totals run from the start of the cycle to the end of recovery: recorded operation so far, then the forecast. Normal heating is modelled over the same period, also for the recorded part. A cycle that would follow a finished reduction has its own total.',
+      'Cycle totals run from the start of the cycle to the end of recovery: recorded operation so far, then the forecast. Normal heating is modeled over the same period, also for the recorded part. A cycle that would follow a finished reduction has its own total.',
       'Recorded electricity is estimated from equipment activity and rated power. It covers space heating; hot water and the rest of the house are excluded.',
       'Temperature bounds and adverse physical scenarios are engineering uncertainty allowances, not calibrated statistical confidence intervals.',
       'Comfort uses the configured weighted indoor average; individual room temperatures do not impose separate limits.',

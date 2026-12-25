@@ -1,6 +1,6 @@
 # MQTT equipment
 
-Equipment is inside **Home → Sensors & Equipment** and **Garage → Sensors & More
+Equipment is inside **Home → Sensors & equipment** and **Garage → Sensors &
 equipment**, with manual controls and live feedback in each fold. Garage's charger
 cards sit separately below its heating summary. Each device
 has one explicit connection string. ST-MQ does not guess protocols, search the LAN,

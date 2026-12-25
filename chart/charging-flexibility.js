@@ -120,7 +120,7 @@ export function createChargingFlexibility({ document, request, save, formatTime 
     priceDetails = make('details', '', 'charging-flexibility-price-details', 'charging-flexibility-price-details');
     priceDetails.append(make('summary', 'Prices, forecasts & estimates'),
       make('p', 'Published prices always take precedence. Fresh forecasts fill unpublished times when enabled. Both plans include spot price, margin, electricity tax, transfer and VAT. Only this charger’s deadline changes; both chargers are planned together.'),
-      make('p', 'For both plans, each forecast-priced kWh carries a 2 c/kWh uncertainty allowance when choosing periods. This planning margin is not an electricity charge and is excluded from the displayed costs and savings. Published prices carry no allowance. For a new allowance, the earlier plan remains available: later periods are chosen only when the combined result improves after uncertainty without increasing this charger’s or the combined cash cost. Later choices for the other charger can change how savings are shared; refreshing an active allowance compares the current plan with canceling it. Prices, periods and savings may change as new data arrives.'));
+      make('p', 'For both plans, each forecast-priced kWh carries a 2 c/kWh uncertainty allowance when choosing periods. This planning margin is not an electricity charge and is excluded from the displayed costs and savings. Published prices carry no allowance. For a new allowance, the earlier plan remains available: later periods are chosen only when the combined result improves after uncertainty without increasing this charger’s or the combined cash cost. Later choices for the other charger can change how savings are shared; refreshing an active allowance compares the current plan with cancelling it. Prices, periods and savings may change as new data arrives.'));
     riskAllowances = make('p', '', 'charging-flexibility-detail', 'charging-flexibility-risk-allowances');
     priceDetails.append(riskAllowances,
       make('p', 'Costs cover only the energy still needed to reach the target, including charging losses. Already delivered energy is unchanged. Proposed periods are estimates, not confirmed charger schedules. “Onward” has no planned stop. Charging time excludes pauses.'));
@@ -130,7 +130,7 @@ export function createChargingFlexibility({ document, request, save, formatTime 
     refresh = make('button', 'Refresh comparison', 'secondary-button', 'charging-flexibility-refresh'); refresh.type = 'button';
     const actions = make('div', '', 'confirmation-actions');
     back = make('button', 'Close', 'secondary-button', 'charging-flexibility-close'); back.type = 'button';
-    apply = make('button', 'Allow one more day', '', 'charging-flexibility-apply'); apply.type = 'button'; apply.setAttribute('data-write-control', '');
+    apply = make('button', 'Allow one extra day', '', 'charging-flexibility-apply'); apply.type = 'button'; apply.setAttribute('data-write-control', '');
     actions.append(back, apply); dialog.append(title, description, comparisonRows, savingValue, combined, uncertainty, priceBasis, priceDetails, snapshotTime, note, message, refresh, actions);
     document.body.append(dialog);
     bind(back, 'click', close);
@@ -190,9 +190,9 @@ export function createChargingFlexibility({ document, request, save, formatTime 
     const comparing = loading || state?.comparisonPending === true;
     const active = view.active;
     const displayedActive = snapshot?.active;
-    title.textContent = `${snapshot?.label ?? 'Charging'} · ${displayedActive ? 'One day allowed' : 'One extra day'}`;
+    title.textContent = `${snapshot?.label ?? 'Charging'} · ${displayedActive ? 'One extra day allowed' : 'One extra day'}`;
     description.textContent = displayedActive
-      ? 'Compare the current approved plan with canceling only this allowance and restoring this charger’s earlier deadline. The other charger keeps its deadline; later choices for the other charger retain their priority.'
+      ? 'Compare the current approved plan with cancelling only this extra day and restoring this charger’s earlier deadline. The other charger keeps its deadline; later choices for the other charger retain their priority.'
       : `This choice extends only ${snapshot?.label ?? 'this charger'}'s deadline. Charging can still happen sooner when it costs less.`;
     const plansKey = JSON.stringify([available ? comparisonContent(comparison) : null, displayedActive, displayedState?.normalReadyByAt,
       displayedState?.deferredReadyByAt, snapshot?.timezone]);
@@ -228,7 +228,7 @@ export function createChargingFlexibility({ document, request, save, formatTime 
       return `${snapshot.labels[peer.id] ?? 'The other charger'}: ${money(Math.abs(saving))} ${saving < 0 ? 'more' : 'less'} estimated, with its ready-by time unchanged.`;
     }).join(' ');
     combined.textContent = [peerEffects.length
-      ? `${displayedActive ? 'Keeping' : 'Allowing'} ${snapshot.label}'s extra day has this estimated effect compared with ${displayedActive ? 'canceling it' : 'keeping its current deadline'}. ${peerDescription} Each charger's card separately compares its own extra day.` : '',
+      ? `${displayedActive ? 'Keeping' : 'Allowing'} ${snapshot.label}'s extra day has this estimated effect compared with ${displayedActive ? 'cancelling it' : 'keeping its current deadline'}. ${peerDescription} Each charger's card separately compares its own extra day.` : '',
     sharedTotals ? `Combined remaining costs: ${money(householdCost(comparison, 'normalCostCents'))} with the earlier deadline; ${money(householdCost(comparison, 'deferredCostCents'))} with the approved deadline.` : '',
     !combined.hidden && finite(comparison.householdSavingsCents)
       ? `Total estimated ${roundCents(comparison.householdSavingsCents) < 0 ? 'extra cost' : 'saving'}: ${money(Math.abs(comparison.householdSavingsCents))}.` : ''].filter(Boolean).join(' ');
@@ -246,7 +246,7 @@ export function createChargingFlexibility({ document, request, save, formatTime 
     const readonly = !writable || charger?.readOnly === true;
     const guidance = !view.visible ? 'This connection is no longer eligible. Close this comparison to review the current charging state.'
       : !sameSession || !sameComparison || view.awaitingCheckpoint ? 'The charging request changed. Refresh the comparison before making another choice.'
-      : readonly ? 'View only. Changes are available on the controlling computer.'
+      : readonly ? 'View only. Make changes on the master computer.'
       : active ? `The +1 day marker ends at ${formatTime(displayedState.checkpointAt, snapshot.timezone, snapshot.now)}; the approved deadline then remains binding. Cancel restores the earlier deadline, with best-effort charging if it can no longer be met.`
       : !state?.eligible ? reasonText(state?.reason)
       : '';
@@ -261,7 +261,7 @@ export function createChargingFlexibility({ document, request, save, formatTime 
     refresh.hidden = readonly;
     refresh.disabled = busy || saving || loading || !charger?.request || !view.visible || readonly;
     apply.hidden = !view.visible || readonly || !active && !state?.eligible;
-    apply.textContent = saving ? 'Saving…' : active ? 'Cancel flexibility' : 'Allow one more day';
+    apply.textContent = saving ? 'Saving…' : active ? 'Cancel extra day' : 'Allow one extra day';
     apply.classList.toggle('secondary-button', active);
     apply.disabled = busy || saving || !sameSession || !sameComparison || !view.visible || readonly || !active && (loading || !currentScope || !view.eligible);
     back.disabled = saving;

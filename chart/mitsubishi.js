@@ -91,7 +91,7 @@ function mitsubishiReadingCandidates(garage = {}, now = Date.now()) {
     const last = mitsubishiValue(key, value, unit);
     const recorded = observed && (garage.readOnly === true || reading?.readOnly === true);
     const qualifier = recorded ? 'Recorded' : !supported ? 'Unsupported' : !scalar(value) ? 'No reading' : !valid ? 'Invalid reading'
-      : !fresh ? 'Stale or unavailable' : !available ? 'Unavailable' : nativeSetting ? 'Native readback'
+      : !fresh ? 'Stale or unavailable' : !available ? 'Unavailable' : nativeSetting ? 'Reported value'
         : reading?.accuracyVerified === true ? 'Verified' : 'Provisional';
     const detail = [description, !supported ? 'This reading is unsupported or its meaning is not established.' : '',
       !valid ? 'No usable value has been reported.' : !available ? `Current value unavailable. Last reported: ${last}.`
@@ -197,7 +197,7 @@ export function mitsubishiControl(status, setting) {
   const hasCurrent = !Object.hasOwn(selected, 'expiresAt') || nativeCurrent(selected, status.now ?? Date.now());
   return { ...selected, available: writable && controls.available === true && selected.available === true
     && selected.supported === true && scalar(selected.value) && hasCurrent && !controls.busy && !controls.pending,
-  reason: !writable ? 'This view is read-only. Use the master controller to change settings.'
+  reason: !writable ? 'This computer is read-only. Make changes on the master computer.'
     : selected.reason ?? controls.reason ?? (controls.pending ? 'Waiting for the previous heat-pump change.'
       : !hasCurrent ? 'Waiting for a current report of this setting.' : 'Waiting for a supported native control connection.') };
 }
@@ -284,7 +284,7 @@ export function createMitsubishiControls({ document, request, onStatus = () => {
     }
     const reading = mitsubishiReadings(status?.garage, status?.now).find(row => row.key === `native-${key}`);
     setStatusDetail($('garage-native-reported'), { key: `mitsubishi-selected-${key}`, title: mitsubishiSettings[key].label,
-      label: reading?.value ?? 'Unavailable', detail: reading?.detail ?? 'Waiting for a current native readback.' });
+      label: reading?.value ?? 'Unavailable', detail: reading?.detail ?? 'Waiting for a current reported value.' });
     let statusText = control.available ? '' : /\s/.test(control.reason) ? control.reason : words(control.reason);
     if (!busy) {
       const now = status?.now ?? Date.now(), last = status?.garage?.nativeControls?.result;

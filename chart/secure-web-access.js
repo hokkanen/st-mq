@@ -49,7 +49,7 @@ const failures = {
   invalid_certificate: 'The replacement certificate could not be validated. A previous valid certificate stays in use where available.',
   https_management_unavailable: 'HTTPS management is unavailable on this computer. Recovery access has separate readiness.',
   https_operation_interrupted: 'The previous web access operation was interrupted. Review its current status and retry.',
-  https_manager_already_running: 'Another running application instance owns this computer’s certificate manager. Stop the duplicate instance, then restart this application. Keep the saved helper identity and certificates.',
+  https_manager_already_running: 'Another running copy of the application owns this computer’s certificate manager. Stop the duplicate, then restart this application. Keep the saved helper identity and certificates.',
   https_lock_unavailable: 'The certificate manager could not acquire its Linux process lock. Check local Unix-socket support and application permissions before restarting. Recovery access has separate readiness.',
   identity_restore_required: 'This saved identity belongs to a different installation. Restore it only after its previous owner is stopped and cannot restart. You can also preserve it and start fresh below.',
   helper_storage_outside_checkout_required: 'HTTPS needs private storage outside the checkout. Configure web.https_directory with an external private path and restart before setup.',

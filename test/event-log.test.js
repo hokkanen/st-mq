@@ -50,7 +50,7 @@ test('Home failure history distinguishes floor activation expiry from changed fe
   const causes = rows.map(row => row.details.find(detail => detail.label === 'Recorded cause')?.value);
   assert.match(causes[0], /activation window expired.*1\.8-second/);
   assert.match(causes[1], /device, connection or control request changed/);
-  assert.match(causes[2], /no confirming GPIO report/);
+  assert.match(causes[2], /no confirming output report/);
   assert.doesNotMatch(JSON.stringify(rows), /fixture-private/);
 });
 
@@ -317,7 +317,7 @@ test('both Home views omit old H66 confirmations without register evidence, incl
     const head = read(`view=${view}&area=home&limit=2&visible=${[recentEmpty, batch, olderEmpty, unknown, missing, manual].join(',')}`);
     assert.deepEqual(head.events.map(event => event.id), [warning, batch]);
     assert.equal(head.events[0].severity, 'warning');
-    assert.equal(head.events[1].evidence, 'Device readback');
+    assert.equal(head.events[1].evidence, 'Reported by the device');
     assert.deepEqual(head.retainedIds, [batch, manual]);
     assert.ok(head.nextBefore);
     const older = read(`view=${view}&area=home&limit=2&before=${head.nextBefore}`);

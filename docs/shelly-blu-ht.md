@@ -8,7 +8,7 @@ for this Bluetooth route. The gateway receives Bluetooth; it is not a Zigbee coo
 
 The public equipment configuration labels the Shelly BLU H&T **Caravan air** in
 Garage MQTT diagnostics and shows its temperature and humidity inside **Garage →
-Sensors & More equipment → Caravan**. Its topic prefix is `stmq/garage/caravan_air`, beside the other Caravan devices.
+Sensors & equipment → Caravan**. Its topic prefix is `stmq/garage/caravan_air`, beside the other Caravan devices.
 `caravan_temperature` (°C) and `caravan_humidity` (% RH) are recorded and available
 in chart history. Battery and Bluetooth signal strength are live diagnostics only.
 This sensor is not an input to Home learning, its indoor average, or pipe protection.

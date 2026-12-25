@@ -213,7 +213,7 @@ test('scenario diagnostics distinguish an editable trial allowance from missing 
   assert.equal(blocked.executablePlan, null);
   const allowance = blocked.constraints.find(row => row.key === 'trial-incremental-cost-exceeds-allowance');
   assert.equal(allowance.kind, 'economic');
-  assert.match(allowance.detail, /edited experiment budget supplies a separate allowance/);
+  assert.match(allowance.detail, /edited trial allowance applies only to the one approved cycle/);
   assert.doesNotMatch(allowance.detail, /unchanged by policy exploration/);
   const reviewed = exploreHeatingPlan(input, { learningTrials: true, maxTrialCostCents: 151,
     maxDropC: 3, maxRiseC: 3, maxUnobservedReductionHours: 4 }, options);

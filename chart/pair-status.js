@@ -77,7 +77,7 @@ export function pairIssueHelp(view) {
     database_algorithm_mismatch: 'The database uses a different learning algorithm. Keep the original files and use a build or backup with a compatible algorithm. Check both computers before resuming mirroring or handing over.',
     database_state_incompatible: 'Saved application state is incompatible with this software. Keep the original files and run the matching current build on both computers. Do not reset state to bypass equipment or pairing safeguards.',
     database_integrity_failed: 'The database failed its integrity check. Keep the original files and restore an intact current-format backup. Any previously verified snapshot remains selected.',
-    database_journal_invalid: 'The transaction journal or checkpoint could not be verified. Preserve the database and its SQLite companions. Run full verification to investigate or use an intact current-format backup; changing roles cannot repair it.',
+    database_journal_invalid: 'The transaction journal or checkpoint could not be verified. Preserve the database and its SQLite companions. Run a full database check to investigate or use an intact current-format backup; changing roles cannot repair it.',
     pair_reset_failed: 'The pairing reset could not finish. Remaining storage stays protected; a discard may already have removed some active history. Review the reset status below and retry the same choice.',
     pair_reset_storage_failed: 'The pairing reset storage work could not be completed. Remaining files stay protected; a discard may already have removed some active history. Check available disk space and storage permissions, then retry the same reset choice.',
     pair_reset_unsafe_storage: 'The configured storage locations cannot be safely archived. Check for overlapping storage locations or symbolic links inside the files being archived before retrying.',
@@ -85,8 +85,8 @@ export function pairIssueHelp(view) {
     pair_reset_restoration_required: 'Resolve outstanding temporary equipment changes before starting fresh. Keep local history preserves their restoration records. Archiving records does not restore equipment.',
     snapshot_failed: 'The history source could not be opened or copied. Keep its database files intact and check the application log on the source computer. Any last verified snapshot remains available.',
     verification_failed: 'The copied snapshot could not be verified. Keep the source files intact and check the source and receiving computers’ logs. Any last verified snapshot remains selected.',
-    full_verification_checkpoint_mismatch: 'Full comparison needs the same transaction checkpoint on both computers. Let mirroring catch up, then retry verification. Different advancing checkpoints do not prove damaged data.',
-    full_verification_content_mismatch: 'Full verification found different contents at the same transaction checkpoint. Preserve both databases and investigate before replacing either copy.',
+    full_verification_checkpoint_mismatch: 'Full comparison needs the same transaction checkpoint on both computers. Let mirroring catch up, then retry the check. Different advancing checkpoints do not prove damaged data.',
+    full_verification_content_mismatch: 'The full database check found different contents at the same transaction checkpoint. Preserve both databases and investigate before replacing either copy.',
     full_verification_failed: 'The optional full database check failed. Preserve the source files and review storage health before retrying.',
     ocpp_handover_not_ready: ocppReadinessHelp,
   }[code] ?? recoveryErrorMessage(code) ?? (startupProblem(view) ? 'The controller could not start. Check the application’s terminal or service log for the startup error, then correct the local setup.' : '');
@@ -125,9 +125,9 @@ export function pairConfirmation(action, { discardUnrecovered = false, noRecover
     ? ' The other computer retains its divergent changes as an inactive journal branch in its database. Storage depends on the changed records, and retained branches have no automatic expiry.'
     : ` If the other computer holds only a slave snapshot, this keeps an additional full database-sized copy${retainedSize}. Retained copies have no automatic expiry; repeated protected rejoins can accumulate copies. They remain inactive until you deliberately archive or remove them.`;
   const verification = !verifyWithFullSnapshot ? '' : action === 'handover'
-    ? ' Full history verification is selected. It reads both databases at the final checkpoint and can extend the time without controller operation during handover.'
-    : action === 'promote' ? ' Full history verification is selected. It reads the local database before starting control and may delay promotion.'
-      : action === 'rejoin' ? ' Full history verification is selected. It reads both databases at the matching checkpoint and may take longer.' : '';
+    ? ' A full database check is selected. It reads both databases at the final checkpoint and can extend the time without controller operation during handover.'
+    : action === 'promote' ? ' A full database check is selected. It reads the local database before starting control and may delay promotion.'
+      : action === 'rejoin' ? ' A full database check is selected. It reads both databases at the matching checkpoint and may take longer.' : '';
   if (action === 'promote' && bootstrapPending) return 'Promote this computer to the pair’s first master? Confirm that the other computer is not already master or controlling equipment. Only one computer may be master. This starts local recording and enables control according to the saved equipment permissions. Leave the other computer as a read-only slave; it will synchronize from this master.' + verification;
   if (action === 'rejoin' && noRecoveryNeeded) return 'Resume mirroring to the other computer? No additional history needs recovery from the checked source. Verify the other computer and bring it up to date with this master. Mirroring resumes only after its transaction checkpoint is confirmed.' + verification;
   if (action === 'rejoin' && discardUnrecovered) {
@@ -209,8 +209,8 @@ export function pairDisplay(view, { now = Date.now(), formatTime = at => new Dat
   const peerSourceAt = stamp(peerSync?.sourceAt), peerVerifiedAt = stamp(peerSync?.verifiedAt);
   const verificationFailed = state === 'protected' && view.reason === 'snapshot_verification_failed'
     || view.role === 'master' && peer.reachable === true && peer.role === 'protected' && peer.reason === 'snapshot_verification_failed';
-  const syncText = state === 'protected' ? verificationFailed ? 'Mirroring paused after a verification failure. Local history remains protected.' : 'Mirroring is blocked to preserve the local history.'
-    : view.role === 'master' ? peer.reachable === true && peer.role === 'protected' ? verificationFailed ? 'Mirroring paused after a verification failure. The other computer’s history remains protected.' : 'The other computer’s history is protected. Mirroring is blocked until the history review is resolved.'
+  const syncText = state === 'protected' ? verificationFailed ? 'Mirroring paused after a failed database check. Local history remains protected.' : 'Mirroring is blocked to preserve the local history.'
+    : view.role === 'master' ? peer.reachable === true && peer.role === 'protected' ? verificationFailed ? 'Mirroring paused after a failed database check. The other computer’s history remains protected.' : 'The other computer’s history is protected. Mirroring is blocked until the history review is resolved.'
       : peer.reachable === false ? 'Mirroring cannot be confirmed while the other computer is unavailable.'
       : peerSync?.state === 'error' ? `The other computer reports a synchronization problem. ${peerSourceAt && peerVerifiedAt ? 'Its last verified snapshot is kept.' : 'It has not reported a verified snapshot yet.'}`
       : peerSync?.state === 'syncing' ? 'The other computer is synchronizing from this master.'
@@ -309,7 +309,7 @@ export function pairDisplay(view, { now = Date.now(), formatTime = at => new Dat
   const attention = currentIssue || phase || (recovery.state === 'ready' ? mirrorComparison(view) ? peerProtected
         ? 'Other computer now reports protected history · check again before recovery.'
         : recoveryHistorical ? 'Earlier source check retained · current mirroring is unconfirmed.' : 'No recovery needed for the checked slave snapshot.'
-        : emptyPreview(view) ? 'Source checked · no additional history to recover. Resume mirroring after verification.'
+        : emptyPreview(view) ? 'Source checked · no additional history to recover. Resume mirroring after the database check.'
           : 'Source checked · recover to compare and import missing history.'
         : recovery.state === 'complete' ? 'Recovery complete · ready to resume mirroring.'
           : view.role === 'master' && peerProtected ? 'Other computer’s history is protected · open details to recover and resume mirroring.' : '');
@@ -337,7 +337,7 @@ export function pairActionHelp(view) {
       : view?.peer?.reachable !== true ? 'Connect the other computer before checking its history.' : 'Checking is unavailable until this master is ready.'),
     recover: wait ?? (donorRoleChanged(view) ? 'The checked role changed. Review the current status and check again before recovery.'
       : mirrorComparison(view) ? 'Normal slave snapshots are checked for source validity only. Master changes and deletions propagate through mirroring.'
-      : emptyPreview(view) ? 'No additional history to recover from this checked source. Resume mirroring after verification.'
+      : emptyPreview(view) ? 'No additional history to recover from this checked source. Resume mirroring after the database check.'
       : checked ? view?.peer?.reachable !== true ? 'Reconnect the other computer before confirming recovery of its protected history.'
         : view?.actions?.recover === true ? 'The checked snapshot is ready. Review the preview, then confirm recovery.'
         : 'The source is checked; wait for this master to be ready to recover.'

@@ -94,7 +94,7 @@
             <div class="dashboard-heading">
               <h2 id="control-title">Home<span class="zone-expand" aria-hidden="true"></span></h2>
               <div class="home-heading-actions">
-                <span class="control-badge"><span>Heat control</span><strong id="control-price">—</strong></span>
+                <span class="control-badge"><span>Heating control</span><strong id="control-price">—</strong></span>
                 <button id="fireplace-shortcut" class="fireplace-shortcut secondary-button" type="button" aria-label="Open fireplace" title="Open fireplace" aria-haspopup="dialog" aria-expanded="false" aria-controls="fireplace-dialog">
                   <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21V7h16v14M3 7h18V4H3zM2 21h20M8 21v-7a4 4 0 0 1 8 0v7"/><path d="M12 20c-3 0-3-3-1-5 0 2 2 2 2-1 3 3 2 6-1 6Z"/></svg>
                 </button>
@@ -141,7 +141,7 @@
               <div id="heating-test-details">
                 <div class="zone-section-heading"><h4 id="heating-configuration-title">Heating control</h4><p id="heating-test-status" class="muted home-control-availability"></p></div>
               <div class="feature-automation heating-choice" role="group" aria-labelledby="home-automation-title" aria-describedby="home-automation-activity">
-                <h5 id="home-automation-title">Heating mode</h5>
+                <h5 id="home-automation-title">Control mode</h5>
                 <div class="heating-mode-buttons heating-mode-buttons-two">
                   <button id="home-automation-automatic" class="secondary-button" type="button" data-write-control data-access-path="/api/automation" aria-pressed="false" disabled><span>Automatic</span><small>Heating plan</small><span class="heating-button-state" aria-hidden="true"></span></button>
                   <button id="home-automation-pause" class="secondary-button" type="button" data-write-control data-access-path="/api/automation" aria-pressed="false" disabled><span>Paused</span><small>Manual control</small><span class="heating-button-state" aria-hidden="true"></span></button>
@@ -152,8 +152,8 @@
 
                 <div id="home-h66-summary" class="heating-summary" role="group" aria-label="Current home heating state">
                   <div class="heating-summary-reading"><span>Heat pump</span><strong id="home-heating-operation">Unavailable</strong><small id="home-pump-mode" data-h66-summary="mode">Mode unavailable</small></div>
-                  <div class="heating-summary-reading"><span>Price control</span><strong id="tariff-control-state">Unknown</strong><small id="tariff-control-note">No device readback</small></div>
-                  <div class="heating-summary-reading"><span>Circulation</span><strong id="dhwr">Unknown</strong><small id="dhwr-note">No device readback</small></div>
+                  <div class="heating-summary-reading"><span>Active setting</span><strong id="tariff-control-state">Unknown</strong><small id="tariff-control-note">No device report</small></div>
+                  <div class="heating-summary-reading"><span>Circulation</span><strong id="dhwr">Unknown</strong><small id="dhwr-note">No device report</small></div>
                 </div>
                 <p id="heating-held-summary" class="heating-hold-warning" role="status" hidden></p>
 
@@ -165,7 +165,7 @@
                       <label for="pause-until">Resume automatic heating at</label>
                       <div class="temporary-input-row"><input id="pause-until" type="text" data-date-picker="datetime-local" aria-describedby="override-status pause-help"><button id="resume-now" class="secondary-button" type="button" disabled>Automatic now</button></div>
                       <p id="override-status" class="temporary-status">No scheduled resume.</p>
-                      <p id="pause-help" class="muted">Set a time to pause now and resume automatically then. Leave it empty to stay paused until you select Automatic. Pausing requests restoration of automatic heating changes. Later Normal or Reduced selections stay for the pause. Preheat keeps its own lease deadline. Monitoring and learning continue.</p>
+                      <p id="pause-help" class="muted">Set a time to pause now and resume automatically then. Leave it empty to stay paused until you select Automatic. Pausing requests restoration of automatic heating changes. Later Normal or Reduced selections stay for the pause. Preheat keeps its own end time. Monitoring and learning continue.</p>
                     </div>
                     <div class="temporary-field">
                       <label for="away-until">Away until</label>
@@ -179,8 +179,8 @@
                 </details>
 
                 <details id="home-manual-override-details" class="equipment-fold manual-heating-override">
-                  <summary><span id="home-manual-heating-title">Manual heating override</span><small id="home-manual-overview">Direct equipment controls</small></summary>
-                <p id="heating-test-help" class="muted zone-control-help">Normal and Reduced use the same equipment actions as automatic heating. Pause holds your choice; Preheat always ends at its lease deadline.</p>
+                  <summary><span id="home-manual-heating-title">Manual heating override</span><small id="home-manual-overview">Choose a mode directly</small></summary>
+                <p id="heating-test-help" class="muted zone-control-help">Normal and Reduced use the same equipment actions as automatic heating. Pause holds your choice; Preheat always ends at its end time.</p>
                 <div id="heating-test-buttons" class="heating-test-buttons heating-mode-buttons" role="group" aria-labelledby="home-manual-heating-title" aria-describedby="heating-test-help home-hold-warning heating-test-status">
                   <button id="test-normal" data-write-control class="secondary-button" type="button" data-heating-command="normal" aria-pressed="false" disabled><span>Normal heating</span><span class="heating-button-state" aria-hidden="true"></span></button>
                   <button id="test-preheat" data-write-control class="secondary-button" type="button" data-heating-command="preheat" aria-pressed="false" aria-describedby="heating-preheat-help" disabled><span>Preheat</span><span class="heating-button-state" aria-hidden="true"></span></button>
@@ -198,7 +198,7 @@
                     <p class="heating-policy-intro">Shift heating to lower-cost times when the expected benefit justifies the change. Your comfort limits constrain the plan; the heat model estimates how the house will respond.</p>
                     <section class="heating-policy-section" aria-labelledby="home-strategy-title">
                       <h5 id="home-strategy-title">Savings strategy <span id="home-savings-strategy" class="heating-policy-current">Unavailable</span></h5>
-                      <p>The strategy sets the share of the best eligible conservative saving, after temperature deviation and duration penalties, to retain, relative to the best evaluated cycle. These percentages are not a promised reduction in your heating bill. Monetary preferences and temperature limits are independent. It does not turn price control off.</p>
+                      <p>The strategy sets the share of the best eligible conservative saving, after temperature deviation and duration penalties, to retain, relative to the best evaluated cycle. These percentages are not a promised reduction in your heating bill. Monetary preferences and temperature limits are independent. It does not turn heating control off.</p>
                       <ul class="heating-strategy-options" aria-label="Home savings strategies">
                         <li id="home-strategy-gentle" class="heating-strategy-option" data-selected="false"><strong>Gentle (60%) <span id="home-strategy-gentle-current" class="heating-strategy-current" hidden>Current</span></strong><p>Prefer a milder cycle retaining at least 60% of the best eligible conservative saving.</p></li>
                         <li id="home-strategy-balanced" class="heating-strategy-option" data-selected="false"><strong>Balanced (80%) <span id="home-strategy-balanced-current" class="heating-strategy-current" hidden>Current</span></strong><p>Prefer a milder cycle retaining at least 80% of the best eligible conservative saving.</p></li>
@@ -209,30 +209,30 @@
                     <section class="heating-policy-section" aria-labelledby="home-comfort-title">
                       <h5 id="home-comfort-title">Comfort boundaries</h5>
                       <dl class="home-policy-values heating-policy-values">
-                        <div class="home-comfort-reference"><dt>Normal average reference</dt><dd><strong id="reference">—</strong><small id="reference-source">Learning normal temperature</small></dd></div>
+                        <div class="home-comfort-reference"><dt>Normal reference</dt><dd><strong id="reference">—</strong><small id="reference-source">Learning the indoor average with Normal heating</small></dd></div>
                         <div><dt>Maximum drop</dt><dd><strong id="drop">—</strong><small id="drop-note">When you are home</small></dd></div>
                         <div><dt>Maximum rise</dt><dd><strong id="home-maximum-rise">—</strong><small id="rise-note">When you are home</small></dd></div>
                       </dl>
                       <p id="home-policy-indoor-average">Comfort limits use the configured indoor sensor weights.</p>
                       <p>Individual room temperatures remain visible, but do not impose separate limits.</p>
                       <p class="heating-policy-note">Both limits apply to the predicted indoor average, and a plan must also keep within them if the house loses heat faster or slower than estimated. Away mode lifts these occupied limits until your return; the plan includes reheating costs and leaves enough time for normal heating to bring the house back within the limits by the return time.</p>
-                      <p class="heating-policy-note">Configured comfort limits apply from startup, including while the normal-temperature reference is still being learned. The initial planning reference and a supported learned Normal reference remain distinct.</p>
+                      <p class="heating-policy-note">Configured comfort limits apply from startup, including while the Normal reference is still being learned. The initial planning reference and a supported learned Normal reference remain distinct.</p>
                     </section>
                     <section class="heating-policy-section" aria-labelledby="home-decision-process-title">
                       <h5 id="home-decision-process-title">How decisions are made</h5>
                       <ol class="heating-policy-steps">
-                        <li><strong>Compare complete heating cycles.</strong> Forecast normal heating alongside possible reductions, with optional preheating. Use current temperatures, stored heat, weather and all-in electricity prices; include recovery, auxiliary heat and the estimated cost of any heat still owed at the end.</li>
+                        <li><strong>Compare complete heating cycles.</strong> Forecast normal heating alongside possible reductions, with an optional preheat. Use current temperatures, stored heat, weather and all-in electricity prices; include recovery, the electric heater and the estimated cost of any heat still owed at the end.</li>
                         <li><strong>Check comfort and available control.</strong> New plans need usable readings, forecast coverage, equipment capability and temperature and duration limits. Accepted cycles retain their schedule and last valid estimates while planning data is unavailable. Current device readiness and native protection still govern commands.</li>
                         <li><strong>Screen economic changes.</strong> Deduct uncertainty from estimated savings, then require the result to exceed the configured minimum saving plus any cycle start, temperature deviation and duration penalties. Among eligible plans, compare the temperature deviation penalty first, then combined preheat and reduction duration, while retaining the strategy’s share of the best result after those penalties. An explicitly reviewed manual minimum below zero can permit estimated extra cost.</li>
-                        <li><strong>Consider additional learning.</strong> Enabled trials can prioritize a useful experiment within their cost allowance, including a trial with lower estimated savings than an economic alternative. The price threshold is a learning priority, not a price ceiling or a guarantee that savings periods are unaffected. When no action qualifies, normal heating remains in charge.</li>
+                        <li><strong>Consider additional learning.</strong> Enabled trials can prioritize a useful trial within their cost allowance, including a trial with lower estimated savings than an economic alternative. The price threshold is a learning priority, not a price ceiling or a guarantee that savings periods are unaffected. When no action qualifies, normal heating remains in charge.</li>
                       </ol>
-                      <p class="heating-policy-note">An accepted cycle survives restart and model rebuilding. Until it starts, a savings cycle can move to a better time or be withdrawn as prices and conditions change; while it runs, the end of its reduction can still move. Learning trials and approved cycles keep their window. Active temperature protection uses the predicted effect of heat or cooling already delivered, without adding forecast uncertainty to the stop threshold. Ending preheat can preserve the scheduled reduction. An economic exit needs a complete comparison including restoration and recovery; unavailable data or a budget overrun alone does not justify cancellation.</p>
+                      <p class="heating-policy-note">An accepted cycle survives restart and model rebuilding. Until it starts, a savings cycle can move to a better time or be withdrawn as prices and conditions change; while it runs, the end of its reduction can still move. Learning trials and approved cycles keep their window. Active temperature protection uses the predicted effect of heat or cooling already delivered, without adding forecast uncertainty to the stop threshold. Ending preheat can preserve the scheduled reduction. An economic exit needs a complete comparison including restoration and recovery; unavailable data or a cost overrun alone does not justify cancellation.</p>
                       <p class="heating-policy-note">The <a class="heating-policy-link" href="#learning-panel-details" data-policy-model-link="learning-panel-details">Home heat model</a> supplies temperature, heat-reserve and equipment-response estimates. The initialized model supports plans while independent validation accumulates. Current measurements, forecasts, equipment capability and configured limits determine which actions can run; automatic permission or explicit one-cycle approval authorizes execution.</p>
-                      <p class="heating-policy-note">Savings estimates cover space heating, including recovery. They compare modelled alternatives; changes in hot-water service prevent a whole-house savings claim.</p>
+                      <p class="heating-policy-note">Savings estimates cover space heating, including recovery. They compare modeled alternatives; changes in hot-water service prevent a whole-house savings claim.</p>
                       <details class="equipment-fold heating-policy-details">
                         <summary>Learning trials &amp; forecast limits</summary>
                         <p id="home-policy-trials" class="heating-policy-note">Learning-trial settings are unavailable.</p>
-                        <p class="heating-policy-note">Enabled learning trials supplement economic planning during initialization and later operation, with separate cost-exposure, cold and delayed-overheating checks. An initial estimate reserves allowance; an active trial can reserve more within its funding limits. An unfunded overrun is reported and reduces later automatic allowance; it does not by itself end the accepted cycle. A trial may cost money, and missing evidence can leave its outcome unassessed.</p>
+                        <p class="heating-policy-note">Enabled learning trials supplement economic planning during initialization and later operation, with separate extra-cost, cold and delayed-overheating checks. An initial estimate reserves allowance; an active trial can reserve more within its funding limits. An unfunded overrun is reported and reduces later automatic allowance; it does not by itself end the accepted cycle. A trial may cost money, and missing evidence can leave its outcome unassessed.</p>
                         <p class="heating-policy-note">The forecast and comfort limits use the same configured indoor average. The remaining rooms can estimate one or two unavailable rooms; the wider uncertainty is shown but does not tighten the limits. No new learning trial starts with an estimated room, and inferred readings never train the model or fill measured history.</p>
                       </details>
                     </section>
@@ -242,12 +242,12 @@
                       <dl class="heating-policy-values heating-policy-actions">
                         <div><dt>Normal heating</dt><dd>Release price-based changes and use the heat pump’s saved settings. The heat pump decides when heat is needed.</dd></div>
                         <div><dt>Preheat</dt><dd>Restore normal hot-water settings, then raise the saved ROOM demand setting by up to <strong id="home-preheat-setting">—</strong>, subject to device limits. A planned preheat runs on the compressor only; a manual one leaves the electric heater to the heat pump. Commissioned floor overrides may open the configured circuits together. ROOM is a demand setting, not a room-air target.</dd></div>
-                        <div><dt>Reduced heating</dt><dd>Request tariff reduction. With native heat-pump control available, also lower hot-water settings and restrict auxiliary heating. Automatic hot-water circulation is held back; a run already in progress finishes before reduction starts. A reduction request does not prove that the compressor stopped.</dd></div>
-                        <div><dt>Recovery</dt><dd>Request an end to tariff reduction and a return to the saved ROOM setting. A timed hold can retain reduced hot-water settings and restrict auxiliary heat. Indoor-average protection can release the auxiliary restriction early. When the hold ends, the controller requests restoration of held settings and can schedule circulation when its checks pass.</dd></div>
+                        <div><dt>Reduced heating</dt><dd>Request less heating through the tariff relay. When the heat pump’s own settings can be changed, also lower hot-water settings and restrict the electric heater. Automatic hot-water circulation is held back; a run already in progress finishes before reduction starts. A reduction request does not prove that the compressor stopped.</dd></div>
+                        <div><dt>Recovery</dt><dd>Request an end to reduced heating and a return to the saved ROOM setting. A timed hold can retain reduced hot-water settings and restrict the electric heater. Indoor-average protection can release the electric-heater restriction early. When the hold ends, the controller requests restoration of held settings and can schedule circulation when its checks pass. The hot-water rule below still applies.</dd></div>
                         <div><dt>Hot water</dt><dd>Outside 05:45–19:45, and while a clearly cheaper period is coming, automatic control lowers the hot-water settings. Automatic circulation runs only within the same hours. Pause restores normal hot-water settings.</dd></div>
                       </dl>
                       <p id="home-policy-durations" class="heating-policy-note">Configured duration limits are unavailable.</p>
-                      <p class="heating-policy-note">Manual heating override requests the same equipment actions as the corresponding automatic phase, bypassing savings and forecast selection. Reduced heating also applies the available hot-water and auxiliary restrictions and holds back automatic circulation. In Automatic, Normal and Reduced are reassessed on the next controller update. Pause holds them until you select Automatic or the scheduled resume time. The controller requests ROOM restoration at the Preheat deadline or when Normal or Reduced ends Preheat sooner. Equipment availability, native limits and restoration checks still apply.</p>
+                      <p class="heating-policy-note">Manual heating override requests the same equipment actions as the corresponding automatic phase, bypassing savings and forecast selection. Reduced heating also applies the available hot-water and electric-heater restrictions and holds back automatic circulation. In Automatic, Normal and Reduced are reassessed on the next controller update. Pause holds them until you select Automatic or the scheduled resume time. The controller requests ROOM restoration at the Preheat deadline or when Normal or Reduced ends Preheat sooner. Equipment availability, native limits and restoration checks still apply.</p>
                       <div class="heating-policy-decision" role="status"><strong id="home-policy-current-title">Waiting for a decision</strong><p id="home-policy-current-detail"></p><p id="home-policy-economics" class="heating-policy-note"></p></div>
                       <details id="home-policy-details" class="equipment-fold heating-policy-details">
                         <summary>Decision thresholds &amp; safeguards</summary>
@@ -285,7 +285,7 @@
                       <p id="savings" class="learning-note"></p>
                       <details id="learning-reconstruction-details" class="learning-support">
                         <summary>Reconstructing the model</summary>
-                        <p class="learning-note"><strong>Exactly reproducible:</strong> the model at a committed learning point, including its coefficients, estimated building reserve and slab state, comfort references and learning evidence.</p>
+                        <p class="learning-note"><strong>Exactly reproducible:</strong> the model at a committed learning point, including its coefficients, estimated building reserve and slab state, the Normal reference and learning evidence.</p>
                         <p class="learning-note"><strong>Required:</strong> the complete learning journal, its saved configuration and initial seed, the same fireplace and sensor-correction revisions, and matching learning software. Keep a consistent full database backup and the corresponding software version; an observation CSV alone is insufficient. Choosing different corrections deliberately produces a revised model.</p>
                         <p class="learning-note"><strong>Outside this guarantee:</strong> every past control choice, discarded or missing measurements, physical command delivery and actual heating outcomes or savings. Recorded observations and forecasts remain evidence; replay does not recreate unrecorded events or prove what the equipment did.</p>
                       </details>
@@ -362,7 +362,7 @@
         </details>
         <div class="home-support">
           <details id="home-equipment-details" class="dashboard-disclosure zone-equipment-fold">
-            <summary><span id="home-equipment-title">Sensors &amp; Equipment</span><small id="home-equipment-status" class="equipment-device-status"></small></summary>
+            <summary><span id="home-equipment-title">Sensors &amp; equipment</span><small id="home-equipment-status" class="equipment-device-status"></small></summary>
             <div class="zone-content equipment-area">
               <section id="home-equipment-section" class="zone-section zone-equipment" aria-labelledby="home-equipment-title">
                 <details id="home-pump-device" class="equipment-device equipment-heat-pump native-heat-pump" aria-labelledby="home-pump-title">
@@ -463,16 +463,16 @@
                     <div class="section-fold-body">
                       <p class="floor-setup-link"><a href="#home-floor-device" data-open-floor-controls>View floor status &amp; controls in Home →</a></p>
                       <dl class="equipment-setup-hardware floor-preheat-hardware">
-                        <div><dt>Floor controller</dt><dd><strong>SONOFF 4CH PRO R3</strong><span>Four thermostat overrides · MQTT</span><small>Requires the custom lease firmware</small></dd></div>
+                        <div><dt>Floor controller</dt><dd><strong>SONOFF 4CH PRO R3</strong><span>Four thermostat overrides · MQTT</span><small>Requires the custom firmware with output timers</small></dd></div>
                       </dl>
-                      <p class="muted">The controller applies timed overrides to four ground-floor circuits. Commission the wiring and release path before enabling controls; GPIO feedback cannot verify valve movement, water flow or contact continuity.</p>
+                      <p class="muted">The controller applies timed overrides to four ground-floor circuits. Commission the wiring and release path before enabling controls; output reports cannot verify valve movement, water flow or contact continuity.</p>
                       <div id="floor-commissioning-details">
                         <ol class="floor-commissioning-steps">
-                          <li><h4>Prepare the Sonoff</h4><p>Use the <a href="https://github.com/hokkanen/sonoff-4chpro-mqtt/blob/main/docs/compatibility.md" target="_blank" rel="noopener noreferrer">supported board guide</a> and <a href="https://github.com/hokkanen/sonoff-4chpro-mqtt/blob/main/docs/operations.md" target="_blank" rel="noopener noreferrer">firmware installation instructions</a>. This integration requires the custom lease firmware. Connect it to the primary MQTT broker and record its exact device identity in <code>controller.floor_preheat</code>.</p></li>
+                          <li><h4>Prepare the Sonoff</h4><p>Use the <a href="https://github.com/hokkanen/sonoff-4chpro-mqtt/blob/main/docs/compatibility.md" target="_blank" rel="noopener noreferrer">supported board guide</a> and <a href="https://github.com/hokkanen/sonoff-4chpro-mqtt/blob/main/docs/operations.md" target="_blank" rel="noopener noreferrer">firmware installation instructions</a>. This integration requires the custom firmware with output timers. Connect it to the primary MQTT broker and record its exact device identity in <code>controller.floor_preheat</code>.</p></li>
                           <li><h4>Verify each circuit and its release path</h4><p>Match channels 1–4 to the circuit assignment below. Check that OFF and loss of device power leave ordinary thermostat heating possible. Test local expiry, connection loss, restart and output feedback. Unwired bench tests verify the controller only; they do not commission the heating installation.</p></li>
-                          <li><h4>Commission, then enable</h4><p>Record the installation checks privately before setting <code>commissioned</code> to true and applying the reviewed configuration. Individual manual controls then become available with fresh device feedback. Set <code>enabled</code> to true separately to allow pooled floor preheating, and supervise the complete preheat and recovery.</p></li>
+                          <li><h4>Commission, then enable</h4><p>Record the installation checks privately before setting <code>commissioned</code> to true and applying the reviewed configuration. Individual manual controls then become available with fresh device feedback. Set <code>enabled</code> to true separately to allow automatic preheat of all floor circuits, and supervise the complete preheat and recovery.</p></li>
                         </ol>
-                        <p class="floor-preheat-limit">Use the custom lease connection for monitoring. Native Sonoff commands, including ordinary status queries, release an active lease as maintenance.</p>
+                        <p class="floor-preheat-limit">Use the custom firmware connection for monitoring. Native Sonoff commands, including ordinary status queries, end an active output timer as maintenance.</p>
                         <p>Firmware and full instructions: <a href="https://github.com/hokkanen/sonoff-4chpro-mqtt" target="_blank" rel="noopener noreferrer">sonoff-4chpro-mqtt</a> · <a href="https://github.com/hokkanen/sonoff-4chpro-mqtt/blob/main/docs/protocol.md" target="_blank" rel="noopener noreferrer">MQTT protocol</a></p>
                         <p class="family-access-note">Admin access is required to download the guide.</p>
                         <div class="floor-preheat-downloads">
@@ -688,7 +688,7 @@
                     <summary><span>Configuration</span><small>File &amp; settings</small></summary>
                     <div class="section-fold-body">
                       <div class="web-access-session"><p id="web-access-role" role="status">Not signed in</p><button id="web-revoke-sessions" class="secondary-button" type="button" hidden>Sign out remembered browsers</button><button id="web-logout" class="secondary-button" type="button" hidden>Log out</button></div>
-                      <p class="family-access-note">Admin access is required to apply configuration changes.</p>
+                      <p class="family-access-note">Admin access is required to apply the reviewed configuration.</p>
                       <section class="configuration-location" aria-labelledby="settings-location-title">
                         <h3 id="settings-location-title">Configuration file location</h3>
                         <dl id="settings-location"></dl>
@@ -858,11 +858,11 @@
                   <details id="garage-protection-operation-details" class="equipment-fold">
                     <summary>How freeze protection works</summary>
                     <p><strong>Temporary minimum.</strong> When protection activates, it requests a minimum room target. Normal room regulation uses the higher of this minimum and the selected target. The minimum is removed after recovery; the saved selection remains unchanged.</p>
-                    <p><strong>Heat/On rescue.</strong> When the sender requests rescue, the heat-pump controller selects Heat and turns power On, even if the pump was off or in another operating mode. This enables heating; it does not force the compressor to run continuously. Rescue can be active without raising the room target.</p>
-                    <p><strong>What triggers protection.</strong> Air near either probe reaching the configured margin, a predicted loss of pipe reserve, or uncertain pipe history can trigger rescue in both Normal and Away. The initial minimum is 5–16 °C, depending on the measured conditions, and can rise if cold conditions persist. After startup or lost temperature history, pipe estimates stay unavailable until the model establishes their history. This does not mean the pipes are measured as frozen.</p>
-                    <p><strong>Recovery.</strong> The temporary minimum and rescue remain active until both locations meet the recovery conditions for ten minutes. The sender then removes the minimum, and normal room regulation follows your saved target again. Recovery leaves the pump powered on.</p>
+                    <p><strong>Protective heating.</strong> When the sender requests it, the heat-pump controller selects Heat and turns power On, even if the pump was off or in another operating mode. This enables heating; it does not force the compressor to run continuously. Protective heating can be active without raising the room target.</p>
+                    <p><strong>What triggers protection.</strong> Air near either probe reaching the configured margin, a predicted loss of pipe reserve, or uncertain pipe history can trigger protective heating in both Normal and Away. The initial minimum is 5–16 °C, depending on the measured conditions, and can rise if cold conditions persist. After startup or lost temperature history, pipe estimates stay unavailable until the model establishes their history. This does not mean the pipes are measured as frozen.</p>
+                    <p><strong>Recovery.</strong> The temporary minimum and protective heating remain active until both locations meet the recovery conditions for ten minutes. The sender then removes the minimum, and normal room regulation follows your saved target again. Recovery leaves the pump powered on.</p>
                     <p><strong>Missing protection input.</strong> Once protection inputs are configured on the heat-pump controller, a missing, stale or invalid feed triggers a separate fallback: Heat, power On and a native 16 °C thermostat. Normal room regulation resumes when valid input returns; your saved selection is preserved.</p>
-                    <p><strong>Room-sensor fault.</strong> A missing, stale or out-of-range regulation input also selects the native 16 °C thermostat. It preserves the power setting unless protection requests Heat/On rescue.</p>
+                    <p><strong>Room-sensor fault.</strong> A missing, stale or out-of-range regulation input also selects the native 16 °C thermostat. It preserves the power setting unless freeze protection is heating.</p>
                   </details>
                   <details id="garage-protection-settings-details" class="equipment-fold">
                     <summary>Pipe model &amp; settings</summary>
@@ -930,7 +930,7 @@ G_warming = G / 2</code>
           <div id="charging-devices" class="charging-device-list"></div>
         </div>
         <details id="garage-equipment-details" class="dashboard-disclosure zone-equipment-fold">
-          <summary><span id="garage-equipment-title">Sensors &amp; More equipment</span><small id="garage-equipment-status" class="equipment-device-status"></small></summary>
+          <summary><span id="garage-equipment-title">Sensors &amp; equipment</span><small id="garage-equipment-status" class="equipment-device-status"></small></summary>
           <div class="zone-content equipment-area">
             <section id="garage-equipment-section" class="zone-section zone-equipment" aria-labelledby="garage-equipment-title">
 
@@ -995,7 +995,7 @@ G_warming = G / 2</code>
               <span><span id="chart-series-toggle-label" class="chart-series-toggle-label">Selected view</span><span id="chart-series-selected">Electrical power</span></span>
               <svg class="chart-series-toggle-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m7 10 5 5 5-5"/></svg>
             </button>
-            <button id="chart-fullscreen" class="chart-shortcut secondary-button" type="button" data-chart-view="false" aria-label="Open chart view" title="Open chart view" aria-expanded="false" aria-controls="history">
+            <button id="chart-fullscreen" class="chart-shortcut secondary-button" type="button" data-chart-view="false" aria-label="Open fullscreen" title="Open fullscreen" aria-expanded="false" aria-controls="history">
               <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16M7 14l4-5 4 3 5-7"/></svg>
               <span>Exit</span>
             </button>
@@ -1050,7 +1050,7 @@ G_warming = G / 2</code>
           <div id="chart-legend-actions" class="chart-legend-actions"></div>
         </div>
       </details>
-      <p id="chart-gesture-help" class="muted chart-gesture-help">Pinch or use the wheel on the plot to zoom. Drag the plot to move through time. To inspect activity, tap a strip on a touchscreen or hover or drag with a mouse. Open the strip title for colours and details. With the plot focused, use + / − to zoom, arrow keys to move and Home to reset.</p>
+      <p id="chart-gesture-help" class="muted chart-gesture-help">Pinch or use the wheel on the plot to zoom. Drag the plot to move through time. To inspect activity, tap a strip on a touchscreen or hover or drag with a mouse. Open the strip title for colors and details. With the plot focused, use + / − to zoom, arrow keys to move and Home to reset.</p>
       <details class="chart-notes-disclosure"><summary>How to read this view</summary><p id="chart-notes" class="muted chart-notes"></p></details>
       <section id="timing-details" class="timing-details">
         <h2 class="comparison-heading"><button id="comparison-toggle" type="button" aria-expanded="false" aria-controls="comparison-content"><span>Energy cost comparisons</span></button></h2>
@@ -1274,7 +1274,7 @@ G_warming = G / 2</code>
                       <p id="recording-performance-operations-evidence" class="recording-health-evidence"></p>
                       <p id="recording-performance-operations-empty" class="recording-health-evidence"></p>
                       <div id="recording-performance-operation-list" class="recording-operation-list"></div>
-                      <p>Whole-task counts and elapsed times can overlap; they are not counts or timings of shared storage turns. For example, saving a copy includes separately observed creation and verification. Snapshot chunks and file maintenance are tasks of their own.</p>
+                      <p>Whole-task counts and elapsed times can overlap; they are not counts or timings of shared storage turns. For example, saving a copy includes separately observed creation and checking. Snapshot chunks and file maintenance are tasks of their own.</p>
                     </div>
                   </details>
                   <details id="recording-performance-responsiveness" class="recording-performance-explanation" hidden>
@@ -1465,7 +1465,7 @@ G_warming = G / 2</code>
               <div class="recording-task-status" role="group" aria-label="Saved learning check status">
                 <p id="model-reconstruction-message" class="recording-task-notice" role="status" aria-live="polite" hidden></p>
                 <p id="model-reconstruction-status" role="status" aria-live="polite"></p>
-                <progress id="model-reconstruction-progress" class="model-reconstruction-progress" aria-label="Learning verification progress" hidden></progress>
+                <progress id="model-reconstruction-progress" class="model-reconstruction-progress" aria-label="Learning check progress" hidden></progress>
                 <p id="model-reconstruction-progress-text" class="recording-task-detail" hidden></p>
                 <div class="model-reconstruction-job-actions recording-task-actions">
                   <button id="model-reconstruction-pause" data-admin-only type="button" class="secondary-button" disabled hidden>Pause check</button>
@@ -1481,7 +1481,7 @@ G_warming = G / 2</code>
                 <div><dt>Temporary files</dt><dd id="model-reconstruction-storage"></dd></div>
               </dl><div class="recording-task-cleanup"><p class="muted">Discard only the temporary check data on this computer. Recorded history and the controlling model are preserved.</p><button id="model-reconstruction-discard" data-admin-only type="button" class="secondary-button" disabled>Discard temporary data</button></div></details>
               <p class="recording-task-footnote">Read-only · Recording and control continue · You can leave this page while the check runs.</p>
-              <p class="family-access-note">Admin access is required to manage verification on this computer.</p>
+              <p class="family-access-note">Admin access is required to manage checks on this computer.</p>
             </div>
           </details>
           <details id="history-recovery-details" class="recording-section">
@@ -1550,9 +1550,9 @@ G_warming = G / 2</code>
               </div>
               <div class="pairing-action-controls">
                 <div class="pairing-verification">
-                  <label for="pairing-handover-verification">Verification for this handover</label>
+                  <label for="pairing-handover-verification">Database check for this handover</label>
                   <select id="pairing-handover-verification" data-admin-only aria-describedby="pairing-handover-verification-help">
-                    <option value="standard">Standard checks</option><option value="full">Full history check</option>
+                    <option value="standard">Standard checks</option><option value="full">Full database check</option>
                   </select>
                   <p id="pairing-handover-verification-help" class="muted"></p>
                 </div>
@@ -1569,9 +1569,9 @@ G_warming = G / 2</code>
               <div class="pairing-action-description"><h3>Start this computer as master</h3><p>Before promotion, make sure no other master can control equipment or keep the virtual IP. Stop or isolate it first; being unreachable alone does not prove it has stopped. Measurements after this computer’s last snapshot may be missing.</p></div>
               <div class="pairing-action-controls">
                 <div class="pairing-verification">
-                  <label for="pairing-promote-verification">Verification for this promotion</label>
+                  <label for="pairing-promote-verification">Database check for this promotion</label>
                   <select id="pairing-promote-verification" data-admin-only aria-describedby="pairing-promote-verification-help">
-                    <option value="standard">Standard checks</option><option value="full">Full history check</option>
+                    <option value="standard">Standard checks</option><option value="full">Full database check</option>
                   </select>
                   <p id="pairing-promote-verification-help" class="muted"></p>
                 </div>
@@ -1807,8 +1807,8 @@ G_warming = G / 2</code>
           <select id="history-recovery-source" aria-describedby="history-recovery-source-help"><option value="upload">Upload a database backup</option></select>
         </div>
         <div class="history-recovery-field">
-          <label for="history-recovery-full-verification">Verification</label>
-          <select id="history-recovery-full-verification" data-admin-only aria-describedby="history-recovery-verification-help"><option value="standard">Standard checks</option><option value="full">Also verify full snapshot</option></select>
+          <label for="history-recovery-full-verification">Database check</label>
+          <select id="history-recovery-full-verification" data-admin-only aria-describedby="history-recovery-verification-help"><option value="standard">Standard checks</option><option value="full">Full database check</option></select>
         </div>
       </div>
       <div id="history-recovery-upload"><label for="history-recovery-file">Database backup (.sqlite)</label><input id="history-recovery-file" data-admin-only data-write-control type="file" accept=".sqlite,.sqlite3,.db,application/vnd.sqlite3"></div>
@@ -1823,7 +1823,7 @@ G_warming = G / 2</code>
       <h3 id="history-recovery-history-title">Previous recoveries</h3>
       <p class="muted">Review a recovery before reverting or restoring its history. Later independent records and corrections stay in place.</p>
       <div class="history-recovery-revision-options">
-        <div class="history-recovery-field"><label for="history-recovery-revision-verification">Verification for review and changes</label><select id="history-recovery-revision-verification" data-admin-only aria-describedby="history-recovery-revision-verification-help"><option value="standard">Standard checks</option><option value="full">Also verify full snapshot</option></select></div>
+        <div class="history-recovery-field"><label for="history-recovery-revision-verification">Database check for review and changes</label><select id="history-recovery-revision-verification" data-admin-only aria-describedby="history-recovery-revision-verification-help"><option value="standard">Standard checks</option><option value="full">Full database check</option></select></div>
         <p id="history-recovery-revision-verification-help" class="muted"></p>
       </div>
       <ul id="history-recovery-operations" aria-label="Previous history recoveries"></ul>

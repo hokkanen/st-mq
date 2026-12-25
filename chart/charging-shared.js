@@ -44,13 +44,13 @@ export function chargingSharedText(shared, focus) {
     : 'Confirmed current setting unknown.';
   const blocked = lookup({ 'provider-offline': 'provider evidence unavailable', 'input-processing': 'waiting for input processing',
     'source-time-pending': 'waiting for source time admission', 'device-permission-held': 'device permission held',
-    'readback-unavailable': 'current readback unavailable', 'control-unavailable': 'command readiness unavailable' }, current.execution?.commandBlockReason);
+    'readback-unavailable': 'charger current unavailable', 'control-unavailable': 'command readiness unavailable' }, current.execution?.commandBlockReason);
   const command = current.execution?.commandReady === true ? 'Current adjustment ready.'
     : `Current adjustment blocked: ${blocked ?? 'readiness unknown'}.`;
-  const readback = execution === 'consistent' ? 'Charger 2 current readback respects its active current ceiling.'
-    : execution === 'inconsistent' ? 'Charger 2 current readback exceeds its active current ceiling.'
+  const readback = execution === 'consistent' ? 'Charger 2 respects its active current ceiling.'
+    : execution === 'inconsistent' ? 'Charger 2 exceeds its active current ceiling.'
       : execution === 'settling' ? 'Charger 2 allocation change is settling.'
-        : execution === 'not-exercised' ? 'Charger 2 current sharing has not been exercised.' : 'Charger 2 allocation readback is unconfirmed.';
+        : execution === 'not-exercised' ? 'Charger 2 current sharing has not been exercised.' : 'Charger 2 current is unconfirmed.';
   return [`Shared priority: ${priorityName(current.selectedPriority)}.`, peerText, overlap, consistency,
     ...(shared?.priorityChanges ? [`Observed priority changes: ${shared.priorityChanges}.`] : []), allowance, setting, command, readback, ...models, bounds,
     'Allocation checks use reported limits and configured ceilings. Unknown current uses the maximum available within shared property capacity as a delivery estimate. Model checks do not confirm charger readiness, physical delivery or global optimality.'].join(' ');

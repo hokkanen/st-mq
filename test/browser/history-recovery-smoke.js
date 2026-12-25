@@ -433,8 +433,8 @@ try {
   assert.equal(await evaluate(`${$('pairing-rejoin')}.textContent`), 'Resume mirroring');
   assert.equal(await evaluate(`${$('pairing-rejoin')}.disabled`), false);
   assert.equal(await evaluate(`${$('pairing-rejoin-storage')}.hidden`), true);
-  assert.match(await evaluate(`${$('pairing-sync')}.textContent`), /paused after a verification failure/);
-  assert.match(await evaluate(`${$('history-recovery-status')}.textContent`), /paused after a verification failure/);
+  assert.match(await evaluate(`${$('pairing-sync')}.textContent`), /paused after a failed database check/);
+  assert.match(await evaluate(`${$('history-recovery-status')}.textContent`), /paused after a failed database check/);
   assert.doesNotMatch(await evaluate(`${$('history-recovery-review')}.textContent+${$('history-recovery-peer')}.textContent`), /unmatched|divergent|skipped|discard|not yet been assessed/i);
   await evaluate(`${$('pairing-rejoin')}.focus();true`);
   await pause(2400);

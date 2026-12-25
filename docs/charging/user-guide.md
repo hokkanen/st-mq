@@ -22,7 +22,7 @@ the same arrow placement with **One extra day ↗**.
 | **Automatic charging** | Saves the scheduling preference for this equipment, including across restart and unplugging. A later native instruction can retain priority while this switch remains on. |
 | **Charge now** | Ends Pause and requests immediate charging, including with Automatic off. Explicitly replaces the displayed external Stop and supported native schedules after confirmed takeover. Current limits, protection and device readiness remain binding. Turning it off returns to Automatic and enables it if needed. ON is a request, not proof of draw. |
 | **Pause charging** | Requests a stop until unplugging or a later explicit resumption. Turns Charge now off and leaves Automatic unchanged. Survives restart and network reconnect. Check the displayed pause confirmation. |
-| **Save for this session** | Applies current charge, target, usable capacity and ready-by edits to this physical connection. It does not rewrite configured defaults. |
+| **Save for this connection** | Applies current charge, target, usable capacity and ready-by edits to this physical connection. It does not rewrite configured defaults. |
 | **Use automatic** | Appears for a dashboard Pause or supported handover from another charger instruction. It enables Automatic, ends Pause and Charge now, and returns to the price plan. |
 | **Identify** | Requests another bounded identification attempt for the current connection. An existing confirmed assignment remains visible during the check. |
 | **Shared priority** | Chooses Balanced, Charger 1 or Charger 2 for both chargers. Both cards edit the same saved choice. |
@@ -93,7 +93,7 @@ and a stale browser cannot edit a replacement connection.
 saving is its estimated remaining charging cost reduction. If sharing capacity
 changes the other charger's estimated cost, the comparison explains that effect
 and the total; the other charger's ready-by time stays unchanged. Opening the
-window does not grant extra time. **Allow one more day** approves the later
+window does not grant extra time. **Allow one extra day** approves the later
 deadline for this connection, then the button says **One day allowed** and keeps
 its estimated saving visible. The red label and **+1 day** ready-by marker end at
 the earlier deadline; the approved later deadline remains binding.
@@ -137,7 +137,7 @@ A changed connection or charging request still requires reviewing its comparison
 before making another choice. Estimates describe a plan, not guaranteed savings.
 
 Admin and family-password users can open and refresh the comparison, allow the
-day and use **Cancel flexibility** before the earlier deadline. Canceling
+day and use **Cancel extra day** before the earlier deadline. Canceling
 restores the earlier deadline with best-effort charging if it can no longer be
 met. These actions require the same current connection and control eligibility
 for both roles. A read-only instance cannot change the allowance. An approved

@@ -412,7 +412,7 @@ from committed compressor activity and auxiliary output:
 
 `power kW = compressor activity × (nominal compressor kW + circulation kW) + auxiliary kW`
 
-Auxiliary output uses the same configured capacity and stage interpretation as
+Electric heater output uses the same configured capacity and stage interpretation as
 the committed learning input. This is a nominal electrical estimate, not a heat
 meter, measured heat-pump consumption or property consumption minus charging.
 Requested hot-water circulation alone does not establish actual energy use.

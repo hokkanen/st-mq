@@ -115,8 +115,8 @@ test('saved model inputs use the same concise tooltip suffix without interval or
     assert.equal(text.split(' · ').length, 3, `${key} separates its saved basis and eligibility`);
     assert(!text.includes('Imported history') && !text.includes('GMT') && !text.includes('FMI'));
   }
-  assert.equal(historyTooltipLabel({ dataset: { key: 'model_indoor_temperature', label: 'Average indoor', unit: '°C' },
-    parsed: { x: 1, y: 23.3 }, raw: { modelInput: true } }), 'Average indoor: 23.3 °C · saved learning input · recorded input quality unavailable');
+  assert.equal(historyTooltipLabel({ dataset: { key: 'model_indoor_temperature', label: 'Indoor average', unit: '°C' },
+    parsed: { x: 1, y: 23.3 }, raw: { modelInput: true } }), 'Indoor average: 23.3 °C · saved learning input · recorded input quality unavailable');
 });
 
 test('tooltips retain truthful source, interval and derived-input distinctions for other series', () => {
@@ -132,20 +132,20 @@ test('tooltips retain truthful source, interval and derived-input distinctions f
 
 test('Garage target and pipe estimate tooltips keep control and inference distinct from measurements', () => {
   const label = key => historyTooltipLabel({ dataset: { key, label: key, unit: '°C' }, parsed: { x: 1, y: 5 }, raw: {} });
-  assert.match(label('garage_pipe_front_temperature'), /local frost-protection pipe estimate; not a direct measurement/);
-  assert.match(label('garage_room_target'), /Heat-pump controller target readback; not measured room temperature/);
+  assert.match(label('garage_pipe_front_temperature'), /freeze-protection pipe estimate; not a direct measurement/);
+  assert.match(label('garage_room_target'), /Heat-pump controller’s reported target; not measured room temperature/);
   assert.equal(historyLearningLabel('garage_temperature'), 'not used for learning');
 });
 
 test('saved indoor average tooltip identifies held rooms, genuine observation times and excluded learning', () => {
   const observedAt = Date.parse('2026-09-08T08:00:00Z');
-  const text = historyTooltipLabel({ dataset: { key: 'model_indoor_temperature', label: 'Average indoor', unit: '°C' },
+  const text = historyTooltipLabel({ dataset: { key: 'model_indoor_temperature', label: 'Indoor average', unit: '°C' },
     parsed: { x: observedAt + 3 * 3_600_000, y: 21 }, raw: { modelInput: true, savedIndoorAverage: true,
       learningUsable: false, held: true, needsAttention: true, attentionSensors: [
         { signal: 'bedroom_temperature', observedAt, reasons: ['old-reading', 'disconnected', 'invented-private-reason'] },
         { signal: 'invented-private-device', observedAt, reasons: [] },
       ] } });
-  assert.match(text, /Average indoor: 21 °C · saved indoor average · recorded input quality excluded/);
+  assert.match(text, /Indoor average: 21 °C · saved indoor average · recorded input quality excluded/);
   assert.match(text, /needs attention · using last known readings: Bedroom observed 8 Sept 2026, 11:00 GMT\+3 \(over 2 hours old, sensor disconnected\)/);
   assert.doesNotMatch(text, /invented-private/);
 });
@@ -190,11 +190,11 @@ test('shared tooltip titles group matching periods and preserve comparisons with
   const property = item('property_power', 'Property', { intervalStart: at, intervalEnd: end });
   const charger = item('charger_power', 'Charger 1', property.raw);
   assert.equal(historyTooltipTitle([property, charger]).length, 1, 'Matching intervals have one title');
-  const average = item('model_indoor_temperature', 'Average indoor', property.raw);
+  const average = item('model_indoor_temperature', 'Indoor average', property.raw);
   const title = historyTooltipTitle([property, charger, average]);
   assert.equal(title.length, 2);
   assert.match(title[0], /^Property, Charger 1: .*11:00.*11:15/);
-  assert.match(title[1], /^Average indoor: .*11:15/);
+  assert.match(title[1], /^Indoor average: .*11:15/);
   assert.doesNotMatch(title[1], /11:00/, 'The saved indoor average remains an endpoint');
   const held = { ...property, parsed: { x: end + 900000 }, raw: { ...property.raw, carriedForward: true, observedAt: end } };
   assert.match(historyTooltipTitle([held])[0], /11:30/, 'A held extension names its display time; last-recorded time stays separate provenance');
@@ -221,7 +221,7 @@ test('only saved input quality claims eligibility and never claims that eligibil
 
 test('phone tooltip wrapping retains all content within the available canvas width', t => {
   const chart = createChart(t, {}); chart.resize(375, 600);
-  const text = 'Average indoor: 21 °C · saved indoor average · recorded input quality excluded · needs attention · using last known readings: Bedroom observed 8 Sept 2026, 11:00 GMT+3 (over 2 hours old, sensor disconnected)';
+  const text = 'Indoor average: 21 °C · saved indoor average · recorded input quality excluded · needs attention · using last known readings: Bedroom observed 8 Sept 2026, 11:00 GMT+3 (over 2 hours old, sensor disconnected)';
   const lines = wrapHistoryTooltip(text, chart);
   assert(lines.length > 3);
   assert.equal(lines.join(' '), text);

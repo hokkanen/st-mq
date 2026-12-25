@@ -368,9 +368,9 @@ export function createConfigurationSource({ env, cwd, buildConfig, paths = confi
         backupPath: saved && backupId ? replacementBackupPath(paths.receiptPath, backupId) : null,
         async persist() {
           if (persisted) return;
-          if (!sameFile(file, snapshot(paths.importPath))) throw new Error('The import file changed. Apply configuration again.');
+          if (!sameFile(file, snapshot(paths.importPath))) throw new Error('The import file changed. Apply the reviewed configuration again.');
           // Do not replace HA settings changed while main checked the runtime.
-          if (!isDeepStrictEqual(await currentOptions(), current)) throw new Error('Home Assistant settings changed. Apply configuration again.');
+          if (!isDeepStrictEqual(await currentOptions(), current)) throw new Error('Home Assistant settings changed. Apply the reviewed configuration again.');
           if (replacement) transaction.backupPath = preserveReplacement(paths.receiptPath, backupId, current, file);
           writeReceipt(paths.receiptPath, receiptFor(file, 'saving', {
             ...receiptDetails,

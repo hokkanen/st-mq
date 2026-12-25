@@ -123,7 +123,7 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
   pairContext, controlAuthority, historyRecovery, recordingHealth, databaseExport, databaseVerification, modelReconstruction,
   backupCatalog, backupInspection, getDatabaseExportDirectory,
   reloadSettings, previewSettings, settingsReloadStatus = () => ({ available: false, busy: false,
-    reason: 'This instance has no reloadable configuration source.' }), staticDir = resolve('dist') }) {
+    reason: 'This computer has no reloadable configuration source.' }), staticDir = resolve('dist') }) {
   const reportReplicaReadRefusal = createReplicaReadRefusalReporter();
   let eventLogStore = null, eventLogService = null;
   const eventLog = reader => {
@@ -153,7 +153,7 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
     || Boolean(controlAuthority && !controlAuthority.canControl());
   webSessions ??= createWebSessions({ store, getAccess: access, writable: () => !writesBlocked(), peer: pairContext?.webSessions, clock });
   const recovering = () => Boolean(historyRecovery?.busy() || pairContext?.recovering?.());
-  const readOnlyMessage = 'This computer is read-only. Database edits, settings changes and device commands require the active master.';
+  const readOnlyMessage = 'This computer is read-only. Make changes on the master computer.';
   const handler = async (req, res) => {
     const releaseRequest = acquireRequest?.();
     let acceptedAccess, completingReload = false, readContext, webAccess, cookieDigest, rememberedRecord;
@@ -292,7 +292,7 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
           return json(200, result);
         }
         if (maintenance()) return json(503, { error: 'Pairing reset is in progress. Pairing status remains available.', pair: pairContext?.status(), webAccess });
-        // These jobs write only this computer's disposable verification progress.
+        // These jobs write only this computer's temporary check progress.
         // Slave operation has no main-database or device-command authority.
         if (url.pathname === '/api/model-reconstruction' && req.method === 'GET') {
           if ([...url.searchParams.keys()].length) return json(400, { error: 'Unsupported model reconstruction query.' });
@@ -312,7 +312,7 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
           return json(202, { ...await modelReconstruction.action(input), canManage: true });
         }
         if (url.pathname === '/api/database-verification' && ['GET', 'POST'].includes(req.method)) {
-          if (!databaseVerification) return json(409, { error: 'Database verification is unavailable.' });
+          if (!databaseVerification) return json(409, { error: 'The database check is unavailable.' });
           if (req.method === 'GET') {
             readContext = await getReadContext?.();
             return json(200, databaseVerification.status({ store: readContext ? readContext.store : store }));
@@ -320,7 +320,7 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
           const input = await body(req, transportLimits?.bodyTimeoutMs);
           if (!stillAuthorized()) return;
           if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length)
-            return json(400, { error: 'Start database verification with an empty JSON object.' });
+            return json(400, { error: 'Start a database check with an empty JSON object.' });
           readContext = await getReadContext?.();
           if (!stillAuthorized()) return;
           return json(202, databaseVerification.start('manual', { store: readContext ? readContext.store : store }));
@@ -444,7 +444,7 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
             throw new TypeError('Invalid door watch revision');
           const currentEngine = getEngine(), source = currentEngine?.equipment;
           if (writesBlocked() || recovering() || !source?.subscribeDoors)
-            return json(409, { error: 'Live door updates require the active master.' });
+            return json(409, { error: 'Live door updates are available on the master computer.' });
           const cancellation = new AbortController(), cancel = () => cancellation.abort();
           res.once('close', cancel);
           try {
@@ -532,25 +532,25 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
         }
         if (readContext && !readContext.store) return json(503, { error: 'Waiting for a verified master snapshot.' });
         if (req.method === 'GET' && url.pathname === '/api/heating/explorer') {
-          if (!engine.heatingExplorer) return json(503, { error: 'Heating plan exploration is unavailable on this instance.' });
+          if (!engine.heatingExplorer) return json(503, { error: 'Heating plan exploration is unavailable on this computer.' });
           const result = await engine.heatingExplorer.view();
           if (!stillAuthorized()) return;
           if (unavailable() || !readContext && engine !== getEngine())
-            return json(409, { error: 'Configuration changed during the comparison. Refresh the plan.' });
+            return json(409, { error: 'Configuration changed during the comparison. Refresh conditions.' });
           return json(200, result);
         }
         if (req.method === 'POST' && url.pathname === '/api/heating/explorer/simulate')
           return await mutate(async (current, input) => {
-            if (!current.heatingExplorer) return json(503, { error: 'Heating plan exploration is unavailable on this instance.' });
+            if (!current.heatingExplorer) return json(503, { error: 'Heating plan exploration is unavailable on this computer.' });
             const result = await current.heatingExplorer.simulate(input);
             if (!stillAuthorized()) return;
             if (unavailable() || current !== getEngine())
-              return json(409, { error: 'Configuration changed during the comparison. Refresh the plan.' });
+              return json(409, { error: 'Configuration changed during the comparison. Refresh conditions.' });
             return json(200, result);
           });
         if (req.method === 'POST' && url.pathname === '/api/heating/explorer/apply')
           return await mutate(async (current, input, commit) => {
-            if (!current.heatingExplorer) return json(503, { error: 'Heating plan exploration is unavailable on this instance.' });
+            if (!current.heatingExplorer) return json(503, { error: 'Heating plan exploration is unavailable on this computer.' });
             const receipt = await commit(() => current.heatingExplorer.apply(input));
             try { await current.update?.(); }
             catch { return json(200, { ...receipt, reconciliationPending: true }); }
@@ -558,7 +558,7 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
           });
         if (req.method === 'POST' && url.pathname === '/api/heating/explorer/cancel')
           return await mutate(async (current, input, commit) => {
-            if (!current.heatingExplorer) return json(503, { error: 'Heating plan exploration is unavailable on this instance.' });
+            if (!current.heatingExplorer) return json(503, { error: 'Heating plan exploration is unavailable on this computer.' });
             const receipt = await commit(() => current.heatingExplorer.cancel(input));
             try {
               await current.update?.();
@@ -597,7 +597,7 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
             catch (error) {
               const message = error.code === 'ocpp-setup-changed'
                 ? 'Charger setup changed. Review the current configuration before trying again.'
-                : error.code === 'authority-revoked' ? 'This instance no longer owns charger setup.'
+                : error.code === 'authority-revoked' ? 'This computer no longer controls charger setup.'
                   : 'Charger setup could not be confirmed. Review its status before trying again.';
               return json(error.statusCode ?? 503, { error: message });
             }
@@ -882,7 +882,7 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
           return;
         }
         if (req.method === 'GET' && url.pathname === '/api/contract') return json(200, engine.contract());
-        if (req.method === 'POST' && ['/api/contract', '/api/settings'].includes(url.pathname)) return json(405, { error: 'Permanent settings and electricity rates come from configuration. Use Apply configuration after editing them.' });
+        if (req.method === 'POST' && ['/api/contract', '/api/settings'].includes(url.pathname)) return json(405, { error: 'Permanent settings and electricity rates come from configuration. Edit the configuration, then apply the reviewed configuration.' });
         if (req.method === 'POST' && url.pathname === '/api/temporary') return await mutate(async (current, input, commit) => {
           const result = await commit(() => current.setTemporary(input));
           return json(200, { ...result, webAccess, ...(result.fireplace
@@ -965,10 +965,10 @@ export function createAppServer({ engine, getEngine = () => engine, store, chart
         if (/^\/api\/database-verification(?:\?|$)/.test(req.url))
           return json(error.statusCode ?? (error instanceof SyntaxError ? 400 : 503),
             error.code === 'full_verification_unavailable'
-              ? { code: error.code, error: 'Verification cannot start until a current database is available.' }
+              ? { code: error.code, error: 'The check cannot start until a current database is available.' }
               : error.code === 'full_verification_busy'
                 ? { code: error.code, error: 'Another database check is still running. Wait for it to finish, then retry.' }
-              : { error: 'Database verification is unavailable or the request is invalid. Refresh its status before retrying.' });
+              : { error: 'The database check is unavailable or the request is invalid. Refresh its status before retrying.' });
         if (req.method === 'GET' && /^\/api\/database-export(?:\?|$)/.test(req.url)
           && databaseExportErrorMessage(error.code))
           return json(error.statusCode ?? 503, { error: databaseExportErrorMessage(error.code) });

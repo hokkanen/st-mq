@@ -74,27 +74,19 @@ export const isAdaptiveRecording = observation => recordingPolicy(observation).a
 export const recordingStreamKey = observation => JSON.stringify([observation.source, observation.device,
   observation.signal, observation.unit, recordingPolicy(observation).id]);
 
+// Signals outside the chart catalogue; catalogue names come from SIGNAL_INFO.
 const names = {
   charger1_current_allowance: 'Charger 1 current allowance',
   charger2_current_allowance: 'Charger 2 current allowance',
-  controller_phase: 'Requested controller phase', dhwr_request: 'Hot-water circulation request',
-  dhwr_active: 'Hot-water circulation feedback', garage_energy: 'Garage heat-pump energy',
-  heat_savings_active: 'Tariff-control relay feedback',
-  garage_native_defrost: 'Garage heat pump defrost state', garage_native_power: 'Garage native power setting',
-  garage_native_energy: 'Garage native energy counter',
-  garage_room_target: 'Garage saved room target', garage_effective_target: 'Garage effective room target',
-  garage_external_enabled: 'Garage local temperature regulation enabled', garage_frost_active: 'Garage frost protection active',
-  garage_frost_available: 'Garage frost protection available',
-  garage_pipe_rear_temperature: 'Rear pipe temperature estimate',
-  garage_pipe_front_temperature: 'Front pipe temperature estimate',
-  learning_profit: 'Space-heating benefit after recovery', learning_aux_profit: 'Space-heating benefit with auxiliary recovery',
-  learning_recovery_error: 'Space-heating recovery-cost prediction error', learning_indoor_temperature: 'Learned normal indoor temperature',
+  controller_phase: 'Requested phase', dhwr_request: 'Hot-water circulation request',
+  learning_profit: 'Space-heating benefit after recovery', learning_aux_profit: 'Space-heating benefit with electric-heater recovery',
+  learning_recovery_error: 'Space-heating recovery-cost prediction error', learning_indoor_temperature: 'Normal reference',
 };
 export function recordedSignalInfo(signal, unit) {
   const info = SIGNAL_INFO[signal];
   return { label: info?.label ?? names[signal] ?? String(signal).replaceAll('_', ' '),
     unit: unit ?? info?.unit ?? '', group: info?.group ?? (signal?.startsWith('floor_') ? 'Floor override outputs' : 'Equipment'),
     basis: ['charger1_current_allowance', 'charger2_current_allowance'].includes(signal) ? 'Nonnegative load-balancing allowance with separate mode, source evidence and restrictions. Unchanged observations extend compact coverage; restart and unobserved periods stay unknown. Retained independently of charging reports; this does not prove physical charging.'
-      : signal?.startsWith('floor_') ? 'Reported GPIO override output: 1 on, 0 off, unknown without fresh readback. This does not prove valve position or water flow, relay contact continuity or delivered heat.'
+      : signal?.startsWith('floor_') ? 'Reported floor output: 1 on, 0 off, unknown without a fresh report. This does not prove valve position or water flow, relay contact continuity or delivered heat.'
       : info?.detail ?? null };
 }

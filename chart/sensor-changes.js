@@ -44,7 +44,7 @@ function confirmation(view, body) {
   const sensor = view.sensors.find(sensor => sensor.signal === body.signal);
   return `Record ${labels[body.signal]} sensor ${reasons[body.reason].toLowerCase()} now?\n\n${sensor.affectsLearning === false
     ? 'This records a measurement change for this sensor. It does not reset house learning.'
-    : `This excludes only the changed sensor for ${view.settlingMinutes ?? 30} minutes while it settles. Previous observations, learned coefficients, validation evidence and the normal-temperature reference are kept. Learning never fits across the measurement change; new readings gradually recalibrate the model.`}\n\nRecorded readings are kept. You can revert a mistaken entry and relearn from that history.`;
+    : `This excludes only the changed sensor for ${view.settlingMinutes ?? 30} minutes while it settles. Previous observations, learned coefficients, validation evidence and the Normal reference are kept. Learning never fits across the measurement change; new readings gradually recalibrate the model.`}\n\nRecorded readings are kept. You can revert a mistaken entry and relearn from that history.`;
 }
 
 /** Keep an uncertain submission intact across refreshes and retries. */
@@ -105,7 +105,7 @@ export function createSensorChangeActions({ request, storage, makeRequestId = re
       if (failure.status >= 400 && failure.status < 500 && ![408, 429].includes(failure.status)) {
         pending = null; persist();
         message = failure.status === 401 ? 'Enter your password, then try again.'
-          : failure.status === 403 ? 'Sensor changes must be managed on the active master computer.'
+          : failure.status === 403 ? 'Sensor changes must be managed on the master computer.'
             : failure.status === 409 ? 'The change cannot be applied to the current history. Refresh to check its status.'
               : 'The change could not be saved. Refresh the sensors and try again.';
       } else message = 'Save not confirmed. Retry the same change without adding a duplicate.';
@@ -183,7 +183,7 @@ export function createSensorChangePanel({ document, request, storage, confirm, b
       node('retry').hidden = !state.pending || state.busy;
       node('retry').disabled = !available(state.view);
       node('refresh').disabled = state.busy || state.loading;
-      node('availability').textContent = state.view?.readOnly ? 'Manage changes on the active master computer.'
+      node('availability').textContent = state.view?.readOnly ? 'Manage changes on the master computer.'
         : state.view && !available(state.view) ? 'Sensor changes are unavailable in this installation.' : '';
       node('rebuild').textContent = rebuildMessage(state.view?.rebuild, state.view?.readOnly === true);
       node('rebuild').classList.toggle('form-error', state.view?.rebuild?.status === 'failed');

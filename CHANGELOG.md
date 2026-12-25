@@ -247,6 +247,13 @@ changes from published 0.9.5.
   command receipt. Its equipment fold keeps the scroll position on phones.
 - Garage status judges the outdoor weather reading by the shared 30-minute
   outdoor freshness, so a normal 10-minute-old reading is no longer shown as stale.
+- The dashboard uses one name for each thing, in cards, charts, messages and help:
+  for example Reduced heating, electric heater, hot-water circulation, Normal
+  reference, Freeze protection and master computer. The heating status and the
+  plan window explain every reason in words instead of internal codes. Outdated
+  explanations were corrected, for example the shortest charging pause, what
+  happens after the recovery hold, and estimates for missing room sensors.
+- Every first-level Home Assistant option has a readable name and a short help text.
 - The slave dashboard shows the home as of its snapshot, with that time on the
   overview, and one notice when the copy is out of date. The garage building
   shows the last recorded door positions in neutral colours instead of unknown,

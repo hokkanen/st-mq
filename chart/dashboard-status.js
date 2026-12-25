@@ -69,7 +69,7 @@ export function settingsReloadScope(status = {}) {
   const reloadable = [
     'Heating strategy, comfort limits and learning settings',
     'Electricity rates',
-    'Adaptive recording budget and verification schedule',
+    'Adaptive recording budget and check schedule',
     'Admin and family passwords',
   ];
   if (['mqtt', 'providers'].includes(status?.input)) {
@@ -80,7 +80,7 @@ export function settingsReloadScope(status = {}) {
     'Input mode',
     'Web address and port, including LAN HTTP backup enablement',
     'Data, database and backup folder locations',
-    'Topology, instance role, pairing and mirroring connections',
+    'Topology, computer role, pairing and mirroring connections',
     'Environment variables, including overrides',
   ];
   const message = reload?.unavailable === true
@@ -88,8 +88,8 @@ export function settingsReloadScope(status = {}) {
     : reload?.busy === true
       ? 'The application is starting or updating settings. Try again shortly.'
       : !supported
-        ? reload?.reason || 'Applying configuration is not available for this instance.'
-        : 'Startup environment overrides still apply. Finish heating tests or setting changes first; any pending heating restoration must complete. Changes to input mode, web listeners, storage, topology, pairing or mirroring require restart and block the whole application of settings.';
+        ? reload?.reason || 'Applying configuration is not available on this computer.'
+        : 'Startup environment overrides still apply. End manual overrides and setting changes first; any pending heating restoration must complete. Changes to input mode, web listeners, storage, topology, pairing or mirroring require restart and block the whole application of settings.';
   const configuration = reload?.configuration;
   // Pair slaves expose their local platform through pair status, not reload metadata.
   const pairCopyHelp = configuration?.environment === 'home-assistant'

@@ -138,9 +138,9 @@ test('Schedule and readings and help label forecast prices independently from un
   assert.equal(prices[1], 'Includes forecast prices');
   assert.match(prices[2], /Published prices take precedence.*2 c\/kWh.*costs exclude this planning allowance/);
   assert.match(help['Prices & uncertainty'], /Ordinary planning and one extra day use the same all-in/);
-  assert.match(help['One extra day'], /other charger keeps its deadline.*card’s estimated session cost also includes energy already delivered/i);
+  assert.match(help['One extra day'], /other charger keeps its deadline.*card’s estimated charging cost also includes energy already delivered/i);
   assert.match(help['One extra day'], /Opening or refreshing the comparison changes no deadline/);
-  assert.match(help['Allowing or canceling a day'], /best-effort.*approved deadline stays in effect.*Editing Ready by.*Losing price forecasts does not undo/);
+  assert.match(help['Allowing or cancelling a day'], /best-effort.*approved deadline stays in effect.*Editing Ready by.*Losing price forecasts does not undo/);
   assert.equal(view({ ...item, plan: { ...item.plan, usesForecast: false } }).rows.find(([label]) => label === 'Plan prices')[1], 'Published prices');
   assert.equal(view(item).rows.some(([label]) => label === 'Plan prices'), false, 'Absent pricing evidence does not claim published prices');
 });
@@ -183,7 +183,7 @@ test('one-day flexibility opens a comparison and requires a separate fenced affi
   assert.equal(calls[0][1].sessionId, 'session:charger1'); assert.match(calls[0][1].actionId, /^[\da-f-]{36}$/i);
   assert.equal($('charging-flexibility-dialog').open, false); assert.equal(document.activeElement, trigger);
   assert.equal($('charger1-defer-badge').hidden, false);
-  assert.equal(trigger.children[0].textContent, 'One day allowed');
+  assert.equal(trigger.children[0].textContent, 'One extra day allowed');
   assert.equal(trigger.children[1].textContent, '€1.60 est. saving');
   assert.equal(trigger.dataset.tone, 'deferred');
   assert.equal($('charger1-deadline').textContent, '17 Sept 06:00');
@@ -236,7 +236,7 @@ test(`${id} on ${role} keeps updated active savings visible through shared costs
     publish();
     assert.equal($(`${id}-flexibility`).children[1].textContent, card);
     assert.doesNotMatch($(`${id}-flexibility`).textContent, /Shared plan changed/);
-    assert.match($(`${id}-flexibility`).getAttribute('aria-label'), /canceling only this allowance/);
+    assert.match($(`${id}-flexibility`).getAttribute('aria-label'), /cancelling only this extra day/);
     assert.equal($(`${id}-flexibility`).dataset.tone, 'deferred');
     assert.equal($('charging-flexibility-saving').textContent, dialog);
     assert.equal($('charging-flexibility-saving').dataset.tone, 'neutral');
@@ -259,7 +259,7 @@ test('the pending grant allows only cancellation and immediately loses its highl
   panel.update(status(item));
   assert.equal($('charger1-defer-badge').hidden, false);
   await $('charger1-flexibility').listeners.get('click')({ preventDefault() {}, stopPropagation() {} });
-  assert.equal($('charging-flexibility-apply').textContent, 'Cancel flexibility');
+  assert.equal($('charging-flexibility-apply').textContent, 'Cancel extra day');
   assert.match($('charging-flexibility-risk-allowances').textContent, /€0.20 with the earlier deadline; €0.60 with the approved deadline/);
   assert.doesNotMatch($('charging-flexibility-risk-allowances').textContent, /current deadline|with one extra day/);
   t.mock.timers.tick(25);
@@ -340,7 +340,7 @@ test('checkpoint promotion returns to normal formatting and a fresh dialog can a
   panel.update({ ...status(item), now: deadlineAt + 1000 });
   assert.equal($('charger1-defer-badge').hidden, true); assert.equal($('charger1-deadline').textContent, 'tomorrow 06:00');
   await $('charger1-flexibility').listeners.get('click')({ preventDefault() {}, stopPropagation() {} });
-  assert.equal($('charging-flexibility-apply').textContent, 'Allow one more day');
+  assert.equal($('charging-flexibility-apply').textContent, 'Allow one extra day');
   assert.equal($('charging-flexibility-apply').disabled, false);
   assert.equal(calls.length, 0);
   await $('charging-flexibility-apply').listeners.get('click')();
@@ -449,7 +449,7 @@ test('forecast comparison failure cannot prevent canceling the currently active 
   panel.update(status(item)); await $('charger1-flexibility').listeners.get('click')({ preventDefault() {}, stopPropagation() {} });
   await $('charging-flexibility-refresh').listeners.get('click')();
   assert.equal($('charging-flexibility-apply').disabled, false);
-  assert.equal($('charging-flexibility-apply').textContent, 'Cancel flexibility');
+  assert.equal($('charging-flexibility-apply').textContent, 'Cancel extra day');
   await $('charging-flexibility-apply').listeners.get('click')();
   assert.equal(calls[1][1].action, 'cancel'); assert.equal($('charger1-defer-badge').hidden, true);
   panel.close();
@@ -664,7 +664,7 @@ test('both chargers use the same compact model and retain useful energy informat
   assert.deepEqual({ ...first, id: second.id, label: second.label }, second);
   assert.equal(first.soc, '20 %'); assert.equal(first.socSource, 'Configured starting charge'); assert.equal(first.gridEnergy, '32.9 kWh');
   assert.equal(chargingDisplay(status().charging, now).chargers.length, 2);
-  assert.equal(view(charger('charger2')).event, 'Automatic charging OFF');
+  assert.equal(view(charger('charger2')).event, 'Automatic charging is off');
   assert(!first.rows.some(([label]) => ['Current charge', 'Minimum charge', 'Grid energy to minimum'].includes(label)), 'Do not repeat overview metrics');
 });
 
@@ -764,7 +764,7 @@ test('a read-only charger shows one verified native window while connected', () 
   assert.equal(view(scheduled).event, 'Scheduled 23:00–tomorrow 06:00');
   assert.equal(chargingContext(status(scheduled).charging, now), 'Charger 2: Scheduled 23:00–tomorrow 06:00.');
   const away = { ...scheduled, values: { ...scheduled.values, connected: reading(false), charging: reading(true), powerKw: reading(8.2) } };
-  assert.equal(view(away).state, 'Not connected'); assert.equal(view(away).event, 'Automatic charging OFF');
+  assert.equal(view(away).state, 'Not connected'); assert.equal(view(away).event, 'Automatic charging is off');
   assert.equal(chargingContext(status(away).charging, now), '');
   const tomorrow = { ...scheduled, values: { ...scheduled.values, scheduledStartAt: reading(deadlineAt), scheduledEndAt: reading(deadlineAt + 3600_000) } };
   assert.equal(view(tomorrow).event, 'Scheduled tomorrow 06:00–07:00');
@@ -867,7 +867,7 @@ test('a planned gap only claims a pause after the controller confirms it', () =>
   for (const phase of ['active', 'waiting']) {
     const result = view({ ...item, plan: { ...item.plan, periods, feasible: true }, control: { ...control, phase },
       values: { ...item.values, charging: reading(false) } });
-    assert.equal(result.state, 'Pause unconfirmed');
+    assert.equal(result.state, 'Pause requested');
     assert.equal(result.event, 'Next period 23:00 · pause awaiting confirmation');
     assert.match(result.problem, /pause between charging periods has not been confirmed/);
     assert.equal(result.readiness, 'Readiness being checked');
@@ -899,7 +899,7 @@ test('a retained paused phase cannot override native confirmation cleared during
   for (const flags of [{ pauseConfirmed: false }, { ownsInstruction: false }, { pauseConfirmed: false, ownsInstruction: false }]) {
     const result = view({ ...item, plan: { ...item.plan, periods, feasible: true }, control: { ...control, ...flags },
       values: { ...item.values, charging: reading(false) } });
-    assert.equal(result.state, 'Pause unconfirmed');
+    assert.equal(result.state, 'Pause requested');
     assert.equal(result.event, 'Next period 23:00 · pause awaiting confirmation');
     assert.equal(result.readiness, 'Readiness being checked');
   }
@@ -916,7 +916,7 @@ test('a pause confirmed for an earlier gap cannot confirm the next gap', () => {
   const planned = { ...item, plan: { id: 'accepted', periods, deadlineAt: at('06:00'), finishAt: at('05:00'), feasible: true } };
   for (const owned of [{ startAt: at('03:30') }, null]) {
     const result = chargerDisplay({ ...planned, control: { ...control, owned } }, { now: currentTime });
-    assert.equal(result.state, 'Pause unconfirmed');
+    assert.equal(result.state, 'Pause requested');
     assert.equal(result.event, 'Next period 04:20 · pause awaiting confirmation');
     assert.equal(result.readiness, 'Readiness being checked');
   }
@@ -983,8 +983,8 @@ test('delivered energy raises estimated charge while retaining the original vehi
     progress: { deliveredGridKwh: 12, remainingGridKwh: 20.888, estimatedSoc: 34.59, hasEnergyEstimate: true, estimatedSocSource: 'vehicle' } });
   assert.equal(result.soc, '≈35 %'); assert.equal(result.gridEnergy, '≈20.9 kWh'); assert.equal(result.energyLabel, 'Grid remaining');
   assert.match(result.readingTime, /14 Sept 2026/);
-  assert.equal(Object.fromEntries(result.rows)['Delivered since charge reference'], '12 kWh from the grid');
-  assert.equal(Object.fromEntries(result.rows)['Last reported charge'], '20 % · Vehicle MQTT\nMeasured 14 Sept, 21:00');
+  assert.equal(Object.fromEntries(result.rows)['Delivered since starting charge'], '12 kWh from the grid');
+  assert.equal(Object.fromEntries(result.rows)['Last reported battery level'], '20 % · Vehicle MQTT\nMeasured 14 Sept, 21:00');
   assert.equal(result.sources, 'Estimated from vehicle charge and measured energy');
 });
 
@@ -995,8 +995,8 @@ test('vehicle-feed outage shows the retained connection estimate instead of the 
       retainedVehicleReference: true, referenceSoc: { value: 40, source: 'bmw-cardata', measuredAt } } });
   assert.equal(result.soc, '≈40 %');
   assert.equal(result.socSource, 'Estimated from last known vehicle charge');
-  assert.equal(Object.fromEntries(result.rows)['Last reported charge'], '40 % · BMW CarData\nMeasured 15 Sept, 20:00');
-  assert.equal(Object.fromEntries(result.rows)['Manual charge reference'], undefined);
+  assert.equal(Object.fromEntries(result.rows)['Last reported battery level'], '40 % · BMW CarData\nMeasured 15 Sept, 20:00');
+  assert.equal(Object.fromEntries(result.rows)['Manual starting charge'], undefined);
   assert.ok(result.notes.some(note => /Vehicle readings are unavailable.*Edit Current charge/.test(note)));
 });
 
@@ -1007,7 +1007,7 @@ test('last reported charge preserves the source and original time beside the cur
       values: { ...item.values, soc: reading(85, 'mqtt', { measuredAt, receivedAt: now }), minimumSoc: reading(95, source) },
       progress: { deliveredGridKwh: 3.5, remainingGridKwh: 5, estimatedSoc: 89, hasEnergyEstimate: true } });
     assert.equal(result.soc, '≈89 %'); assert.equal(result.minimum, '95 %');
-    const row = result.rows.find(([name]) => name === 'Last reported charge');
+    const row = result.rows.find(([name]) => name === 'Last reported battery level');
     assert.equal(row[1], `85 % · ${id === 'bmw' ? 'BMW CarData' : 'TeslaMate'}\nMeasured 15 Sept, 20:00`);
     assert.match(row[2], /Charge measured 15 Sept 2026, 20:00/);
     assert.match(row[2], /main charge estimate adds measured energy.*not necessarily the session’s starting charge/);
@@ -1015,21 +1015,21 @@ test('last reported charge preserves the source and original time beside the cur
   }
   const received = view({ ...item, values: { ...item.values, soc: reading(85, 'teslamate', { receivedAt: now }) },
     progress: { estimatedSoc: 89, hasEnergyEstimate: true } });
-  assert.equal(Object.fromEntries(received.rows)['Last reported charge'], '85 % · TeslaMate\nReceived 15 Sept, 21:00');
-  assert.match(received.rows.find(([name]) => name === 'Last reported charge')[2], /Charge received 15 Sept 2026, 21:00 · measurement time unavailable/);
+  assert.equal(Object.fromEntries(received.rows)['Last reported battery level'], '85 % · TeslaMate\nReceived 15 Sept, 21:00');
+  assert.match(received.rows.find(([name]) => name === 'Last reported battery level')[2], /Charge received 15 Sept 2026, 21:00 · measurement time unavailable/);
   const missing = view({ ...item, values: { ...item.values, soc: reading(0, 'teslamate') },
     progress: { estimatedSoc: 1, hasEnergyEstimate: true } });
-  assert.equal(Object.fromEntries(missing.rows)['Last reported charge'], '0 % · TeslaMate\nMeasurement time unavailable');
+  assert.equal(Object.fromEntries(missing.rows)['Last reported battery level'], '0 % · TeslaMate\nMeasurement time unavailable');
   const old = view({ ...item, values: { ...item.values, soc: reading(85, 'teslamate', { measuredAt: Date.parse('2025-12-31T23:30:00Z') }) },
     progress: { estimatedSoc: 89, hasEnergyEstimate: true } });
-  assert.match(Object.fromEntries(old.rows)['Last reported charge'], /Measured 1 Jan, 01:30$/);
+  assert.match(Object.fromEntries(old.rows)['Last reported battery level'], /Measured 1 Jan, 01:30$/);
   const previousYear = view({ ...item, values: { ...item.values, soc: reading(85, 'teslamate', { measuredAt: Date.parse('2025-12-31T20:00:00Z') }) },
     progress: { estimatedSoc: 89, hasEnergyEstimate: true } });
-  assert.match(Object.fromEntries(previousYear.rows)['Last reported charge'], /Measured 31 Dec 2025, 22:00$/);
+  assert.match(Object.fromEntries(previousYear.rows)['Last reported battery level'], /Measured 31 Dec 2025, 22:00$/);
   const manual = view({ ...item, values: { ...item.values, soc: reading(30, 'manual-fallback') },
     progress: { estimatedSoc: 39, hasEnergyEstimate: true } });
   assert.equal(manual.soc, '≈39 %'); assert.equal(Object.fromEntries(manual.rows)['Configured starting charge'], '30 %');
-  assert.equal(manual.rows.some(([name]) => name === 'Last reported charge'), false);
+  assert.equal(manual.rows.some(([name]) => name === 'Last reported battery level'), false);
 });
 
 test('live allowance is distinct from the configured ceiling and measured draw, including valid zero', () => {
@@ -1232,7 +1232,7 @@ test('historical replicas describe the recorded energy assumption without rewrit
 
 test('physical Charger 2 explanations preserve native vehicle constraints and distinguish instructions from effects',()=>{
   const details=Object.fromEntries(view(charger('charger2')).explanations);
-  assert.match(details['Price planning'],/economical charging periods.*at least 15 minutes/);
+  assert.match(details['Price planning'],/economical charging periods.*at least 10 minutes/);
   assert.doesNotMatch(details['Price planning'],/New prices can pause/);
   assert.match(details['Period transitions'],/several charging periods.*pause and restart.*MQTT.*confirmed charger instructions.*Actual charging activity/);
   assert.match(details['Pause recovery'],/do not expire.*loses contact with Shelly.*remain paused.*resume it in Shelly/);
@@ -1591,7 +1591,7 @@ test('saved manual current charge stays a manual reference as measured energy ad
     values: { ...item.values, soc: reading(35, 'session-anchor', { measuredAt: now }) } };
   panel.update(status(anchored));
   assert.equal($('charger1-setting-manualSoc').value, 35);
-  assert.match($('charger1-setting-manualSoc-help').textContent, /Saved manual charge reference/);
+  assert.match($('charger1-setting-manualSoc-help').textContent, /Saved manual starting charge/);
   const advanced = { ...anchored, progress: { estimatedSoc: 42, hasEnergyEstimate: true } };
   panel.update(status(advanced));
   assert.equal($('charger1-setting-manualSoc').value, 42);
@@ -1599,8 +1599,8 @@ test('saved manual current charge stays a manual reference as measured energy ad
   const presented = view(advanced);
   assert.equal(presented.socSource, 'Estimated from manual charge and measured energy');
   assert.equal(presented.readingTime, '', 'The edit timestamp is not a vehicle measurement');
-  assert.equal(Object.fromEntries(presented.rows)['Manual charge reference'], '35 %');
-  assert(!presented.rows.some(([label]) => label === 'Last reported charge'));
+  assert.equal(Object.fromEntries(presented.rows)['Manual starting charge'], '35 %');
+  assert(!presented.rows.some(([label]) => label === 'Last reported battery level'));
   panel.close();
 });
 
@@ -2206,7 +2206,7 @@ test('session drafts are discarded when the connection or request revision chang
   const field = $('charger1-setting-capacityKwh'); field.value = '68'; field.dispatch('input');
   panel.update(status({ ...item, request: { ...item.request, sessionId: 'next-session' } }));
   assert.equal(field.value, item.settings.capacityKwh); assert($('charger1-settings-save').disabled);
-  assert.match($('charger1-settings-message').textContent, /session changed/);
+  assert.match($('charger1-settings-message').textContent, /connection changed/);
   await submit($('charger1-settings-form')); assert.deepEqual(calls, []);
   field.value = '62'; field.dispatch('input');
   panel.update(status({ ...item, request: { ...item.request, sessionId: 'next-session', revision: 2 } }));
@@ -2223,7 +2223,7 @@ test('session edits show configuration defaults separately and never offer a las
   } });
   panel.update(status(item));
   const field = $('charger1-setting-capacityKwh'); field.value = '62'; field.dispatch('input');
-  assert.equal($('charger1-settings-save').textContent, 'Save for this session');
+  assert.equal($('charger1-settings-save').textContent, 'Save for this connection');
   await submit($('charger1-settings-form'));
   assert.deepEqual(calls, [['/api/charging/chargers/charger1/settings', sessionPayload('charger1', { capacityKwh: 62 })]]);
   assert.equal(field.value, 62);
@@ -2253,8 +2253,8 @@ test('expanded last reported charge explains why the current charging estimate i
     progress: { deliveredGridKwh: 3.5, remainingGridKwh: 5, estimatedSoc: 89, hasEnergyEstimate: true } }));
   assert.equal($('charger1-soc').textContent, '≈89 %'); assert.equal($('charger1-minimum').textContent, '95 %');
   const readings = $('charger1-vehicle-readings');
-  assert.match(readings.textContent, /Last reported charge85 % · BMW CarDataMeasured 15 Sept, 20:00/);
-  const label = descendants(readings).find(node => node.tagName === 'DT' && node.textContent === 'Last reported charge');
+  assert.match(readings.textContent, /Last reported battery level85 % · BMW CarDataMeasured 15 Sept, 20:00/);
+  const label = descendants(readings).find(node => node.tagName === 'DT' && node.textContent === 'Last reported battery level');
   assert.match(openDetail(label).textContent, /main charge estimate adds measured energy.*not necessarily the session’s starting charge/);
   panel.close();
 });
@@ -2276,7 +2276,7 @@ test('schedule groups separate forecast assumptions from native evidence and con
   panel.update(status(item));
   const section = $('charger2-schedule-readings'), reference = $('charger2-vehicle-readings');
   assert.match($('charger2-plan-readings').textContent, /Plan pricesIncludes forecast pricesForecast power11 kW/);
-  assert.doesNotMatch($('charger2-readings').textContent, /Forecast|Selected charging current|Last reported charge/);
+  assert.doesNotMatch($('charger2-readings').textContent, /Forecast|Selected charging current|Last reported battery level/);
   assert.match($('charger2-readings').textContent, /Load balancing16 A · UnrestrictedCharger setting16 A confirmedCharging limit16 A per phase/);
   assert.doesNotMatch(section.textContent, /Connection delivered|Charge measured/);
   assert.equal(section.textContent.split('Measured 15 Sept, 20:00').length - 1, 1, 'Original source time appears once beside the vehicle reference');
@@ -2293,7 +2293,7 @@ test('schedule groups separate forecast assumptions from native evidence and con
     assert.equal(section.textContent.split('Measured 15 Sept, 20:00').length - 1, 1);
     assert.doesNotMatch($('charger2-vehicle-notes').textContent, /storage.pending|admission.failed|logger|publisher/);
   }
-  const label = descendants(reference).find(node => node.tagName === 'DT' && node.textContent === 'Last reported charge');
+  const label = descendants(reference).find(node => node.tagName === 'DT' && node.textContent === 'Last reported battery level');
   const trigger = label.querySelector('.status-detail-trigger'); trigger.focus();
   panel.update(status({ ...item, readOnly: true, recorded: true, mqtt: { reason: 'read-only-snapshot' },
     limiter: { ...item.limiter, appliedCurrentA: 12, applicationStatus: 'pending' } }));
@@ -2414,7 +2414,7 @@ test('observed charger energy and cost use the same detail metrics with complete
   assert.equal($('charger2-state').textContent, 'Observed'); assert.equal($('charger2-completion').textContent, 'tomorrow 01:00');
   assert.equal($('charger2-delivered').textContent, '4 kWh'); assert.equal($('charger2-energy').textContent, '32 kWh');
   assert.equal($('charger2-cost').textContent, '€3.20', '32 kWh at an average rate of 10 cents per kWh');
-  assert.doesNotMatch($('charger2-readings').textContent, /Delivered since charge reference/);
+  assert.doesNotMatch($('charger2-readings').textContent, /Delivered since starting charge/);
   assert.equal($('charger2-delivered').parentElement.parentElement, $('charger2-cost').parentElement.parentElement);
   panel.update({ ...snapshot, prices: snapshot.prices.slice(0, 1) });
   assert.equal($('charger2-cost').textContent, 'No estimate', 'Partial price coverage never produces a partial total');
@@ -3366,13 +3366,13 @@ test('session Pause shares balanced expanded controls and serializes a scoped re
       control: { phase: 'paused', sessionPause: { available: true, active: true, confirmed: true } } };
     panel.update(status(confirmed));
     assert.equal($(`${id}-notice`).textContent, 'Paused until unplugging');
-    assert.equal($(`${id}-state`).textContent, 'Paused here');
-    assert.match($(`${id}-readings`).textContent, /Pause originPaused here/);
+    assert.equal($(`${id}-state`).textContent, 'Paused until unplugging');
+    assert.match($(`${id}-readings`).textContent, /PausePaused until unplugging/);
     const receipt = $(`${id}-pause-message`).textContent;
     assert.equal(receipt, 'Pause confirmed for this connection.');
     panel.update(status({ ...confirmed, control: { phase: 'unavailable', sessionPause: {
       available: false, active: true, confirmed: false, reason: 'offline' } } }));
-    assert.equal($(`${id}-notice`).textContent, 'Pause unconfirmed');
+    assert.equal($(`${id}-notice`).textContent, 'Pause requested');
     assert.equal($(`${id}-pause-message`).textContent, receipt, 'A historical confirmation receipt survives later feed loss');
     assert($(`${id}-charge-now`).disabled && $(`${id}-use-automatic`).disabled);
     panel.update({ ...status(confirmed), now: now + 24 * 3600_000 });
@@ -3414,7 +3414,7 @@ test('session Pause retains honest activity, source and no promised completion t
     'A committed request is visible before the native controller consumes the new intent');
   for (const [phase, confirmed, charging, expected] of [
     ['pausing', false, true, 'Pause requested'], ['paused', true, false, 'Paused until unplugging'],
-    ['unconfirmed', false, false, 'Pause unconfirmed'], ['paused', true, true, 'Pause unconfirmed'],
+    ['unconfirmed', false, false, 'Pause requested'], ['paused', true, true, 'Pause requested'],
   ]) {
     const current = { ...item, values: { ...item.values, charging: reading(charging) }, control: {
       phase, sessionPause: { available: true, active: true, confirmed } } };

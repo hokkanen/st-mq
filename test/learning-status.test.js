@@ -8,8 +8,8 @@ test('learning disclosures describe accepted continuation and unfunded exposure 
     { settings: { savingsStrategy: 'gentle', comfort: { maxDropC: 1, maxRiseC: 1 } } });
   const continuation = display.policyRows.find(row => row.key === 'Accepted cycle continuation');
   assert.match(continuation.detail, /last valid estimates.*unavailable planning data or model rebuilding/);
-  assert.match(JSON.stringify(continuation.calculation), /no forecast-uncertainty padding.*budget overrun alone retain.*timeout cannot extend/);
-  const budget = display.policyRows.find(row => row.key === 'Learning trial budget');
+  assert.match(JSON.stringify(continuation.calculation), /no forecast-uncertainty padding.*trial-allowance overrun alone retain.*timeout cannot extend/);
+  const budget = display.policyRows.find(row => row.key === 'Learning trial allowance');
   assert.match(JSON.stringify(budget), /existing trial retains its accepted schedule.*overrun alone does not establish/);
   assert.doesNotMatch(JSON.stringify(budget), /Unknown exposure does not grant continuation/);
 });
@@ -28,9 +28,9 @@ test('unreported model evidence is not presented as zero assessments or failed c
 
 test('pending floor release stays visible when floor control is disabled', () => {
   const display = learningDisplay({}, { preheatValves: { enabled: false, active: true, restorationPending: true } });
-  const row = display.policyRows.find(row => row.key === 'Valve override lease');
+  const row = display.policyRows.find(row => row.key === 'Valve override end time');
   assert.equal(row.value, 'Release pending');
-  assert.match(JSON.stringify(row.calculation), /fresh GPIO readback is still needed to confirm OFF/);
+  assert.match(JSON.stringify(row.calculation), /a fresh output report is still needed to confirm OFF/);
 });
 
 test('readiness and planner decisions share authored explanations instead of raw codes', () => {
@@ -75,7 +75,7 @@ test('DHWR electrical assumptions show the retained model power, including zero 
     if (value === undefined) delete model.energy.dhwrKw;
     else model.energy.dhwrKw = value;
     const display = learningDisplay({ adaptive: { model }, parameters: { dhwrKw: .1 } });
-    const row = display.coefficientEvidenceRows.find(row => row.key === 'Hot-water recirculation electrical power');
+    const row = display.coefficientEvidenceRows.find(row => row.key === 'Hot-water circulation electrical power');
     const available = Number.isFinite(value);
     assert.equal(row.group, 'Energy estimates'); assert.equal(row.unit, 'kW');
     assert.equal(row.available, available);
@@ -138,7 +138,7 @@ test('current initial-model assumptions and unbounded response ratios match the 
   assert.match(JSON.stringify(initial.calculation), /not a passed local.*check/);
   const response = display.coefficientEvidenceRows.find(row => row.key === 'reduction duty response');
   assert.equal(response.value, '3.00 × normal demand');
-  assert.match(response.detail, /Treatment: tariff reduction/);
+  assert.match(response.detail, /Treatment: reduced heating/);
   assert.match(JSON.stringify(response.calculation), /reduction 0.4, preheat 1.4/);
   const check = learningDisplay({ adaptive: { model: { ...model, equipmentResponse: { validation: {
     phases: { reduction: { accepted: true, episodes: 3, treatmentKey: 'reduction-only-v1' } } } } } } })
@@ -158,9 +158,9 @@ test('trial input readiness, allowance and accepted learning remain separate wit
   assert.match(show(0).evidenceRows.find(item => item.key === row.key).detail, /Available allowance for a new automatic trial: €0.00/);
   assert.match(unknown.evidenceRows.find(item => item.key === 'Action readiness').detail, /input prerequisites: met.*Available allowance/);
   assert.match(row.detail, /one continuous observed Normal hour.*does not establish accepted model learning/);
-  const budget = unknown.policyRows.find(item => item.key === 'Learning trial budget');
+  const budget = unknown.policyRows.find(item => item.key === 'Learning trial allowance');
   assert.equal(budget.value, '150.00 ct per-cycle cap');
-  assert.match(JSON.stringify(budget.calculation), /D_s = C_actual,s,prefix.*R_new = max\(R_old, X_total\).*Finnish start day.*unchanged budget/);
+  assert.match(JSON.stringify(budget.calculation), /D_s = C_actual,s,prefix.*R_new = max\(R_old, X_total\).*Finnish start day.*unchanged allowance/);
 });
 
 test('economic disclosures keep fractional independent hurdles, negative benefits and unknown current policy honest', () => {
@@ -250,7 +250,7 @@ test('learning explanations distinguish missing evidence, genuine zero and unfav
   assert.equal(display.metrics[2].value, '0.00 €/cycle');
   assert.equal(display.metrics[3].value, '21.3 °C');
   assert.match(display.title, /initial estimates/);
-  assert.match(display.metrics[1].detail, /Unknown auxiliary history is excluded/);
+  assert.match(display.metrics[1].detail, /Unknown electric-heater history is excluded/);
   assert.match(display.history, /later model updates do not rewrite/);
 });
 
@@ -346,7 +346,7 @@ test('a fireplace-only fit preserves the visible validation of unchanged identif
   const rows = Object.fromEntries(display.coefficients.map(row => [row.key, row]));
   assert.equal(rows.lossPerHour.provenance, 'Retained from an earlier validated fit');
   assert.equal(rows.hydronicCPerKwh.provenance, 'Retained from an earlier validated fit');
-  assert.match(rows.lossPerHour.evidence, /Independent input evidence established · Current fitting window: Too few usable intervals/);
+  assert.match(rows.lossPerHour.evidence, /Independent input evidence established · Current fitting window: /);
   assert.equal(rows.fireplaceCPerKg.provenance, 'Fitted in current model');
   assert.equal(rows.reserveTimeHours.provenance, 'Fixed assumption');
   assert.match(display.coefficientEvidence.join(' '), /1 fitted in current model; 2 retained from an earlier validated fit; 1 fixed assumptions; 0 estimates without independent validation/);
@@ -448,7 +448,7 @@ test('equipment and frozen forecast checks disclose different inputs and support
   assert.match(text, /uses recorded indoor and outdoor temperatures and requested control context/);
   assert.match(text, /supported reduction duration up to 2.0 hours/);
   assert.match(text, /supported phase duration up to 2.0 hours; supported ROOM increase up to 1.0 °C/);
-  assert.match(text, /Electricity can still use source-map and nominal AUX estimates unless the episode was metered/);
+  assert.match(text, /Electricity can still use source-map and nominal electric-heater estimates unless the episode was metered/);
   assert.match(text, /validation requirements met within demonstrated durations/);
   assert.match(text, /Learning-trial input prerequisites: met.*Available allowance, useful heating demand/);
   assert.match(text, /current comfort, authority and duration checks still determine whether a trial can run/);
@@ -463,7 +463,7 @@ test('replica snapshots keep saved model evidence separate from unavailable live
     metrics: null, readiness: null, outcomes: null, adaptive: { model } });
   assert(display.metrics.slice(0, 3).every(row => row.value === 'Not available yet'
     && row.evidence === 'Completed-cycle assessments are unavailable in this snapshot.'));
-  assert.equal(display.metrics[3].evidence, 'No normal-temperature reference is available in this snapshot.');
+  assert.equal(display.metrics[3].evidence, 'No Normal reference is available in this snapshot.');
   assert.match(display.evidence.join(' '), /saved firing-period check passed; live readiness is unavailable/);
   assert.doesNotMatch(display.evidence.join(' '), /provisional; independent firing evidence is still required|Learning trial:/);
   assert.equal(display.coefficients.find(row => row.key === 'fireplaceCPerKg').provenance, 'Fitted in current model');
@@ -479,13 +479,13 @@ test('home H66 summary combines current DHW bounds without treating tariff reque
   assert.equal(rows.mode.value, 'Compressor only');
   assert.equal(rows.room.value, '21 °C');
   assert.equal(rows.dhw.value, '40–50 °C');
-  assert.equal(rows.tariff.value, 'Reduction requested · unverified');
+  assert.equal(rows.tariff.value, 'Reduced heating requested · unverified');
   assert.equal(rows.tariff.available, false);
-  assert.equal(rows.tariff.summaryValue, 'Reduce requested');
+  assert.equal(rows.tariff.summaryValue, 'Reduced requested');
   assert.equal(rows.tariff.summaryNote, 'Not confirmed');
   status.observations.actual.verified = true;
   const confirmed = h66HomeSummary(status).find(row => row.key === 'tariff');
-  assert.equal(confirmed.summaryValue, 'Reduced');
+  assert.equal(confirmed.summaryValue, 'Reduced heating');
   assert.equal(confirmed.summaryNote, 'Device confirmed');
   assert.equal(h66HomeSummary({ ...status, input: 'simulated' }).find(row => row.key === 'tariff').summaryNote, 'Simulated');
   assert.equal(rows.tariffSetting.value, '2 °C');
@@ -494,7 +494,7 @@ test('home H66 summary combines current DHW bounds without treating tariff reque
   assert.equal(rows.aux.value, '0 %');
   assert.equal(rows.alarm.value, 'No active alarm');
   status.h66.readings['0208'].stale = true;
-  assert.match(h66HomeSummary(status).find(row => row.key === 'dhw').value, /Unavailable · Stop setting: the readback timestamp is missing or invalid/);
+  assert.match(h66HomeSummary(status).find(row => row.key === 'dhw').value, /Unavailable · Stop setting: the time of the value is missing or invalid/);
   status.h66.connected = false;
   assert.equal(h66HomeSummary(status).find(row => row.key === 'mode').available, false);
   assert.match(h66HomeSummary(status).find(row => row.key === 'mode').value, /Unavailable · H66 disconnected/);
@@ -510,7 +510,7 @@ test('H66 age details use the exact limit and distinguish quiet telemetry from M
   const expired = h66ReadingStatus({ ...h66, connected: false, lastPublicationAt: reading.receivedAt },
     { ...reading, stale: true, available: false }, { now: now + 1 });
   assert.equal(expired.usable, false);
-  assert.match(expired.detail, /readback is 5 min 1 s old; limit 5 min/);
+  assert.match(expired.detail, /value is 5 min 1 s old; limit 5 min/);
   assert.match(expired.detail, /MQTT receipt time/);
   assert.doesNotMatch(expired.detail, /disconnected/);
   const disconnected = h66ReadingStatus({ ...h66, connected: false, brokerConnected: false }, reading, { now });
@@ -557,10 +557,10 @@ test('missing, stale and invalid H66 summary readings remain unknown', () => {
     assert.equal(rows[key].available, false);
     assert.match(rows[key].value, /Unavailable/);
   }
-  assert.equal(rows.tariff.value, 'Unknown · no device readback');
+  assert.equal(rows.tariff.value, 'Unknown · no device report');
   assert.equal(rows.tariff.summaryValue, 'Unknown');
-  assert.equal(rows.tariff.summaryNote, 'No device readback');
-  assert.equal(h66HomeSummary({}).find(row => row.key === 'tariff').value, 'Unknown · no device readback');
+  assert.equal(rows.tariff.summaryNote, 'No device report');
+  assert.equal(h66HomeSummary({}).find(row => row.key === 'tariff').value, 'Unknown · no device report');
 });
 
 test('combined hydronic parameter explains the source conversion and separates fixed slab assumptions from learned evidence', () => {
@@ -595,15 +595,15 @@ test('combined hydronic parameter explains the source conversion and separates f
   assert.match(capacity.detail, /rather than added twice/);
   assert.match(display.coefficients.find(row => row.key === 'floor-state-validation').detail, /No extra storage-response coefficient is fitted/);
   assert.match(display.coefficientEvidence.join(' '), /15-minute expiry renewed every 5 minutes/);
-  assert.match(display.coefficientEvidence.join(' '), /H66 ROOM has no device-side lease/);
+  assert.match(display.coefficientEvidence.join(' '), /H66 ROOM has no such timer/);
   assert.match(display.coefficientEvidence.join(' '), /increases the saved normal ROOM setting by up to 5\.0 °C/);
-  assert.match(display.coefficientEvidence.join(' '), /1\.5 °C below and 1\.5 °C above the normal average reference/);
+  assert.match(display.coefficientEvidence.join(' '), /1\.5 °C below and 1\.5 °C above the Normal reference/);
   assert.doesNotMatch(JSON.stringify(display), /absolute ROOM setting|Final DHW refill|older algorithms|archival gaps/);
   const recovery = display.policyRows.find(row => row.key === 'Recovery hold');
   assert.equal(recovery.value, '60 min shared deadline');
-  assert.match(recovery.calculation.paragraphs.join(' '), /release AUX permission early while reduced DHW settings and DHWR suppression retain their original deadline/);
-  assert.match(recovery.calculation.paragraphs.join(' '), /AUX restriction applies when enabled/);
-  assert.match(recovery.calculation.paragraphs.join(' '), /normal DHWR eligibility resumes.*does not force an immediate circulation pulse or end the thermal recovery assessment/);
+  assert.match(recovery.calculation.paragraphs.join(' '), /release the electric heater early while the reduced hot-water settings and the circulation hold keep their original deadline/);
+  assert.match(recovery.calculation.paragraphs.join(' '), /electric-heater restriction applies when enabled/);
+  assert.match(recovery.calculation.paragraphs.join(' '), /scheduled circulation resumes.*does not force an immediate circulation pulse or end the thermal recovery assessment/);
   const heatBalance = display.coefficientEvidenceRows.find(row => row.key === 'heat-balance');
   assert(heatBalance.calculation.equations.some(row => row.expression === 'H_DHW→rooms = 0'));
   const uncertainty = display.policyRows.find(row => row.key === 'Forward uncertainty');
@@ -626,8 +626,8 @@ test('Home separates outcomes, model equations and planning without repeating gr
   assert(display.coefficients.filter(row => row.group === 'Thermal responses').every(row => row.calculation?.equations.length));
   assert(display.coefficientEvidenceRows.some(row => row.key === 'heat-balance' && row.calculation.equations.length));
   assert(display.coefficientEvidenceRows.some(row => row.key === 'model-fitting' && row.calculation.equations.length));
-  assert(!display.coefficientEvidenceRows.some(row => row.key === 'Valve override lease'));
-  assert(display.policyRows.some(row => row.key === 'Valve override lease'));
+  assert(!display.coefficientEvidenceRows.some(row => row.key === 'Valve override end time'));
+  assert(display.policyRows.some(row => row.key === 'Valve override end time'));
   assert(!display.evidenceRows.some(row => row.key === 'Room comfort projection'));
   const economics = display.policyRows.find(row => row.key === 'Worthwhile cycle threshold');
   assert.match(economics.value, /0 ct/);

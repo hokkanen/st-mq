@@ -499,7 +499,7 @@ export function getChartData({ store, input = 'offline', contract = null, market
   // energy totals; the recorded values themselves are unchanged.
   const auxCorrections = names.some(name => ['auxiliary_power', 'heat_pump_power'].includes(name))
     ? powerCorrections(store.db, range.from - H66_MAX_AGE_MS, Math.min(range.to, now), input) : [];
-  for (const correction of auxCorrections) warnings.push(`Auxiliary and heat-pump power from ${moment.tz(correction.from, CHART_TIME_ZONE).format('YYYY-MM-DD HH:mm')} to ${moment.tz(correction.to, CHART_TIME_ZONE).format('YYYY-MM-DD HH:mm')} use a dated AUX stage correction (${correction.auxStageKw ? correction.auxStageKw.join('/') + ' kW' : 'nominal thirds of the rating'}): ${correction.reason}`);
+  for (const correction of auxCorrections) warnings.push(`Electric-heater and heat-pump power from ${moment.tz(correction.from, CHART_TIME_ZONE).format('YYYY-MM-DD HH:mm')} to ${moment.tz(correction.to, CHART_TIME_ZONE).format('YYYY-MM-DD HH:mm')} use a dated electric-heater stage correction (${correction.auxStageKw ? correction.auxStageKw.join('/') + ' kW' : 'nominal thirds of the rating'}): ${correction.reason}`);
   const auxCorrection = auxiliaryPowerCorrection(store.db, input, auxCorrections);
   const chartValue = (row, flags) => auxCorrection?.replaces(row) ? null : valueOf(row, flags);
   const propertyHighestPhase = maximumPropertyCurrent && !projecting
@@ -1122,7 +1122,7 @@ export function getChartData({ store, input = 'offline', contract = null, market
   const lastReadings = Object.fromEntries([...TEMPERATURES,
     ...leftNames]
     .filter(name => lines[name]?.previous).map(name => [name, { ...lines[name].previous }]));
-  if (selectedHas(LEARNING)) warnings.push('Learning history records estimates when assessed. Gaps mean no recorded estimate; auxiliary recovery metrics exclude cycles whose auxiliary state was unknown.');
+  if (selectedHas(LEARNING)) warnings.push('Learning history records estimates when assessed. Gaps mean no recorded estimate; electric-heater recovery metrics exclude cycles whose electric-heater state was unknown.');
   const operatingModes = modeHistory.values();
   onProgress?.({ stage: 'preparing-chart' });
   return { range, now, input, ...(view === undefined ? { left } : { view }), series, shading, operatingModes,
@@ -1134,7 +1134,7 @@ export function getChartData({ store, input = 'offline', contract = null, market
     elapsedMs: Math.round((performance.now() - started) * 100) / 100,
     powerEstimate: powerNames.length ? 'Recorded phase or total energy divided by its interval duration. Current snapshots use historical per-phase voltage estimates and assume unity power factor. CSV history before voltage records uses the first usable estimates retrospectively. Missing voltage leaves derived values unavailable; measured energy is unchanged.' : null,
     heatOffBasis: 'Historical requested reduction, not compressor activity.',
-    auxHeatBasis: 'Estimated kW from H66 auxiliary output and configured capacity; cumulative counters do not identify episodes.',
+    auxHeatBasis: 'Estimated kW from H66 electric-heater output and configured capacity; cumulative counters do not identify episodes.',
     dhwrBasis: 'Requested circulation with its recorded duration; v0.7.5 CSV requests last ten minutes. MQTT acknowledgement is not physical pump feedback. Recorded electrical or switch feedback is shown separately and does not prove water flow.',
     fireplaceBasis: 'Corrected manual additions over the model burn timescale; heat release continues afterward.',
     decimation: 'Original recorded history, reduced in memory for display: first, last, minimum, maximum and missing-data breaks per time bucket. Costs use original energy intervals independently of drawing points.' } };

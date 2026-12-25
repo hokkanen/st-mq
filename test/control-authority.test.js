@@ -98,7 +98,7 @@ test('authority loss invalidates a delayed settings reload without recreating ac
     } } });
   t.after(() => app.close());
   const oldEngine = app.engine, oldClients = clients.length;
-  const reload = app.reloadSettings(), rejected = assert.rejects(reload, /authority was revoked/);
+  const reload = app.reloadSettings(), rejected = assert.rejects(reload, /Control was withdrawn/);
   await entered;
   const topic = `st-mq/control-authority/${createHash('sha256').update(CONTROL_SCOPE).digest('hex').slice(0, 32)}`;
   identity.emit('message', topic, Buffer.from(JSON.stringify({ version: 1, nodeId: randomUUID(), epoch: randomUUID(),
@@ -116,5 +116,5 @@ test('authority loss invalidates a delayed settings reload without recreating ac
   assert.equal(app.store.db.prepare('SELECT total_changes() n').get().n, changes);
   const status = await (await fetch(`http://127.0.0.1:${app.server.address().port}/api/status`)).json();
   assert.equal(status.readOnly, true, JSON.stringify(status)); assert.equal(status.controlAuthority.state, 'protected');
-  await assert.rejects(app.reloadSettings(), /authority was revoked/);
+  await assert.rejects(app.reloadSettings(), /Control was withdrawn/);
 });

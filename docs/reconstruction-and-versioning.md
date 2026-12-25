@@ -11,7 +11,7 @@ Given an intact committed learning journal, its saved configuration and initial
 seed, the selected fireplace and sensor-correction revisions, and the matching
 learning algorithm and software, replay must produce the same model checkpoint
 at the same committed journal boundary. This includes learned coefficients,
-estimated building and slab state, comfort references and learning evidence.
+estimated building and slab state, Normal references and learning evidence.
 Live learning and reconstruction must use the same ordered entry function.
 Checkpoints are replaceable caches with integrity digests and journal cursors;
 they are not the only source of model history.
@@ -624,7 +624,7 @@ remain required.
 - **2026-12-13 — learning that never resets, algorithm 23 → 24.**
   The owner approved the installation-only conversion and its paired deployment.
   Algorithm 24 keeps every learned coefficient, its carried information,
-  validation, action response, energy calibration, counter and comfort reference
+  validation, action response, energy calibration, counter and Normal reference
   across equipment, treatment, source-model, slab-prior and indoor-weight changes
   and native ROOM edits; only configured, unlearned inputs follow the settings,
   and an indoor-weight change is a measurement boundary. Recorded ROOM-change
@@ -640,7 +640,7 @@ remain required.
   compressor demand to the room from about 1 to 0.15 of full output per °C and removes
   its response to modelled stored heat, because the heat pump controls its water
   temperature from the outdoor temperature. Learned house coefficients, action
-  responses, energy calibration, counters and the comfort reference are rebuilt from
+  responses, energy calibration, counters and the Normal reference are rebuilt from
   the unchanged journal; responses learned as a ratio to Normal demand adopt the
   corrected denominator. SQLite schema 37 and journaled layout 32 stay unchanged.
   The same preservation, rebuild, re-anchoring, verified-backup and fresh-snapshot
@@ -718,7 +718,7 @@ settling. Ordered updates preserve the same result across restart and replay.
 Sensor changes and reversals are compact immutable journal events. A sensor change
 masks only the changed sensor during its settling period and prevents thermal
 intervals crossing the boundary. Existing coefficients, validation, completed
-episodes and comfort references remain available for gradual recalibration.
+episodes and Normal references remain available for gradual recalibration.
 Outdoor changes keep unrelated indoor measurements. Current live and committed
 outdoor selection uses FMI with Open-Meteo fallback, excluding noisy H66 reports. These source and continuous-reference semantics form the current algorithm;
 old development learning checkpoints require a deliberate fresh start, not an

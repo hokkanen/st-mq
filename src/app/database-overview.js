@@ -13,9 +13,9 @@ const observationFields = fields(['Value and unit', 'A numeric value, or an expl
 const learningFields = fields(
   ['Time window', 'Sample timestamp and the completed interval start/end.'],
   ['Temperatures and solar', 'Configured indoor average, contributing upstairs/downstairs/bedroom readings and weights, outdoor temperature and estimated solar radiation; unavailable values remain missing. Imported learning retains its original upstairs-only temperature.'],
-  ['Control and occupancy context', 'Requested phase, room boost, target temperature, occupied/away regime and associated episode reference.'],
-  ['Estimated electrical input', 'Compressor duty, nominal compressor power, auxiliary kW, total estimated heat-pump kW and their estimation basis.'],
-  ['Heat destination and equipment evidence', 'Space-heating compressor duty and auxiliary kW, hot-water/space-heating route, auxiliary stage and basis, observed activity and known-mode flags.'],
+  ['Control and occupancy context', 'Requested phase, room boost, target temperature, At home/Away selection and associated episode reference.'],
+  ['Estimated electrical input', 'Compressor duty, nominal compressor power, electric-heater kW, total estimated heat-pump kW and their estimation basis.'],
+  ['Heat destination and equipment evidence', 'Space-heating compressor duty and electric-heater kW, hot-water/space-heating route, electric-heater stage and basis, observed activity and known-mode flags.'],
   ['Heating context', 'Heating integral, supply-temperature shortfall, route and verification status.'],
   ['Property and charger energy context', 'Per-phase kWh, covered duration, contributing observation references and complete-coverage flags; not heat-pump metering.'],
   ['Interval inputs', 'Saved interval temperatures, radiation, phase, room boost, target and space-heating activity used by replay.'],
@@ -23,18 +23,18 @@ const learningFields = fields(
   ['Configuration and algorithm', 'Journal records also retain learning configuration, algorithm/configuration versions and an initial seed when required.']);
 const episodeFields = fields(
   ['Episode identity and duration', 'Episode reference, start/end, completion and recovery-completion status, and observed control phases.'],
-  ['Energy and equipment evidence', 'Estimated or measured basis, compressor kWh/runtime, total and recovery kWh, and observed activity/auxiliary/routing flags.'],
-  ['Auxiliary energy', 'Space-heating, hot-water and recovery auxiliary kWh.'],
-  ['Predictions and calibration context', 'Predicted total/recovery/auxiliary kWh and frozen recovery and auxiliary-risk assumptions.'],
+  ['Energy and equipment evidence', 'Estimated or measured basis, compressor kWh/runtime, total and recovery kWh, and observed activity, electric-heater and routing flags.'],
+  ['Electric-heater energy', 'Space-heating, hot-water and recovery electric-heater kWh.'],
+  ['Predictions and calibration context', 'Predicted total, recovery and electric-heater kWh and frozen recovery and electric-heater risk assumptions.'],
   ['Replay provenance', 'Committed-history basis, forecast reference, saved learning configuration, algorithm/configuration versions and initial seed when required.']);
 const nonAdaptive = [
   ...['charger1', 'charger2'].map((id, index) => [`${id}_current_allowance`, `Charger ${index + 1} current allowance`, 'Nonnegative load-balancing allowance with separate mode, original source evidence and restrictions; not measured charging. Restart and unobserved periods stay unknown. Retained independently of charging reports.', 'Every changed allowance, mode or applicable restriction; unchanged valid observations extend the existing coverage row.']),
-  ['controller_phase', 'Requested controller phase', 'Normal, preheat, reduction or recovery requested by the controller.', 'When the requested phase changes, its recorded coverage is renewed, or an orderly stop ends it.'],
-  ['dhwr_request', 'Hot-water recirculation request', 'Requested circulation pulse and its expected duration; not proof of measured pump operation.', 'When a circulation pulse is requested or its end is recorded.'],
+  ['controller_phase', 'Requested phase', 'Normal, preheat, reduced heating or recovery requested by the controller.', 'When the requested phase changes, its recorded coverage is renewed, or an orderly stop ends it.'],
+  ['dhwr_request', 'Hot-water circulation request', 'Requested circulation pulse and its expected duration; not proof of measured pump operation.', 'When a circulation pulse is requested or its end is recorded.'],
   ['learning_profit', 'Space-heating benefit after recovery', 'Estimated mean space-heating benefit for comparable completed cycles, with sample count and uncertainty; excludes hot-water service changes and unfinished attempts.', 'When the set of learning metrics changes.'],
-  ['learning_aux_profit', 'Space-heating benefit with auxiliary recovery', 'The completed-cycle space-heating estimate for cycles with observed auxiliary space-heating output during recovery.', 'When the set of learning metrics changes.'],
+  ['learning_aux_profit', 'Space-heating benefit with electric-heater recovery', 'The completed-cycle space-heating estimate for cycles with observed electric-heater output for space heating during recovery.', 'When the set of learning metrics changes.'],
   ['learning_recovery_error', 'Space-heating recovery-cost prediction error', 'Calculated error between the original space-heating recovery-cost prediction and assessed space-heating recovery.', 'When the set of learning metrics changes.'],
-  ['learning_indoor_temperature', 'Learned normal indoor temperature', 'The saved learned normal occupied temperature; a calculated result.', 'When the set of learning metrics changes.'],
+  ['learning_indoor_temperature', 'Normal reference', 'The saved indoor average learned with Normal heating; a calculated result.', 'When the set of learning metrics changes.'],
 ];
 const importedSignals = {
   stmq: ['spot_price', 'requested_heat_mode', 'indoor_temperature', 'garage_temperature', 'outdoor_temperature'],
@@ -187,7 +187,7 @@ export function* databaseOverviewQueries({ store, now = Date.now() }) {
   const totalObservations = sum([...observations.values()]);
   const scalarItems = [...observedDatasets.values()].filter(row => !row.policy.adaptive).map(row => {
     const info = recordedSignalInfo(row.signal, row.unit), definition = nonAdaptive.find(([signal]) => signal === row.signal);
-    const reason = row.signal === 'auxiliary_power' ? 'Calculated from exact auxiliary-output state and the nominal rating; every changed estimate is retained.'
+    const reason = row.signal === 'auxiliary_power' ? 'Calculated from the exact electric-heater output and the nominal rating; every changed estimate is retained.'
       : row.signal.endsWith('_hours') || row.signal === 'garage_native_energy' ? 'Counter increments must remain exact; a learned tolerance must not skip a changed total.'
         : ['indoor_temperature', 'downstairs_temperature', 'bedroom_temperature', 'garage_temperature', 'garage_temperature_2'].includes(row.signal)
           ? 'Every real sensor change is retained for thermal learning; unchanged genuine reports extend availability coverage.'
@@ -290,7 +290,7 @@ export function* databaseOverviewQueries({ store, now = Date.now() }) {
     writeBehavior: kind === 'sample' ? 'For eligible committed 15-minute learning windows.' : kind === 'episode' ? 'When a learning episode completes.' : 'When learning context or its reference configuration must be journalled.',
       fields: kind === 'sample' ? learningFields : kind === 'episode' ? episodeFields : fields(
       ['Reference context', 'Reference timestamp, optional room observation and equipment-response reset time, or adopted historical model/baseline seed and its source.'],
-      ['Sensor and control transitions', 'Sensor replacement/calibration and correction, pooled floor override mode, requested phase, room boost and occupancy changes.'],
+      ['Sensor and control transitions', 'Sensor replacement/calibration and correction, floor circuits opened together, requested phase, room boost and occupancy changes.'],
       ['Learning configuration', 'Saved control/thermal assumptions associated with this context.'],
       ['Replay versions', 'Algorithm and configuration versions, forecast reference when present, and initial model seed when required.']) }));
   const inactiveJournal = journal.get('inactive-scope');
@@ -336,7 +336,7 @@ export function* databaseOverviewQueries({ store, now = Date.now() }) {
 
   const stateCategories = [
     ['contract', "key LIKE 'contract:%'", 'Contract documents', 'Dated electricity rates; their periods are described above.'],
-    ['heat-power', "key LIKE 'heat-pump-power-config:%'", 'Heat-pump power assumptions', 'Current nominal compressor, circulation and auxiliary power assumptions; historical changes are retained in configuration events.'],
+    ['heat-power', "key LIKE 'heat-pump-power-config:%'", 'Heat-pump power assumptions', 'Current nominal compressor, circulation and electric-heater power assumptions; historical changes are retained in configuration events.'],
     ['recorder', "key LIKE 'recorder:%'", 'Adaptive recorder checkpoints', 'Shared storage feedback, learned per-signal scales, last saved values, coverage cursors and pending phase or total energy intervals.'],
     ['voltage', "key LIKE 'voltage:estimate:%'", 'Phase voltage estimate checkpoints', 'Current per-phase smoothed estimates, accepted coverage, source identity and availability, bounded candidate readings and last published estimates. Historical voltage values are recorded separately.'],
     ['acquisition', "key LIKE 'provider:%' OR key='providers:health' OR key='electricity:acquisition'", 'Provider and electricity acquisition state', 'Latest provider responses, source health/backoff and unfinished electrical integration and charging sessions needed to resume acquisition.'],
@@ -349,20 +349,20 @@ export function* databaseOverviewQueries({ store, now = Date.now() }) {
     ['settings', "key LIKE 'settings:%' OR key LIKE 'occupancy:%'", 'Settings and temporary overrides', 'Current operating settings, occupancy and timed away selections; credentials remain in external configuration.'],
     ['automation', "key LIKE 'automation:%'", 'Heating automation choices', 'Home automatic-control permission bound to current equipment identity. Pause is the initial choice.'],
     ['heating-scenarios', "key LIKE 'heating-explorer:trial:%'", 'One-cycle heating scenarios', 'Latest explicit admin approval, temporary limits, equipment binding, expiry and the cycle it started; that cycle owns the outcome. Hypothetical comparison snapshots stay in bounded memory and do not enter the database.'],
-    ['control', "key LIKE 'executor:%' OR key LIKE 'h66:%' OR key LIKE 'applied:%' OR key LIKE 'pending-plan:%' OR key LIKE 'phase-snapshot:%' OR key LIKE 'dhwr:%' OR key LIKE 'heating-test:%' OR key LIKE 'cycle:%' OR key LIKE 'trials:%' OR key LIKE 'home-startup-reference:%' OR key LIKE 'manual-learning:%'", 'Control execution and active plans', 'Execution/readback/restoration state, active cycle, pending plan, phase coverage and bounded trial allowance.'],
-    ['floor', "key='floor-override:v1'", 'Floor override restoration', 'Current ownership, sequence, outstanding release obligations and latest result. Individual GPIO output history is listed under exact measurements.'],
+    ['control', "key LIKE 'executor:%' OR key LIKE 'h66:%' OR key LIKE 'applied:%' OR key LIKE 'pending-plan:%' OR key LIKE 'phase-snapshot:%' OR key LIKE 'dhwr:%' OR key LIKE 'heating-test:%' OR key LIKE 'cycle:%' OR key LIKE 'trials:%' OR key LIKE 'home-startup-reference:%' OR key LIKE 'manual-learning:%'", 'Control execution and active plans', 'Execution, confirmation and restoration state, active cycle, pending plan, phase coverage and bounded trial allowance.'],
+    ['floor', "key='floor-override:v1'", 'Floor override restoration', 'Current ownership, sequence, outstanding release obligations and latest result. Individual floor output history is listed under exact measurements.'],
     ['equipment-tests', "key='equipment-tests:v1'", 'Equipment tests and manual operations', 'Current bounded equipment operation, restoration requirement and latest test result.'],
     ['equipment-doors', "key LIKE 'equipment:door:%'", 'Last reported door contacts', 'Latest event-only contact state and route identity retained across reconnects; original changes are recorded separately.'],
-    ['caravan-restoration', "key LIKE 'equipment:caravan-probe-restoration:v1:%'", 'Caravan probe power restoration', 'Device-bound original power and pending restoration after a placement check. Fresh native readback must confirm restoration; a completed obligation remains as an explicit null entry.'],
+    ['caravan-restoration', "key LIKE 'equipment:caravan-probe-restoration:v1:%'", 'Caravan probe power restoration', 'Device-bound original power and pending restoration after a placement check. A fresh device report must confirm restoration; a completed obligation remains as an explicit null entry.'],
     ['caravan-power-timing', "key LIKE 'equipment:caravan-power-timing:v1:%'", 'Caravan native power timing', 'Last actual native power transition and separate first-Off confirmation after uncertain connection continuity, with original source, receipt and admission clocks bound to the appliance identity and route. Application On waits five minutes; unchanged healthy reports do not renew either boundary.'],
     ['caravan-qualification', "key LIKE 'equipment:caravan-qualification:v1:%' OR key LIKE 'equipment:caravan-qualification-current:v1:%'", 'Caravan electrical association', 'Original successful native power-check evidence bound to appliance, meter and wiring; admitted healthy checkpoints, continuous loss and failed-check latch survive restart. Historical association does not replace fresh reports, control authority or restoration.'],
     ['caravan-temperature-control', "key LIKE 'equipment:dehumidifier-temperature-control:v1:%'", 'Caravan automatic power choices', 'Durable Automatic power choice and OFF/ON temperature thresholds bound to the appliance and temperature-sensor connection. These dashboard choices are separate from configured wiring and live measurements.'],
-    ['caravan-target-humidity', "key LIKE 'equipment:dehumidifier-target-humidity:v1:%'", 'Caravan target humidity', 'Last target humidity selected in the dashboard, bound to the appliance identity and connection. The controlling computer sets a different native target back to it. This dashboard choice is separate from the reported setting.'],
+    ['caravan-target-humidity', "key LIKE 'equipment:dehumidifier-target-humidity:v1:%'", 'Caravan target humidity', 'Last target humidity selected in the dashboard, bound to the appliance identity and connection. The master computer sets a different native target back to it. This dashboard choice is separate from the reported setting.'],
     ['equipment-energy', "key LIKE 'shelly:%energy:%' OR key LIKE 'mqtt:equipment-energy:%'", 'Equipment meter accumulation', 'Current counter baseline, reset/gap evidence and pending caravan or other metered-equipment accumulation.'],
     ['charging-ownership', "key LIKE 'charging:%:ownership' OR key LIKE 'charging:%:ownership:ocpp'", 'Charger ownership and restoration', 'Device-bound control permission, native baseline and unfinished current-limit restoration.'],
     ['charging', "key LIKE 'charging:%'", 'Charging choices, sessions and device state', 'Device-bound Automatic charging and shared priority choices survive restart and unplugging. Physical connections, energy baselines, vehicle observations, session edits, schedules and charger-controller state are also retained. Battery and ready-by defaults remain configured.'],
     ['easee-ocpp', "key LIKE 'easee:ocpp%'", 'Charger 1 OCPP setup', 'Current native OCPP setup verification, saved restoration baseline and control readiness.'],
-    ['garage', "key LIKE 'garage:%'", 'Garage control state', 'Device-bound Normal/Away selection, normal target, warm-up advisory and recorded pump and frost-sender status. Modes have no expiry; local protection remains independent.'],
+    ['garage', "key LIKE 'garage:%'", 'Garage control state', 'Device-bound Normal/Away selection, normal target, warm-up advisory and recorded pump and freeze-protection sender status. Modes have no expiry; local protection remains independent.'],
     ['pairing', "key='pairing-lineage'", 'Paired database lineage', 'Current pairing lineage used to identify a published database and fence slave ownership; private identifiers are omitted.'],
     ['pair-mqtt', "key='pair:mqtt-source-context'", 'Paired MQTT source context', 'Current source identities and equipment-configuration binding preserved through verified pair handover. Saved context alone grants no control authority; private broker and equipment identities are omitted.'],
     ['backup', "key='backup:metadata' OR key='storage:backup-health'", 'Database copy metadata and receipts', 'Exporter version, schema, learning algorithm and export time on a copied database, plus saved-copy and browser-transfer outcomes. These are current metadata and receipts, not proof of current integrity or a file saved on the receiving device. Private filenames and payloads are omitted.'],
@@ -405,9 +405,9 @@ export function* databaseOverviewQueries({ store, now = Date.now() }) {
     ['caravan-target-lost', "type='caravan-target-humidity-lost'", 'Caravan target humidity changed elsewhere', 'One entry when the appliance first reports a target different from the saved one, with its reported power. Retries are not recorded, and the entry does not establish what changed the setting.'],
     ['cycles', "type LIKE 'cycle-%'", 'Cycle events', 'Cycle planning, progression, interruption and completion notifications.'],
     ['heating-scenarios', "type LIKE 'heating-scenario-%'", 'One-cycle scenario events', 'Explicit scenario approvals, cancellation, expiry and completion. These describe control intent and recorded outcomes, not evidence supplied by simulations.'],
-    ['execution', "type LIKE 'h66-%' OR type LIKE 'floor-%' OR type LIKE 'heating-test-%' OR type LIKE 'control-%' OR type='restoration-pending' OR type='simulated-command-readback'", 'Equipment execution and readback events', 'Requests, confirmations, failures, restoration and manual-test outcomes.'],
+    ['execution', "type LIKE 'h66-%' OR type LIKE 'floor-%' OR type LIKE 'heating-test-%' OR type LIKE 'control-%' OR type='restoration-pending' OR type='simulated-command-readback'", 'Equipment execution and confirmation events', 'Requests, confirmations, failures, restoration and manual-test outcomes.'],
     ['caravan-restoration', "type='caravan-shutdown-restoration-pending'", 'Caravan shutdown restoration', 'Recorded when the application shuts down while Caravan probe restoration is still unconfirmed. This historical event does not establish whether restoration remains pending now.'],
-    ['garage-feed', "type='garage-external-temperature-diagnostic'", 'Garage external-temperature problems', 'Local sensor, temperature-control or frost-feed faults and recovery. Fresh measurements remain separate from saved targets.'],
+    ['garage-feed', "type='garage-external-temperature-diagnostic'", 'Garage external-temperature problems', 'Local sensor, temperature-control or freeze-protection feed faults and recovery. Fresh measurements remain separate from saved targets.'],
     ['garage-diagnostics', "type='garage-pump-diagnostic'", 'Garage native diagnostic bytes', 'Changes to raw native diagnostic bytes and their availability after genuine observation. These bytes are not interpreted as a diagnosed fault.'],
     ['garage', "type LIKE 'garage-%'", 'Garage control changes', 'Native-setting requests, Normal/Away selections, target changes and warm-up advisories.'],
     ['sensors', "type LIKE 'sensor-%' OR type='equipment-response-reset'", 'Sensor and temperature-reference changes', 'Sensor replacement, movement, calibration and correction boundaries used during reconstruction, and earlier native ROOM change records.'],
@@ -424,7 +424,7 @@ export function* databaseOverviewQueries({ store, now = Date.now() }) {
     writeBehavior: id === 'decisions' ? 'On every recorded controller decision.' : 'When the event occurs.',
     fields: id === 'charging-checks' ? fields(['Period and energy', 'Start/end, source, integrated kWh and final reference kWh.'], ['Coverage', 'Completeness and quality; Charger 2 compares its separate power estimate with native meter increments.'])
       : id === 'charging-unallocated' ? fields(['Interval and reference', 'Source, physical association, source interval and measured kWh increment.'], ['Unavailable allocation', 'Why the increment cannot be assigned to phases; not another energy series.'])
-      : id === 'heat-power-config' ? fields(['Nominal powers', 'Compressor, circulation and rated auxiliary power in kW.'], ['Version and effective time', 'Algorithm/configuration version, input mode and effective timestamp.'])
+      : id === 'heat-power-config' ? fields(['Nominal powers', 'Compressor, circulation and rated electric-heater power in kW.'], ['Version and effective time', 'Algorithm/configuration version, input mode and effective timestamp.'])
       : fields(['Event type and time', 'What happened and when.'], ['Event context', 'Associated decision, configuration, command, assessment or failure details.']) }));
   if (events.get('other')?.count) eventItems.push(item('events-other', 'Unrecognized event types', 'Distinct event types without a current writer description.', events.get('other'), {
     writeBehavior: 'Unrecognized writer; inspect the current producer before interpreting these events.', fields: fields(['Event type and time', 'What happened and when.'], ['Event context', 'Relevant details; payloads are not exposed here.']) }));
@@ -442,9 +442,9 @@ export function* databaseOverviewQueries({ store, now = Date.now() }) {
   }
   const counters = yield* aggregate('counters', "COALESCE(source_time,CAST(strftime('%s',observed_date) AS INTEGER)*1000)");
   const annotations = yield* aggregate('annotations', 'start_at', 'COALESCE(end_at,start_at)');
-  eventItems.push(item('manual-counters', 'Dated manual runtime counters', 'Manually entered compressor, auxiliary-stage and hot-water runtime readings. A date alone does not imply a known time of day.', counters, {
+  eventItems.push(item('manual-counters', 'Dated manual runtime counters', 'Manually entered compressor, electric-heater stage and hot-water runtime readings. A date alone does not imply a known time of day.', counters, {
     dateBasis: 'observation dates', datePrecision: 'date', writeBehavior: 'When manual history is added or seeded.',
-    fields: fields(['Runtime counters', 'Compressor, auxiliary 3 kW, auxiliary 6 kW and hot-water hours.'], ['Provenance', 'Observation date, optional precise time, unit and source note.']) }));
+    fields: fields(['Runtime counters', 'Compressor, electric heater 3 kW, electric heater 6 kW and hot-water hours.'], ['Provenance', 'Observation date, optional precise time, unit and source note.']) }));
   eventItems.push(item('annotations', 'Historical annotations', 'Notes about periods such as absence, heating off, uncertain boundaries and training exclusions.', annotations, {
     dateBasis: 'annotated period start / end', writeBehavior: 'When an annotation is added.',
     fields: fields(['Period and classification', 'Start/end, kind and confidence in the boundaries.'], ['Interpretation', 'Note, provenance and whether the period is excluded from training.']) }));

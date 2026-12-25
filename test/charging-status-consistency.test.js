@@ -13,7 +13,7 @@ test('lost current Pause confirmation does not claim the charger never confirmed
   const pause = chargingSessionPause(item);
   assert.equal(pause.confirmed, false);
   assert.equal(pause.unconfirmed, true);
-  assert.equal(pause.label, 'Pause unconfirmed');
+  assert.equal(pause.label, 'Pause requested');
   assert.match(pause.detail, /current stopping confirmation is unavailable/);
   assert.match(pause.detail, /physical readings and their original times/);
   assert.doesNotMatch(pause.detail, /has not confirmed/);

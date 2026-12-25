@@ -190,7 +190,7 @@ test('one home compressor row distinguishes heating, hot water, stopped and unkn
   f.payload.shading.compressorHome = intervals; f.setTracks([compressor]);
   assert.equal(activityIntervals(compressor, f.payload), intervals);
   const [caption, viewport] = f.container.children[0].children;
-  assert.equal(caption.children[0].children[0].textContent, 'Home compressor');
+  assert.equal(caption.children[0].children[0].textContent, 'Compressor · Home');
   assert.deepEqual(caption.children[0].children[1].children.map(item => item.children[1].textContent),
     ['Space heating', 'Hot water', 'Stopped', 'Routing unknown', 'Unknown']);
   const segments = viewport.children[0].children;
@@ -221,7 +221,7 @@ test('foldable pump-mode title explains every state, stays accessible and remain
   assert(items.every(item => item.children[0].attributes.get('aria-hidden') === 'true'));
   assert.match(items[0].children[1].textContent, /Protection or circulation may still operate/);
   assert.match(items[1].children[1].textContent, /as permitted/);
-  assert.match(items[2].children[1].textContent, /auxiliary heat is disabled/);
+  assert.match(items[2].children[1].textContent, /electric heater is disabled/);
   assert.match(items[3].children[1].textContent, /compressor is disabled/);
   assert.match(items[4].children[1].textContent, /without house heating/);
   f.pointer('pointermove'); assert.equal(f.extension.hidden, false);

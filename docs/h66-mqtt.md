@@ -59,7 +59,7 @@ Changing from `simulated` or `offline` to a live input requires a restart. See
 
 ## Verify live readings
 
-Open **Home → Sensors & Equipment →
+Open **Home → Sensors & equipment →
 Ground-source heat pump**. Open **All heat-pump readings**, below
 **Adjust heat-pump parameters**. Readings are grouped by function with a short
 description beside each value. Select a value for freshness and receipt time. Check:

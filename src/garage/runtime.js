@@ -112,7 +112,7 @@ export class GarageRuntime {
   }
   controlReason(now) {
     if (!this.settings.enabled) return 'Garage control is disabled in configuration.';
-    if (!this.canControl() || this.input === 'offline') return 'This instance is read-only.';
+    if (!this.canControl() || this.input === 'offline') return 'This computer is read-only.';
     if (this.closed) return 'Garage control is closed.';
     if (this.busy) return 'Wait for the current garage request to finish.';
     if (!this.adapter) return 'Waiting for the heat-pump controller connection.';
@@ -210,23 +210,23 @@ export class GarageRuntime {
     const reason = this.controlReason(now);
     const row = signal => observationView(this.engine.latest[signal] ?? this.engine.lastKnownTemperatures?.[signal], now, this.settings.maxSensorAgeMs);
     const regulationReason = {
-      starting: 'The heat-pump controller is initializing local temperature regulation.',
+      starting: 'The heat-pump controller is starting local room regulation.',
       disabled: 'Local room regulation is disabled on the heat-pump controller.',
       'sensor-stale': 'The Bluetooth temperature is unavailable. The heat-pump controller has selected its native 16°C fallback; the saved room target is unchanged.',
       'sensor-range': 'The Bluetooth temperature cannot be used for local regulation. The heat-pump controller has selected its native 16°C fallback.',
-      'frost-unavailable': 'The configured frost-protection feed is unavailable. The heat-pump controller has selected its native 16°C fallback.',
+      'frost-unavailable': 'The configured freeze-protection feed is unavailable. The heat-pump controller has selected its native 16°C fallback.',
       'native-stale': 'The heat-pump controller is waiting for fresh heat-pump readback.',
       'suspended-mode': 'Local room regulation is suspended by the heat pump’s native operating mode.',
       'setting-native-target': 'The heat-pump controller is preparing the native thermostat for local room regulation.',
-      'frost-rescue': 'Local frost rescue is selecting heating and a protective target.',
+      'frost-rescue': 'Freeze protection is heating with a protective target.',
     }[control?.status] ?? null;
     const sender = this.sender?.status(now);
     const protection = { available: control?.frostAvailable === true, active: control?.frostActive === true,
       status: !control?.frostAvailable ? 'unavailable' : control.frostActive ? 'active' : 'ready',
-      reason: !control?.frostAvailable ? 'Local frost protection is unavailable. A commissioned local frost-protection unit and fresh protection feed are required.'
-        : control.frostActive ? 'The heat-pump controller is applying the local frost-protection demand.' : 'Local frost protection is ready.',
+      reason: !control?.frostAvailable ? 'Freeze protection is unavailable. A commissioned freeze-protection unit and a fresh protection feed are required.'
+        : control.frostActive ? 'The heat-pump controller is applying the freeze-protection demand.' : 'Freeze protection is ready.',
       locations: sender?.protection?.locations ?? null, settings: sender?.settings ?? null,
-      configuration: sender?.configuration ?? { status: 'unknown', reason: 'Waiting for fresh local frost-protection unit status.', attempts: 0 },
+      configuration: sender?.configuration ?? { status: 'unknown', reason: 'Waiting for fresh freeze-protection unit status.', attempts: 0 },
       configuredSettings: copy(this.settings.protection), sender: sender ?? null };
     return { settings: copy(this.settings), status: control?.status ?? 'unavailable', reason: this.lastError ?? reason,
       mode: selection?.mode ?? null, normalTargetC: selection?.normalTargetC ?? null,

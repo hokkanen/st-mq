@@ -81,7 +81,7 @@ actual sender readback, while configuration requests remain pending until fresh
 readback matches. A successful command result alone is not confirmation.
 Missing confirmation permits one retry after 30 seconds using an unused fresh
 challenge, then stops with a visible mismatch. Explicit rejection or failure stops
-immediately. Apply configuration or restart to retry after reviewing the source;
+immediately. Apply the reviewed configuration or restart to retry after reviewing the source;
 broker reconnects and sender reboots do not reset an exhausted retry budget.
 The Bluetooth protection
 interface carries the minimum target, rescue flag and input/model validity.

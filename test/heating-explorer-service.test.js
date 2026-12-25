@@ -292,7 +292,7 @@ for (const change of ['model', 'forecast', 'observation', 'settings', 'authority
   if (change === 'settings') r.engine.settings.comfort.maxDropC = .75;
   if (change === 'authority') r.revoke();
   if (change === 'expired') r.advance(6 * 60_000);
-  assert.throws(() => r.service.apply({ previewId: preview.previewId }), /changed|controller|expired/);
+  assert.throws(() => r.service.apply({ previewId: preview.previewId }), /changed|master computer|expired/);
   assert.equal(r.service.trial(), null); assert.equal(r.engine.pendingPlan, undefined);
 });
 

@@ -164,7 +164,7 @@ function recommendation(charger, estimate, now) {
     estimatedFinishAt: null, readinessRisk: false, periodCount: rows.length, coverageOpportunities: [] };
   if (!rows.length) return { ...base, message: 'Connect with the vehicle timer already blocking immediate charging. A suggestion will use the real charging plan when it is available.' };
   if (estimate.basis === 'current-session-progress' && estimate.gridKwh === 0)
-    return { ...base, state: 'unavailable', message: 'The current session estimates no charging remains to the accepted vehicle target. Keep the recorded schedule and wait for observed vehicle completion before unplugging.' };
+    return { ...base, state: 'unavailable', message: 'No charging is estimated to remain on this connection to the accepted vehicle target. Keep the recorded schedule and wait for observed vehicle completion before unplugging.' };
   // Arrange the vehicle's native timer around existing economic periods. Prefer
   // leaving some initial charging before a real pause/resume, while preserving
   // enough planned opportunity for the declared native target. The normal
@@ -188,7 +188,7 @@ function recommendation(charger, estimate, now) {
       ? 'The real plan already includes this reported vehicle timer. Keep it and confirm it here; an earlier unidentified plan was not established by this observation. '
       : 'Set the vehicle start to this time, then confirm it here. ')
       + (estimate.basis === 'current-session-progress'
-        ? 'This uses the current session’s remaining-energy estimate. ' : 'This uses the accepted preparation battery values. ')
+        ? 'This uses the remaining-energy estimate for this connection. ' : 'This uses the accepted preparation battery values. ')
       + 'It leaves estimated room for the vehicle target within the real plan. The controller may revise that plan after identification; coverage and finish time are not guaranteed.' };
 }
 

@@ -13,7 +13,7 @@ import { chargingControlReason } from './charging-status.js';
 
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Helsinki', month: 'short', day: 'numeric',
   hour: '2-digit', minute: '2-digit', timeZoneName: 'shortOffset' });
-const labels = { temperature: 'Temperatures', door: 'Door', switch: 'Switch', power: 'Power meter', metered_switch: 'Energy meter', dehumidifier: 'Dehumidifier', heat_pump: 'Heat pump', vehicle: 'Vehicle', charger: 'Charger', sender: 'Sender', floor_override: 'Floor preheating' };
+const labels = { temperature: 'Temperatures', door: 'Door', switch: 'Switch', power: 'Power meter', metered_switch: 'Energy meter', dehumidifier: 'Dehumidifier', heat_pump: 'Heat pump', vehicle: 'Vehicle', charger: 'Charger', sender: 'Sender', floor_override: 'Floor preheat' };
 const equipmentMetadata = device => device.kind === 'floor_override' ? 'Quad switch · Sonoff'
   : [labels[device.kind] ?? pretty(device.kind || 'device'), equipmentSource(device)].join(' · ');
 const tariffControl = device => device.controls?.tariff || device.controlsHeat || device.role === 'heat_savings'
@@ -64,7 +64,7 @@ export function equipmentDevices(status = {}) {
     }])),
     controls: { switch: false, tariff: false },
     connectionState,
-    packetDetail: 'Custom lease requests and live GPIO feedback use the primary broker. Retained availability does not confirm output state.',
+    packetDetail: 'Timed output requests and live output reports use the primary broker. Retained availability does not confirm output state.',
   });
   return [...devices.values()];
 }
@@ -452,10 +452,10 @@ function vehicleConnection({ reception = {}, enabled = true, label, source, deta
 
 /** Device purpose stays separate from changing connection-check results. */
 export function equipmentConnectionIntroduction(device) {
-  if (device.kind === 'floor_override') return 'Floor-controller reports, status requests and timed lease commands use MQTT. Circuit readings and controls are shown in Home.';
+  if (device.kind === 'floor_override') return 'Floor-controller reports, status requests and timed output commands use MQTT. Circuit readings and controls are shown in Home.';
   if (device.connectionDetail) return device.connectionDetail;
   if (device.controls?.tariff || device.controlsHeat || device.role === 'heat_savings')
-    return 'Heating requests and relay readback use MQTT. Reported relay state confirms whether the requested mode was applied.';
+    return 'Heating requests and relay reports use MQTT. Reported relay state confirms whether the requested mode was applied.';
   return ({
     temperature: 'Temperature readings arrive over MQTT. Each sensor keeps its own reading and availability.',
     door: 'Door position reports arrive over MQTT. Configured commands operate the door; a new position report confirms its state.',
@@ -566,7 +566,7 @@ export function equipmentConnections(status = {}, devices = equipmentDevices(sta
         row.kind = 'control'; row.connectionState = { label: 'Commands configured', state: 'pending' };
         row.recent = 'Delivery is confirmed separately';
         row.connectionDetail = group.id === 'dhwr' ? 'Hot-water circulation uses this timed ON/OFF command route.'
-          : 'Heating mode requests use this command route; a configured topic does not confirm device delivery.';
+          : 'Heating control requests use this command route; a configured topic does not confirm device delivery.';
       } else if (group.id === 'garage-sender') {
         const sender = status.garage?.protection?.sender;
         const reportedAt = sender?.observedAt ?? sender?.receivedAt;
@@ -575,7 +575,7 @@ export function equipmentConnections(status = {}, devices = equipmentDevices(sta
           connectionState: sender?.available === true ? { label: 'Available', state: 'available' }
             : Number.isFinite(reportedAt) ? { label: 'Live report unavailable', state: 'attention' }
               : { label: 'Awaiting sender reports', state: 'pending' },
-          connectionDetail: 'Sender status and protection settings readback. Heat-pump protection readiness is shown in Garage.' });
+          connectionDetail: 'Sender status and reported protection settings. Heat-pump protection readiness is shown in Garage.' });
       } else if (group.id === 'garage-adapter') {
         const native = status.garage?.adapter ?? {};
         const communicating = native.connected === true && native.health?.deviceOnline === true
@@ -612,14 +612,14 @@ export function equipmentConnections(status = {}, devices = equipmentDevices(sta
       recorded: true, readOnly: true, lastReportAt: Math.max(...reported) });
   }
   if (status.garage?.recorded === true) for (const [group, kind, label, source, saved, reportedAt] of [
-    ['garage-sender', 'sender', 'Garage local frost protection', 'Shelly', status.garage.protection?.sender,
+    ['garage-sender', 'sender', 'Garage freeze protection', 'Shelly', status.garage.protection?.sender,
       status.garage.protection?.sender?.observedAt ?? status.garage.protection?.sender?.receivedAt],
     ['garage-adapter', 'heat_pump', 'Garage heat pump', 'Mitsubishi', status.garage.adapter,
       status.garage.adapter?.native?.powerAt],
   ]) if (saved && !rows.some(row => row.id === `connection:${group}:garage`)) rows.push({
     id: `connection:${group}:garage`, kind, label, source, area: 'garage', topics: [],
     recorded: true, readOnly: true, lastReportAt: reportedAt,
-    connectionDetail: 'Recorded device reports from the master. Live monitoring and device commands remain on the master.',
+    connectionDetail: 'Recorded device reports from the master computer. Live monitoring and device commands stay on the master computer.',
   });
   // Stable sorting keeps room temperatures in their configured order.
   const order = row => row.area === 'garage' ? garageEquipmentOrder(row) : row.kind === 'floor_override' ? 6
@@ -633,7 +633,7 @@ export function equipmentConnections(status = {}, devices = equipmentDevices(sta
     if (!(status.readOnly === true || status.readView?.source === 'verified-snapshot')) return row;
     return { ...row, recorded: true, readOnly: true, available: false,
       ...(row.id === status.dhwr?.feedback?.deviceId ? { lastReportAt: status.dhwr.feedback.state?.lastReportAt ?? status.dhwr.feedback.state?.observedAt } : {}),
-      connectionDetail: 'Recorded device reports from the master. Live monitoring and device commands remain on the master.',
+      connectionDetail: 'Recorded device reports from the master computer. Live monitoring and device commands stay on the master computer.',
       packetDetail: 'Packet times belong to the recorded master reports; this computer has no live device subscription.' };
   });
 }
@@ -688,13 +688,13 @@ export function dhwrReadingSummary(status) {
     summaryNote: recorded ? 'Recorded snapshot' : dhwr.restorationPending ? reported || 'Delivery not confirmed'
       : dhwr.attention ? 'Needs attention'
         : typeof dhwr.actualOn === 'boolean' ? powerBasis ? 'Power reported' : 'Device reported'
-          : dhwr.active ? 'Not confirmed' : 'No device readback',
+          : dhwr.active ? 'Not confirmed' : 'No device report',
     attention: !recorded && dhwr.attention === true,
     powerLabel: recorded ? 'Power' : 'Live power',
     feedbackLabel, feedbackState,
     feedbackRecent: Number.isFinite(reportedAt) ? `Reported ${clock.format(reportedAt)}`
       : recorded ? 'Live connection is inactive on this computer' : 'No live report yet',
-    request: recorded ? 'Recorded operation only. Circulation controls are available on the master.'
+    request: recorded ? 'Recorded operation only. Circulation controls are available on the master computer.'
       : dhwr.restorationPending ? 'Stop requested · delivery pending'
       : dhwr.reason || (dhwr.active ? 'Circulation requested' : 'No circulation requested'),
     duration: dhwr.durationMinutes ?? 10,
@@ -712,7 +712,7 @@ export function createEquipmentPanel({ document, request, onStatus, beforeReques
   };
   const floorSetupLink = () => {
     const paragraph = make('p', '', 'floor-setup-link');
-    const link = make('a', 'Floor preheating setup →');
+    const link = make('a', 'Floor preheat setup →');
     link.href = '#floor-preheat-details'; link.setAttribute('data-open-floor-setup', '');
     link.addEventListener('click', event => {
       if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -871,7 +871,7 @@ export function createEquipmentPanel({ document, request, onStatus, beforeReques
         }
         cells.term.textContent = row.label; cells.value.className = row.stale ? 'stale' : '';
         const relayNote = device.kind === 'floor_override'
-          ? ' GPIO output readback only; contact continuity, valve movement, water flow and thermostat restoration require physical verification.'
+          ? ' Reported floor output only; contact continuity, valve movement, water flow and thermostat restoration require physical verification.'
           : device.kind === 'heat_pump' && /_active$/.test(row.signal)
           ? ' Power enabled describes the relay, not compressor activity.' : '';
         setStatusDetail(cells.value, { label: row.value, title: `${device.label ?? 'Device'} · ${row.label}`,
@@ -1079,7 +1079,7 @@ export function createEquipmentPanel({ document, request, onStatus, beforeReques
     $('dhwr-feedback-time').textContent = dhwr.feedbackRecent;
     $('dhwr-request-state').textContent = dhwr.request;
     $('dhwr-request-state').classList.toggle('stale', dhwr.attention);
-    $('dhwr-control-help').textContent = `Each click starts a full ${dhwr.duration}-minute run, whether price control is paused or not. Stop ends it immediately.`;
+    $('dhwr-control-help').textContent = `Each click starts a full ${dhwr.duration}-minute run, whether heating control is paused or not. Stop ends it immediately.`;
     const commandRoot = $('heating-mqtt-topics');
     commandRoot.replaceChildren(); commandRoot.hidden = true;
     const checkMessage = actionKind === 'recheck' ? message : '';

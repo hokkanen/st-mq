@@ -127,7 +127,7 @@ test('slave connections retain sender history and vehicle clocks without claimin
     assert.equal(equipmentConnectionSummary(row).label, 'Recorded snapshot');
     assert.equal(equipmentConnectionSummary(row).state, 'pending');
     assert.match(equipmentConnectionSummary(row).recent, /^Reported /);
-    assert.match(row.connectionDetail, /Live monitoring.*remain on the master/);
+    assert.match(row.connectionDetail, /Live monitoring.*stay on the master computer/);
     assert.equal(row.available, false);
   }
   const sender = rows.find(row => row.kind === 'sender');
@@ -251,7 +251,7 @@ test('one SONOFF device identifies all four floor circuits without bypass contro
   });
   assert.deepEqual(Object.values(device.readings).map(row => row.label), ['1 · Living · 106 m', '2 · Living · 62 m', '3 · Storage · 38 m', '4 · Storage · 80 m']);
   assert.doesNotMatch(JSON.stringify(device), /Shelly|Output 0|local.script/);
-  assert.match(equipmentConnectionIntroduction(device), /reports.*status requests.*timed lease commands.*MQTT/);
+  assert.match(equipmentConnectionIntroduction(device), /reports.*status requests.*timed output commands.*MQTT/);
   const unavailable = equipmentConnections({}).find(device => device.kind === 'floor_override');
   assert.equal(equipmentConnectionSummary(unavailable).label, 'Status unavailable');
 });
@@ -279,12 +279,12 @@ test('floor connection requires current channel evidence without representing ov
 test('floor status and shared MQTT inventory describe each lease route once', () => {
   const preheatValves = floorOverrideStatus(floorOverrideConfiguration({ device_mac: '02:00:00:00:00:01' }));
   const device = equipmentConnections({ preheatValves, equipment: { topicGroups: [{ id: 'floor-preheat', topics: [
-    topic('GPIO output feedback and lease replies', 'stat/sonoff4chpro/LEASE'),
+    topic('Floor output reports and timer replies', 'stat/sonoff4chpro/LEASE'),
     topic('Native availability', 'tele/sonoff4chpro/LWT'),
     topic('Lease commands and fresh status requests', 'cmnd/sonoff4chpro/LEASE', 'publish'),
   ] }] } }).find(device => device.kind === 'floor_override');
   assert.deepEqual(equipmentTopicGroups(device.topics).map(group => [group.label, group.topics.map(row => row.role)]), [
-    ['Incoming', ['GPIO output feedback and lease replies', 'Native availability']],
+    ['Incoming', ['Floor output reports and timer replies', 'Native availability']],
     ['Requests & commands', ['Lease commands and fresh status requests']],
   ]);
 });
@@ -370,16 +370,16 @@ test('Garage MQTT order puts local frost protection directly below heat pump bef
     { id: 'door2', kind: 'door' }, { id: 'caravan_dehumidifier', kind: 'dehumidifier' }, { id: 'caravan', kind: 'metered_switch' },
     { id: 'blu_ht', kind: 'temperature' }, { id: 'door1', kind: 'door' }, { id: 'garage-probes', kind: 'temperature' },
   ].map(device => ({ ...device, area: 'garage', topics: [] }));
-  const protectionTopics = [topic('Sender status and protection readback', 'invented/protection/state'),
+  const protectionTopics = [topic('Sender status and protection reports', 'invented/protection/state'),
     topic('Configured protection parameters', 'invented/protection/command', 'publish')];
   const rows = equipmentConnections({ providers: { 'shelly-evse': { enabled: true } }, equipment: { devices, topicGroups: [
-    { id: 'garage-sender', label: 'Garage local frost protection', source: 'MQTT', topics: protectionTopics },
+    { id: 'garage-sender', label: 'Garage freeze protection', source: 'MQTT', topics: protectionTopics },
     { id: 'garage-adapter', topics: [topic('Status', 'invented/pump/state')] },
   ] } });
   assert.deepEqual(rows.filter(device => device.area === 'garage').map(device => device.id),
     ['connection:garage-adapter:garage', 'connection:garage-sender:garage', 'garage-probes', 'connection:shelly-evse:garage', 'blu_ht', 'caravan_dehumidifier', 'caravan', 'door1', 'door2']);
   const protection = rows.find(device => device.id === 'connection:garage-sender:garage');
-  assert.equal(protection.label, 'Garage local frost protection');
+  assert.equal(protection.label, 'Garage freeze protection');
   assert.equal(protection.kind, 'sender');
   assert.equal(protection.source, 'Shelly');
   assert.deepEqual(protection.topics, protectionTopics);

@@ -265,7 +265,7 @@ test('a running Retry reports the current action and retains its last problem se
 
 test('certificate-manager lock failures explain recovery without exposing admin diagnostics to family', () => {
   for (const [code, explanation] of [
-    ['https_manager_already_running', /Another running application instance.*Stop the duplicate/],
+    ['https_manager_already_running', /Another running copy of the application.*Stop the duplicate/],
     ['https_lock_recovery_required', /obsolete process lock/],
     ['https_lock_unavailable', /Linux process lock.*Unix-socket support/],
   ]) {

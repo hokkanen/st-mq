@@ -77,10 +77,10 @@ export function historyTooltipLabel(item) {
   else if (key === 'caravan_energy') {
     details.push('meter energy over the recorded interval');
   }
-  else if (/^garage_pipe_(rear|front)_temperature$/.test(key)) details.push('local frost-protection pipe estimate; not a direct measurement');
-  else if (['garage_room_target', 'garage_effective_target'].includes(key)) details.push('Heat-pump controller target readback; not measured room temperature');
+  else if (/^garage_pipe_(rear|front)_temperature$/.test(key)) details.push('freeze-protection pipe estimate; not a direct measurement');
+  else if (['garage_room_target', 'garage_effective_target'].includes(key)) details.push('Heat-pump controller’s reported target; not measured room temperature');
   else if (key === 'garage_away_mode') {
-    details.push('saved identity-bound intent; not device readback or confirmation of heating');
+    details.push('saved identity-bound intent; not a device report or confirmation of heating');
     if (Number.isFinite(raw.selectedAt)) details.push(`selected ${dateTime.format(raw.selectedAt)}`);
     if (raw.intentRecordedAt > raw.selectedAt) details.push(`scope recorded ${dateTime.format(raw.intentRecordedAt)}`);
     if (raw.intentBasis === 'adopted-readback') details.push('Normal baseline adopted from reported target');

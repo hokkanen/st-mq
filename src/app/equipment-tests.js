@@ -16,7 +16,7 @@ const messages = {
   EQUIPMENT_TEST_UNAVAILABLE: 'This equipment is unavailable for manual control.',
   EQUIPMENT_TEST_TARIFF: 'Heating reduction relays must use the heating controls.',
   EQUIPMENT_TEST_STATE: 'A fresh confirmed switch state is required before manual control.',
-  EQUIPMENT_TEST_AUTHORITY: 'This instance does not own equipment control.',
+  EQUIPMENT_TEST_AUTHORITY: 'This computer does not control the equipment.',
   EQUIPMENT_TEST_ROUTE: 'The original equipment connection is unavailable or has changed. Restoration is pending.',
   EQUIPMENT_TEST_UNCONFIRMED: 'The switch command is unconfirmed. Restoring its previous state is still required.',
   EQUIPMENT_TEST_RESTORE: 'The previous switch state could not be confirmed. Restoration is pending.',

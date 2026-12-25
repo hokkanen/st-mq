@@ -83,7 +83,7 @@ async function open() {
   sourceAssessment=assessRecoverySource(donor,workerData.input);
   if(workerData.mode!=='preview') {
     if(donorDigest!==workerData.preview?.donorDigest || workerData.preview?.input!==workerData.input)
-      throw invalid('Recovery preview is stale; check the other instance again');
+      throw invalid('Recovery preview is stale; check the other computer again');
     if(workerData.preview?.sourceSelection!==selectedHistory(target)) throw invalid('Selected history changed; check the source again');
     if(Boolean(workerData.preview?.incremental)!==Boolean(donor.incremental)
       || donor.incremental && learningVersion(workerData.preview.incremental)!==learningVersion(donor.incremental))
@@ -377,7 +377,7 @@ async function catchup() {
   const p = projection, input = workerData.input;
   if (epochOf(target, input) !== p.sourceEpoch || fireplaceLearningContext(target, input).fireplaceRevision !== p.sourceRevision
     || sensorRevision(target, input) !== p.sourceSensorRevision)
-    throw invalid('Recovery source changed; check the other instance again');
+    throw invalid('Recovery source changed; check the other computer again');
   const through = head(target, input);
   for (;;) {
     const rows = target.db.prepare('SELECT * FROM learning_journal WHERE input=? AND id>? AND id<=? ORDER BY id LIMIT 64')

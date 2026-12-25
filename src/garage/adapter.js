@@ -90,7 +90,7 @@ export function createGarageAdapter({ settings: input = {}, clock = Date.now, ca
   function blockers(now, ownCommand = null) {
     const reasons = [];
     if (!transport) reasons.push('The heat-pump controller connection is unavailable.');
-    if (!canControl()) reasons.push('This instance is read-only.');
+    if (!canControl()) reasons.push('This computer is read-only.');
     if (!fresh(now)) reasons.push('Waiting for fresh heat-pump controller status.');
     if (pendingTime.size) reasons.push(pendingTimeReason);
     if (!health(now).pumpCommunicating) reasons.push('Waiting for heat-pump communication.');

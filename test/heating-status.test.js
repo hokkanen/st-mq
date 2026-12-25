@@ -12,11 +12,11 @@ test('heating status distinguishes not dispatched from delivery and readback unc
     reason: 'invented private transport data' } }).detail;
   assert.match(detail('MQTT_STORAGE_PENDING'), /command was not sent.*waiting to be saved/);
   assert.match(detail('SHELLY_READBACK_TIMEOUT'), /did not confirm.*may already have changed/);
-  assert.match(detail('MQTT_AUTHORITY_LOST'), /no longer owns device control/);
+  assert.match(detail('MQTT_AUTHORITY_LOST'), /no longer controls devices/);
   assert.match(detail('FLOOR_ACTIVATION_TIMEOUT'), /activation window expired.*1\.8-second/);
   assert.match(detail('FLOOR_STALE'), /device, connection or control request changed/);
   assert.match(detail('FLOOR_EXPIRED'), /original deadline has expired/);
-  assert.match(detail('FLOOR_UNCONFIRMED'), /no confirming GPIO report/);
+  assert.match(detail('FLOOR_UNCONFIRMED'), /no confirming output report/);
   for (const code of ['invented-private-code', 'constructor', '__proto__']) {
     assert.match(detail(code), /detailed cause is unavailable/);
     assert.doesNotMatch(detail(code), /invented private/);
@@ -32,7 +32,7 @@ test('Home confirmation requires current verified evidence matching the requeste
   delete phaseMismatch.observations.actual.phase;
   assert.match(homeHeatingConfirmation(phaseMismatch).detail, /does not confirm the requested preheat settings/);
   const stale = home(); stale.observations.actual.observedAt = now - 5 * 60_000;
-  assert.match(homeHeatingConfirmation(stale).detail, /stale/);
+  assert.match(homeHeatingConfirmation(stale).detail, /out of date/);
   for (const patch of [{ stale: true }, { verified: false }, { source: 'mqtt-request' }, { observedAt: undefined }, { observedAt: now + 1 }]) {
     const status = home(); Object.assign(status.observations.actual, patch);
     assert.equal(homeHeatingConfirmation(status).state, 'attention', JSON.stringify(patch));
@@ -53,13 +53,13 @@ test('Home confirmation retains simulation, pending delivery, restoration, alarm
   assert.match(homeHeatingConfirmation(status).detail, /active alarm/);
   status.h66 = { connected: true, requested: { '0203': 22 }, readings: {
     '0203': { value: 20, available: true, observedAt: now } } };
-  assert.match(homeHeatingConfirmation(status).detail, /awaiting matching current readbacks/);
+  assert.match(homeHeatingConfirmation(status).detail, /waiting for matching heat-pump reports/);
   status.h66.readings['0203'].value = 22;
   assert.equal(homeHeatingConfirmation(status).state, 'confirmed');
   const unverified = home(); unverified.observations.actual.source = 'mqtt-request';
   unverified.h66 = { connected: true, readings: { '1A01': { value: 1, available: true, observedAt: now } } };
   assert.equal(homeHeatingConfirmation(unverified).state, 'attention', 'compressor activity cannot verify the tariff relay');
-  assert.match(homeHeatingConfirmation(unverified).detail, /tariff relay has no verified device readback/);
+  assert.match(homeHeatingConfirmation(unverified).detail, /tariff relay has no device confirmation/);
 });
 
 test('Home manual requests are confirmed from relay feedback while automatic control is disabled', () => {

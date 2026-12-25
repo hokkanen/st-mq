@@ -19,6 +19,44 @@ as “this computer” are welcome when the role is clear. These names do not re
 distinct concepts such as database replicas, provider standby or certificate
 ownership.
 
+### One term per concept
+
+Use the left column everywhere in the UI and in new texts. Names in code,
+configuration keys, MQTT topics, event codes and formula symbols keep their own
+spelling.
+
+| Use | For | Instead of |
+| --- | --- | --- |
+| Normal heating, Preheat, Reduced heating, Recovery | The four heating phases and manual modes. Lower-case “reduction” is fine for its length and end | Reduction, Reduce heating, Preheating |
+| Tariff reduction | Only the relay signal and the heat-pump setting of that name | Reduced heating |
+| electric heater | The heat pump's resistance heater; AUX stays in formulas and H66 reading names | auxiliary, AUX |
+| hot water; hot-water circulation | Tank water and its circulation; DHW and DHWR stay in formulas | DHW, domestic hot water, DHWR, recirculation |
+| Indoor average | The weighted indoor temperature | Average indoor |
+| Normal reference | The learned indoor average with Normal heating | comfort reference, normal temperature |
+| temperature deviation penalty | The planner's cost of leaving the Normal reference | discomfort |
+| trial allowance; extra cost | Money available to learning trials; what one trial is expected to cost | budget, cost exposure |
+| approved cycle | A cycle an admin approved in the plan window | one-cycle scenario, reviewed cycle |
+| Freeze protection | Garage pipe protection and native protection against freezing | frost protection, rescue |
+| Heating control | The Home control and its card heading | Heat control, Price control |
+| benefit | The estimated result of a heating cycle | profit |
+| master computer; computer | Where changes are made: “Make changes on the master computer.” | controlling computer, active master, instance |
+| Charge now; Automatic charging is on/off | The charging controls | Charge Now, Automatic off |
+| Pause requested; Paused until unplugging | A pause before and after the charger confirms it | Paused here, Pause unconfirmed |
+| One extra day | “Allow one extra day” and “Cancel extra day” | flexibility, one more day |
+| Battery level; Starting charge; Target charge | Reported by the vehicle; assumed by the plan; what to reach | Battery percentage, charge reference |
+| connection | The time a vehicle is plugged in; only “Session settings” and “Session report” say session | session |
+| Database check; Full database check; Learning check | The checks of the stored history and of the learned model | verification |
+| Using backup; Partly available | Provider feeds | In use, Partial coverage |
+| fullscreen | The enlarged chart | chart view |
+| end time | When a timed output or override ends | lease |
+| device confirmation; reported value | A confirmed command; a reading | readback, outside diagnostics |
+| Easee cloud | The remote Easee service | Easee Cloud |
+
+A chart series has the same name in its legend and in **All series**; the shared
+catalogue `src/domain/history-series.js` owns the names of recorded signals.
+Heating reasons have one list, `src/domain/heating-reasons.js`. UI texts use US spelling,
+except “cancelled/cancelling” and “metre” for lengths.
+
 Slave cards show the home [as of the snapshot](pairing.md#protected-history-and-manual-recovery).
 Evaluate their ages and schedules at that time, state it once per card in neutral
 colours, and use dates instead of “today” or “tomorrow” when the reader's day
@@ -140,7 +178,7 @@ A new token needs all three, in both themes.
 | `ev`, `ev2` | Charger 1 and Charger 2 |
 | `compressorSpace` | Home compressor space heating, and heat-pump electrical power |
 | `compressorDhw` | Hot-water operation |
-| `auxiliary` | The AUX resistance heater only: its power, output, model input and Auxiliary only mode |
+| `auxiliary` | The AUX resistance heater only: its power, output, model input and Electric heater only mode |
 | `alert` | Alarms, protection overrides and other states that need attention |
 | `dhwr` | Hot-water recirculation |
 | `firewood` | Firewood and the Preheat phase |

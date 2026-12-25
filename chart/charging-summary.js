@@ -37,11 +37,11 @@ export function chargingFlexibility(charger, { now = Date.now(), comparison = ch
     amount !== null ? extraCost ? `${amount} estimated extra cost.` : `${amount} estimated saving.`
       : loading ? 'Calculating estimated savings.' : 'A cost estimate is not currently available.',
     available && (loading || state?.refreshReason || complete) ? 'Showing the previous estimate.' : '',
-    active && available ? 'Compared with canceling only this allowance; the other charger’s choices remain in effect.' : '',
+    active && available ? 'Compared with cancelling only this extra day; the other charger’s choices remain in effect.' : '',
     sharedPlanChanged ? 'Shared costs and forecast uncertainty are explained in the comparison.' : ''].filter(Boolean).join(' ');
   return { visible, active, awaitingCheckpoint, complete, eligible: state?.eligible === true && !active && !awaitingCheckpoint && !complete,
     effectiveReadyByAt: timestamp(state?.effectiveReadyByAt ?? (state?.active ? state.deferredReadyByAt : state?.normalReadyByAt)),
-    title: active ? 'One day allowed' : 'One extra day',
+    title: active ? 'One extra day allowed' : 'One extra day',
     label, detail,
     tone: active ? 'deferred' : recommended ? 'saving' : 'neutral' };
 }
@@ -148,12 +148,12 @@ export function chargerSummary(charger, view, { now = Date.now(), formatTime = v
   const currentAdjustmentOnly = control.scheduleConfirmed === true && control.currentAdjustment?.pending === true;
   const uncertain = (enabled || chargeNow || identificationActive) && ((!currentAdjustmentOnly && ['uncertain', 'ownership-uncertain', 'unavailable', 'pause-unconfirmed', 'unconfirmed'].includes(phase))
     || chargingConfirmationMissing(charger) || !currentAdjustmentOnly && Boolean(control.errorCode) || unknownInstruction || Boolean(view.problem)
-    || view.state === 'Pause unconfirmed' || /update awaiting confirmation/.test(view.event ?? ''));
+    || !view.sessionPause && view.state === 'Pause requested' || /update awaiting confirmation/.test(view.event ?? ''));
   let roleLabel = enabled ? 'Controlled' : 'Observed', roleState = enabled ? 'controlled' : 'observed';
   let roleDetail = enabled ? 'Automatic charging chooses charging periods for the ready-by time.'
     : supported ? 'Automatic charging is off. The charger’s own activity is observed.' : 'Charging is observed; this integration cannot set its schedule.';
   if (view.sessionPause) {
-    roleLabel = 'Paused here'; roleState = view.sessionPause.confirmed ? 'manual' : 'uncertain'; roleDetail = view.sessionPause.detail;
+    roleLabel = view.sessionPause.confirmed ? 'Paused until unplugging' : 'Pause requested'; roleState = view.sessionPause.confirmed ? 'manual' : 'uncertain'; roleDetail = view.sessionPause.detail;
   } else if (['pending', 'blocked'].includes(control.takeover?.state)) {
     roleLabel = control.takeover.state === 'pending' ? 'Handover pending' : 'Handover blocked'; roleState = 'uncertain';
     roleDetail = chargingControlReason(control.takeover.reason) || (control.takeover.state === 'pending'
@@ -167,7 +167,7 @@ export function chargerSummary(charger, view, { now = Date.now(), formatTime = v
   } else if (handoverUnconfirmed || handoverPending || uncertain) {
     roleLabel = handoverUnconfirmed || takeoverUnconfirmed ? 'Handover unconfirmed' : handoverPending ? 'Handover pending' : 'Control unconfirmed';
     roleState = 'uncertain';
-    roleDetail = (view.state === 'Pause unconfirmed' ? view.problem : chargingUnconfirmedDetail(charger)) || (handoverUnconfirmed ? 'Automatic charging is off, but the charger has not confirmed the handover.'
+    roleDetail = (view.state === 'Pause requested' ? view.problem : chargingUnconfirmedDetail(charger)) || (handoverUnconfirmed ? 'Automatic charging is off, but the charger has not confirmed the handover.'
       : handoverPending ? `Manual priority has ended. Waiting for charger confirmation.${enabled ? '' : ' Automatic charging remains off.'}`
         : chargeNow ? 'The immediate charging instruction is awaiting confirmation.' : 'The charger’s current automatic instruction is awaiting confirmation.');
   } else if ((identificationInProgress || identificationActive && !enabled && !chargeNow) && !yielded) {
@@ -230,7 +230,7 @@ export function chargerSummary(charger, view, { now = Date.now(), formatTime = v
   if (charging && !/^Charging\b/i.test(activity)) activity = `Charging${activity ? ` · ${activity}` : ''}`;
   else if (view.state === 'Paused between periods') activity = `Paused between periods${activity ? ` · ${activity}` : ''}`;
   else if (!connected && !activity.startsWith(view.state ?? '')) activity = `${view.state}${activity ? ` · ${activity}` : ''}`;
-  if (['Monitoring', 'Automatic charging OFF'].includes(activity)) activity = view.state || 'Waiting for readings';
+  if (['Monitoring', 'Automatic charging is off'].includes(activity)) activity = view.state || 'Waiting for readings';
   activity ||= view.state || 'Waiting for readings';
   roleDetail = [roleDetail, chargingRecordedDetail(charger)].filter(Boolean).join('\n\n');
   const compactSummary = [roleLabel, activity, reached && !/target (?:already )?(?:met|reached)/i.test(activity) ? view.target.label : ''].filter(Boolean).join(' · ');

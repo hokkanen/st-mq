@@ -72,7 +72,7 @@ export async function start({ config = loadConfig(), readConfig = configurationR
   const canControl = () => !controlRevoked && (pairContext?.canControl?.() ?? true) && (authority?.canControl() ?? true);
   const requireRunning = () => {
     if (closed) throw new Error('The application is shutting down.');
-    if (!canControl()) throw new Error('Controller authority was revoked. This instance is read-only.');
+    if (!canControl()) throw new Error('Control was withdrawn. This computer is read-only.');
   };
   const signalHandlers = new Map();
   let finishStartup, closePending = null, runtimeStopPending = null;
@@ -323,7 +323,7 @@ export async function start({ config = loadConfig(), readConfig = configurationR
       ? 'Settings recovery failed. Restart the application after checking configuration.'
       : typeof readConfig === 'function'
         ? 'Applies configuration and reconnects providers. Input, listening addresses, ports and storage changes require restart.'
-        : 'This instance has no reloadable configuration source.',
+        : 'This computer has no reloadable configuration source.',
   });
   async function readCandidateConfiguration() {
     try {
@@ -492,7 +492,7 @@ export async function start({ config = loadConfig(), readConfig = configurationR
           throw new Error('Settings update and runtime recovery failed. Restart the application after checking options/config.');
         }
         await store.runWrite(() => store.event('settings-reload-failed', { restored: true }, clock()));
-        throw new Error('Settings could not be applied. The previous configuration was restored. Any saved Supervisor settings remain saved; retry Apply configuration.');
+        throw new Error('Settings could not be applied. The previous configuration was restored. Any saved Supervisor settings remain saved. Apply the reviewed configuration again.');
       }
     };
     reloadPending = operation();

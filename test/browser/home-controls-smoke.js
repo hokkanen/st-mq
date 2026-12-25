@@ -222,7 +222,7 @@ try {
   await evaluate(`document.getElementById('home-heat-pump-details').open = true`);
   await evaluate(`homeFixture.planningReference = true; await homeFixture.poll()`);
   await until(`document.getElementById('reference').textContent === '21.4 °C'`);
-  assert.equal(await evaluate(`document.getElementById('reference-source').textContent`), 'Learned normal temperature',
+  assert.equal(await evaluate(`document.getElementById('reference-source').textContent`), 'Learned Normal reference',
     'An unfinished plan retains the published learned comfort reference');
   await evaluate(`homeFixture.planningReference = false; await homeFixture.poll()`);
   assert.equal(await evaluate(`document.getElementById('home-preferences-details').open`), false,
@@ -240,7 +240,7 @@ try {
       && !document.getElementById('home-savings-strategy').checkVisibility();
   })()`), true, 'Three current heating readings remain visible before the optional controls');
   assert.deepEqual(await evaluate(`['home-heating-operation', 'tariff-control-state', 'dhwr']
-    .map(id => document.getElementById(id).textContent)`), ['Running', 'Normal', 'Off']);
+    .map(id => document.getElementById(id).textContent)`), ['Running', 'Normal heating', 'Off']);
   assert.match(await evaluate(`document.getElementById('tariff-control-note').textContent`), /simulated/i);
   assert.match(await evaluate(`document.getElementById('dhwr-note').textContent`), /power reported/i);
   for (const [id, evidence] of [['home-heating-operation', /compressor/i],
@@ -255,7 +255,7 @@ try {
       `${id} regains keyboard focus after its explanation closes`);
   }
   await evaluate(`homeFixture.tariffScenario = 'requested'; homeFixture.circulationScenario = 'requested'; await homeFixture.poll()`);
-  assert.equal(await evaluate(`document.getElementById('tariff-control-state').textContent`), 'Reduce requested');
+  assert.equal(await evaluate(`document.getElementById('tariff-control-state').textContent`), 'Reduced requested');
   assert.equal(await evaluate(`document.getElementById('tariff-control-note').textContent`), 'Not confirmed');
   assert.equal(await evaluate(`document.getElementById('dhwr').textContent`), 'On requested');
   assert.equal(await evaluate(`document.getElementById('dhwr-note').textContent`), 'Not confirmed');
@@ -265,7 +265,7 @@ try {
   assert.deepEqual(await evaluate(`['tariff-control-state', 'dhwr'].map(id => document.getElementById(id).textContent)`),
     ['Unknown', 'Unknown'], 'Missing physical evidence remains unknown in the compact readings');
   await evaluate(`delete homeFixture.tariffScenario; delete homeFixture.circulationScenario; await homeFixture.poll()`);
-  assert.match(await evaluate(`document.getElementById('heating-test-help').textContent`), /next controller update.*1 minute.*Preheat.*lease deadline/);
+  assert.match(await evaluate(`document.getElementById('heating-test-help').textContent`), /next controller update.*1 minute.*Preheat.*end time/);
   assert.equal(await evaluate(`document.getElementById('home-comfort-limits').textContent`), '−1.5 / +1.5 °C');
   assert.equal(await evaluate(`(() => {
     const group = document.getElementById('heating-test-buttons');
@@ -353,7 +353,7 @@ try {
       for (const row of document.querySelectorAll('#learning-panel-details .learning-entry, #home-policy-content .learning-entry')) row.open = false;
       const initial = document.querySelector(${JSON.stringify(initialModelSelector)});
       initial.open = true; initial.id = 'home-audit-initial-model'; initial.querySelector('.learning-calculation').open = true;
-      const budget = document.querySelector('#home-policy-content [data-learning-key="Learning trial budget"]');
+      const budget = document.querySelector('#home-policy-content [data-learning-key="Learning trial allowance"]');
       budget.open = true; budget.id = 'home-audit-trial-budget'; budget.querySelector('.learning-calculation').open = true;
     })()`);
     await screenshot(`${width}-${theme}-initial-model`, 'home-audit-initial-model');

@@ -267,12 +267,12 @@ try {
     window.panel.update({ ...window.fixture });
   });
   assert.equal(await evaluate("document.getElementById('charger1-defer-badge').hidden"), false);
-  assert.equal(await evaluate("document.querySelector('#charger1-flexibility .charging-flexibility-entry-title').textContent"), 'One day allowed');
+  assert.equal(await evaluate("document.querySelector('#charger1-flexibility .charging-flexibility-entry-title').textContent"), 'One extra day allowed');
   assert.equal(await evaluate("document.querySelector('#charger1-flexibility .charging-flexibility-entry-value').textContent"), '€1.60 est. saving');
   assert.equal(await evaluate("getComputedStyle(document.querySelector('#charger1-flexibility .charging-flexibility-entry-title')).color === getComputedStyle(document.getElementById('charger1-deadline')).color"), true);
   await screenshot('active-light-cards');
   await evaluate("document.getElementById('charger1-flexibility').click()");
-  await until("document.getElementById('charging-flexibility-apply').textContent === 'Cancel flexibility'");
+  await until("document.getElementById('charging-flexibility-apply').textContent === 'Cancel extra day'");
   assert.match(await evaluate("document.getElementById('charging-flexibility-risk-allowances').textContent"), /with the earlier deadline;.*with the approved deadline/);
   await screenshot('active-light-dialog'); await key('Escape');
   for (const id of ['charger1', 'charger2']) {
@@ -362,7 +362,7 @@ try {
   assert.equal(await evaluate('window.calls.at(-1).payload.action'), 'allow');
   assert.equal(await evaluate("document.getElementById('charger1-defer-badge').hidden"), false);
   await evaluate("document.getElementById('charger1-flexibility').click()");
-  await until("document.getElementById('charging-flexibility-apply').textContent === 'Cancel flexibility' && !document.getElementById('charging-flexibility-apply').disabled");
+  await until("document.getElementById('charging-flexibility-apply').textContent === 'Cancel extra day' && !document.getElementById('charging-flexibility-apply').disabled");
   await evaluate("document.getElementById('charging-flexibility-apply').click()");
   await until("!document.getElementById('charging-flexibility-dialog').open");
   assert.equal(await evaluate('window.calls.at(-1).payload.action'), 'cancel');

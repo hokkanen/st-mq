@@ -11,7 +11,7 @@ export const isReadOnlyReplica = status => status?.readOnly === true
   || status?.topology !== undefined && !['standalone', 'mirror', 'pair'].includes(status.topology)
   || status?.controlAuthority?.state === 'protected' || !pairAllowsControl(status);
 const timestamp = value => Number.isFinite(value) && value > 0 ? value : null;
-const requestLabels = { normal: 'Normal', preheat: 'Preheat', reduction: 'Reduction', recovery: 'Recovery' };
+const requestLabels = { normal: 'Normal', preheat: 'Preheat', reduction: 'Reduced heating', recovery: 'Recovery' };
 
 /** The instance role is separate from whether the master is monitoring or controlling. */
 export function instanceRoleDisplay(status) {
@@ -36,7 +36,7 @@ export function instanceRoleDisplay(status) {
     return { state: 'transition', label: 'Pair · Checking role', detail: 'Waiting for this computer’s pair role to be confirmed.' };
   }
   if (status?.controlAuthority?.state === 'protected') return { state: 'protected', label: 'CONTROL STOPPED',
-    detail: 'Another controller won authority. This computer preserves its local history without controlling devices.' };
+    detail: 'Another computer took control. This computer keeps its local history without controlling devices.' };
   if (status?.topology === 'mirror' && !['master', 'slave'].includes(status.role ?? status.instance?.role))
     return { state: 'transition', label: 'Mirror · Checking role', detail: 'Waiting for a confirmed master or slave role. Controls remain disabled.' };
   if (status?.topology === 'mirror') return isReadOnlyReplica(status)
@@ -142,8 +142,8 @@ export function replicaDisplay(status, { now = status?.now ?? Date.now(), format
       : 'No verified snapshot is available. Synchronization needs attention.'
       : state === 'clock-warning' ? 'The snapshot time is ahead of this computer. Check the clocks on both computers.'
         : state === 'stale' ? `History is out of date: ${snapshotAt !== null && now >= snapshotAt
-          ? `snapshot age ${durationText(now - snapshotAt)}; limit ${durationText(staleAfterMs)}${now - snapshotAt <= staleAfterMs ? '; synchronization reports this snapshot as stale' : ''}`
-          : 'synchronization reports stale history; snapshot age is unavailable'}. It will catch up automatically when synchronization resumes.`
+          ? `the snapshot is ${durationText(now - snapshotAt)} old; it should be at most ${durationText(staleAfterMs)} old${now - snapshotAt <= staleAfterMs ? '; synchronization reports it as out of date' : ''}`
+          : 'synchronization reports out-of-date history; the age of the snapshot is unavailable'}. It will catch up automatically when synchronization resumes.`
           : 'Showing the most recently synchronized history.';
   const snapshot = snapshotAt === null ? 'Snapshot time unavailable.'
     : `Master snapshot: ${formatTime(snapshotAt)}${future ? '' : ` · ${ageLabel(Math.max(0, now - snapshotAt))}`}.`;
@@ -152,7 +152,7 @@ export function replicaDisplay(status, { now = status?.now ?? Date.now(), format
     : `Database identity verified ${formatTime(verifiedAt)}. Later master changes are copied on the next synchronization.`;
   const protectedHistory = status?.topology === 'pair' && status.pair?.role === 'protected';
   return { state, available, snapshotAt, lastSuccessAt, verifiedAt,
-    summary: stoppedController ? 'Another controller won authority. This controller is stopped and its local history is protected for manual recovery.'
+    summary: stoppedController ? 'Another computer took control. This computer’s control is stopped and its local history is protected for manual recovery.'
       : protectedHistory ? 'Local history is protected. Mirroring will resume only after the master explicitly resolves recovery.' : summary,
     snapshot: stoppedController ? snapshotAt ? `Local history snapshot: ${formatTime(snapshotAt)}.` : 'Showing the preserved local history.' : snapshot,
     success: stoppedController ? '' : success,
@@ -204,19 +204,19 @@ export function renderReplicaStatus(document, status, { formatTime = at => new D
   }
   const display = replicaDisplay(status, { formatTime });
   const stoppedController = status.controlAuthority?.state === 'protected';
-  if ($('replica-title')) $('replica-title').textContent = stoppedController ? 'Controller stopped' : 'Database mirroring';
+  if ($('replica-title')) $('replica-title').textContent = stoppedController ? 'Control stopped' : 'Database mirroring';
   $('replica-notice').dataset.state = display.state;
   $('replica-summary').textContent = display.summary;
   $('replica-snapshot').textContent = display.snapshot;
   $('replica-success').textContent = display.success;
   $('replica-verification').textContent = display.verification;
-  $('connection').textContent = stoppedController ? 'CONTROLLER STOPPED · READ-ONLY HISTORY'
-    : status.pair?.role === 'protected' ? 'PROTECTED RECOVERY · HOME CONTROL DISABLED'
-    : status.pair?.transition ? 'ROLE CHANGE · WAITING FOR CONFIRMATION'
+  $('connection').textContent = stoppedController ? 'Control stopped · read-only history'
+    : status.pair?.role === 'protected' ? 'Protected history · Home control is off'
+    : status.pair?.transition ? 'Changing role · waiting for confirmation'
       : display.state === 'waiting' ? 'Waiting for the first snapshot' : display.state === 'ready' ? 'Recorded snapshot'
         : display.state === 'clock-warning' ? 'Recorded snapshot · check the clocks' : 'Recorded snapshot · sync needs attention';
   const view = recordedView(status);
-  $('context').textContent = stoppedController ? 'Another controller owns control. This computer preserves its local history and remains read-only until its history is explicitly recovered.'
+  $('context').textContent = stoppedController ? 'Another computer has control. This computer keeps its local history and remains read-only until its history is explicitly recovered.'
     : paired && status.pair?.role === 'protected' ? 'Local history is protected. Open Paired computers below to resolve startup or choose the next role.'
     : status.pair?.transition ? 'A role change is in progress. Controls return when the new role is confirmed.'
     : display.state === 'waiting' || display.snapshotAt === null

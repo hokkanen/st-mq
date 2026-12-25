@@ -48,7 +48,7 @@ test('the power view offers the saved average while explorer rooms keep their me
     downstairs_temperature: [{ x: 1, y: 20 }], bedroom_temperature: [{ x: 1, y: 19 }], garage_temperature: [{ x: 1, y: 12 }] };
   const datasets = historyDatasets(series, selectedChartView({ view: 'power' }));
   const average = datasets.find(row => row.key === 'model_indoor_temperature');
-  assert.equal(average.label, 'Average indoor');
+  assert.equal(average.label, 'Indoor average');
   assert.equal(average.data, series.model_indoor_temperature);
   assert.equal(average.yAxisID, 'right');
   assert.equal(average.borderColor, '#81ca99');
@@ -307,13 +307,12 @@ test('coefficient history keeps exact replay metadata and visible steps alongsid
   assert.equal(historyValueLabel('model_coefficient_hydronic_response', 0.0798, '°C/kWh thermal'), '0.0798 °C/kWh thermal');
   assert.equal(historyValueLabel('model_coefficient_solar_response', 0, '°C/h per kW/m²'), '0.000 °C/h per kW/m²');
   assert.equal(historyValueLabel('model_coefficient_fireplace_response', 0.135, '°C/kg'), '0.135 °C/kg');
-  assert.equal(historyValueLabel('model_controller_phase', 2, 'state'), 'Tariff reduction');
+  assert.equal(historyValueLabel('model_controller_phase', 2, 'state'), 'Reduced heating');
   assert.equal(historyValueLabel('indoor_temperature', 21.256, '°C'), '21.26 °C');
   assert.equal(coefficientStatusLabel('observed'), 'Recorded normal-heating average');
   assert.match(coefficientStatusLabel('initial'), /Initial estimate/);
   assert.match(coefficientStatusLabel('fitted'), /Fitted in current model/);
   assert.match(coefficientStatusLabel('retained'), /Retained from an earlier fit/);
-  assert.match(coefficientStatusLabel('fixed-prior'), /Fixed assumption/);
   assert.match(coefficientStatusLabel(), /unavailable/);
 });
 

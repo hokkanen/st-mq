@@ -1,6 +1,6 @@
 import { fullVerificationActivity, verifyDatabase } from '../storage/full-verifier.js';
 
-const failure = () => Object.assign(new Error('Database verification is unavailable. Wait for storage to be ready.'),
+const failure = () => Object.assign(new Error('The database check is unavailable. Wait for storage to be ready.'),
   { statusCode: 409, code: 'full_verification_unavailable' });
 
 /** Read-only maintenance has its own lifecycle; it never enters a recovery or
@@ -47,7 +47,7 @@ export function createDatabaseVerification({ acquire, getIntervalMs = () => 0, a
     if (closed || !available()) throw failure();
     if (running) {
       if (Object.hasOwn(options, 'store') && (!options.store || options.store !== (sourceStore ?? requestedStore)))
-        throw Object.assign(new Error('Another database verification is still running. Wait for it to finish before checking this database.'),
+        throw Object.assign(new Error('Another database check is still running. Wait for it to finish before checking this database.'),
           { statusCode: 409, code: 'full_verification_busy' });
       return status(options);
     }
@@ -108,19 +108,19 @@ export function createDatabaseVerification({ acquire, getIntervalMs = () => 0, a
 /** Fixed public categories; raw worker errors and filesystem paths stay private. */
 export function verificationFailureEvidence(code) {
   const messages = {
-    database_integrity_failed: ['integrity', 'critical', 'Database integrity needs attention', 'A full check found an integrity failure. Preserve this database and its companion files; review the verification result before replacing data.'],
-    database_journal_invalid: ['integrity', 'critical', 'Database history verification failed', 'The transaction journal or saved record fingerprints did not pass a full check. Preserve the database and review the verification result.'],
-    full_verification_content_mismatch: ['integrity', 'critical', 'Database contents differ', 'Databases had different contents at the same transaction checkpoint. Preserve both copies and review the verification result.'],
-    database_schema_mismatch: ['format', 'warning', 'Database format is incompatible', 'The checked database schema does not match this application. Review the verification result and supported fresh-start guidance.'],
-    database_schema_invalid: ['format', 'warning', 'Database structure is unsupported', 'The checked database structure does not satisfy the current contract. Review the verification result.'],
-    database_algorithm_mismatch: ['format', 'warning', 'Database algorithm is incompatible', 'The checked database uses a different learning algorithm. Review the verification result.'],
-    database_state_incompatible: ['format', 'warning', 'Saved database state is incompatible', 'The checked saved state does not satisfy the current contract. Review the verification result.'],
-    full_verification_checkpoint_mismatch: ['checkpoint', 'warning', 'Database verification needs retrying', 'The transaction checkpoint changed before verification. Retry the check; this does not establish database damage.'],
-    full_verification_transport_mismatch: ['transfer', 'warning', 'Snapshot transfer verification failed', 'The snapshot transfer did not match its expected contents. Keep the source intact and check a new export.'],
-    full_verification_busy: ['unavailable', 'warning', 'Database verification is waiting', 'The verification queue was full. Retry after the pending checks finish.'],
-    full_verification_unavailable: ['unavailable', 'warning', 'Database verification was unavailable', 'A current database could not be opened for verification. Wait for storage to be ready, then retry.'],
+    database_integrity_failed: ['integrity', 'critical', 'Database integrity needs attention', 'A full check found an integrity failure. Preserve this database and its companion files; review the check result before replacing data.'],
+    database_journal_invalid: ['integrity', 'critical', 'Database history check failed', 'The transaction journal or saved record fingerprints did not pass a full check. Preserve the database and review the check result.'],
+    full_verification_content_mismatch: ['integrity', 'critical', 'Database contents differ', 'Databases had different contents at the same transaction checkpoint. Preserve both copies and review the check result.'],
+    database_schema_mismatch: ['format', 'warning', 'Database format is incompatible', 'The checked database schema does not match this application. Review the check result and supported fresh-start guidance.'],
+    database_schema_invalid: ['format', 'warning', 'Database structure is unsupported', 'The checked database structure does not satisfy the current contract. Review the check result.'],
+    database_algorithm_mismatch: ['format', 'warning', 'Database algorithm is incompatible', 'The checked database uses a different learning algorithm. Review the check result.'],
+    database_state_incompatible: ['format', 'warning', 'Saved database state is incompatible', 'The checked saved state does not satisfy the current contract. Review the check result.'],
+    full_verification_checkpoint_mismatch: ['checkpoint', 'warning', 'Database check needs retrying', 'The transaction checkpoint changed before the check. Retry the check; this does not establish database damage.'],
+    full_verification_transport_mismatch: ['transfer', 'warning', 'Snapshot transfer check failed', 'The snapshot transfer did not match its expected contents. Keep the source intact and check a new export.'],
+    full_verification_busy: ['unavailable', 'warning', 'Database check is waiting', 'Too many checks were waiting. Retry after they finish.'],
+    full_verification_unavailable: ['unavailable', 'warning', 'Database check was unavailable', 'A current database could not be opened for the check. Wait for storage to be ready, then retry.'],
   };
   const [category, severity, title, detail] = messages[code]
-    ?? ['unknown', 'warning', 'Database verification did not complete', 'The cause was not identified. Review the verification result and storage health before retrying.'];
+    ?? ['unknown', 'warning', 'Database check did not complete', 'The cause was not identified. Review the check result and storage health before retrying.'];
   return { category, severity, title, detail };
 }

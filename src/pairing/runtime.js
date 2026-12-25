@@ -74,7 +74,7 @@ export async function startPaired({ config, readConfig, clock = Date.now, provid
   const startupAbort = new AbortController();
   let finishStartup;
   const startupSettled = new Promise(resolve => { finishStartup = resolve; });
-  const requireOpen = () => { if (closing) throw requestError('The instance is shutting down.'); };
+  const requireOpen = () => { if (closing) throw requestError('This computer is shutting down.'); };
   let runtimeStarting = null, runtimeStopping = null, controllerToken = null;
   let replicaAbort = null;
   let initialMasterSeedAllowed = false;
@@ -193,8 +193,8 @@ export async function startPaired({ config, readConfig, clock = Date.now, provid
           finishedAt: receipt.completedAt, result: receipt };
         return context.status();
       }
-      if (closed) throw requestError('This paired instance has stopped. Reconnect to a running computer before continuing.');
-      if (closing) throw requestError('This paired instance is shutting down. Wait for it to reconnect before continuing.');
+      if (closed) throw requestError('This paired computer has stopped. Reconnect to a running computer before continuing.');
+      if (closing) throw requestError('This paired computer is shutting down. Wait for it to reconnect before continuing.');
       if (context.recovering() || [...operations.values()].some(value => value.state === 'running'))
         throw requestError('A paired operation is already running.');
       if (input.action === 'reset') assertReset(input);
@@ -336,16 +336,16 @@ export async function startPaired({ config, readConfig, clock = Date.now, provid
     },
     async closeReplica() { const previous = runtime; runtime = null; await previous?.close(); },
     async startPrimary({ dbPath, onWriting } = {}) {
-      if (closed || closing) throw requestError('The instance is shutting down.');
+      if (closed || closing) throw requestError('This computer is shutting down.');
       primaryPath = dbPath ?? primaryPath;
       if (runtime) await hooks.stopControl({ restore: false });
-      if (closed || closing) throw requestError('The instance is shutting down.');
+      if (closed || closing) throw requestError('This computer is shutting down.');
       // Latch before onWriting consumes the genuinely fresh bootstrap marker.
       // Accepted/restored replicas must bring a verified current source seed.
       const local = manager.state?.value;
       let allowSourceSeed = initialMasterSeedAllowed || local?.bootstrapPending === true && !local.accepted && !local.everWritten;
       await onWriting?.();
-      if (closed || closing) throw requestError('The instance is shutting down.');
+      if (closed || closing) throw requestError('This computer is shutting down.');
       if (!context.canControl()) throw requestError('Controller authority changed before startup.');
       const token = controllerToken = { revoked: false };
       runtimeStarting = startRuntime({ config: runtimeConfiguration(config), readConfig, clock, providerOptions, mqttOptions,
@@ -362,13 +362,13 @@ export async function startPaired({ config, readConfig, clock = Date.now, provid
         historyRecoveryOptions: { recoveryModule, timeoutMs: config.pair.timeoutMs ?? 3_600_000 },
         shutdownSignal: startupAbort.signal })
         .then(async started => {
-          if (closed || closing || token.revoked) { await started.close({ restore: false }); throw requestError('The instance is shutting down.'); }
+          if (closed || closing || token.revoked) { await started.close({ restore: false }); throw requestError('This computer is shutting down.'); }
           runtime = started;
           initialMasterSeedAllowed = false;
           await frontend.start();
           if (closed || closing || token.revoked) {
             await frontend.stop();
-            throw requestError('The instance is shutting down.');
+            throw requestError('This computer is shutting down.');
           }
         });
       try { await runtimeStarting; } finally { runtimeStarting = null; }
@@ -418,12 +418,12 @@ export async function startPaired({ config, readConfig, clock = Date.now, provid
       try { await runtimeStarting; } finally { runtimeStarting = null; replicaAbort = null; }
     },
     async recoveryPreview({ donorPath, donorJournalPath, requestId, verifyWithFullSnapshot }) {
-      if (!context.canControl() || !runtime?.store) throw requestError('Recovery is available on the active master.');
+      if (!context.canControl() || !runtime?.store) throw requestError('Recovery is available on the master computer.');
       return runtime.historyRecovery.checkPath({ donorPath, donorJournalPath, source: { id: 'peer', kind: 'peer', label: 'Paired computer' },
         requestId, verifyWithFullSnapshot });
     },
     async recoveryApply({ donorPath, donorJournalPath, preview, isCurrent, requestId, verifyWithFullSnapshot }) {
-      if (!context.canControl() || !runtime?.engine) throw requestError('Recovery is available on the active master.');
+      if (!context.canControl() || !runtime?.engine) throw requestError('Recovery is available on the master computer.');
       return runtime.historyRecovery.applyPath({ donorPath, donorJournalPath, preview, isCurrent,
         source: { id: 'peer', kind: 'peer', label: 'Paired computer' }, requestId, verifyWithFullSnapshot });
     },

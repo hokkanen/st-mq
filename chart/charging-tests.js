@@ -28,7 +28,7 @@ const findingLabels = {
   'vehicle-limit-differs-from-preparation': 'The vehicle reported a different target. Review the target below.',
   'shared-priority-mismatch': 'A joint model did not reflect the selected shared priority. Review the shared charging evidence.',
   'shared-allocation-inconsistent': 'A shared allocation or cost bound was inconsistent with its recorded inputs.',
-  'shared-current-mismatch': 'Charger 2 current readback exceeded its active current ceiling after settling.',
+  'shared-current-mismatch': 'Charger 2 current exceeded its active current ceiling after settling.',
 };
 const endReasons = {
   'equipment-changed': 'The configured physical charger changed.',
@@ -274,7 +274,7 @@ export function createChargingTestsPanel({ document, request, onStatus = () => {
     q('[data-test-target-verified]').disabled = !editable || targetStale;
     timePicker.update(field('vehicleStartAt'), draftVehicle);
     timePicker.update(q('[data-test-confirm-time]'), run?.id);
-    if (!manageable() && !busy) message('Guided tests need the live controller with permission to save an assessment. Existing reports remain readable.');
+    if (!manageable() && !busy) message('Guided tests need the master computer with permission to save an assessment. Existing reports remain readable.');
   }
   function displayPreview(value) {
     const container = q('[data-test-preview-result]'); container.replaceChildren();

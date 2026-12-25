@@ -9,7 +9,7 @@ const timestamp = value => typeof value === 'string' ? Date.parse(value) : value
 const fresh = (at, now, limit) => Number.isFinite(at) && at <= now && now - at < limit;
 const failed = value => ['failed', 'rejected', 'uncertain'].includes(value);
 const result = (reasons, actual) => ({ state: reasons.length ? 'attention' : 'confirmed',
-  summary: reasons.length ? `Needs attention: ${reasons[0]}` : 'Confirmed by current device readback.',
+  summary: reasons.length ? `Needs attention: ${reasons[0]}` : 'Confirmed by the device.',
   detail: [actual, ...reasons, 'Device settings and heating availability do not confirm compressor activity.'].filter(Boolean).join('\n\n') });
 
 /** A sent MQTT request and an H66 compressor reading cannot confirm the tariff relay. */
@@ -28,14 +28,14 @@ export function homeHeatingConfirmation(status = {}) {
   if (status.input === 'offline') reasons.push('No live device connection is open.');
   if (!expected) reasons.push('No current heating request is available.');
   if (!known || !current || actual.verified !== true || actual.source === 'mqtt-request') {
-    reasons.push(actual.source === 'mqtt-request' ? 'The heating request was sent, but the tariff relay has no verified device readback.'
+    reasons.push(actual.source === 'mqtt-request' ? 'The heating request was sent, but the tariff relay has no device confirmation.'
       : !known ? 'Actual heating state is unknown.'
-        : !current ? 'The actual heating readback is stale or its measurement time is unavailable.'
+        : !current ? 'The reported heating state is out of date or its time is unavailable.'
           : 'The actual heating state is unverified.');
   } else if (actual.mode !== expected || actual.phase && actual.phase !== phase) {
     reasons.push(`Actual ${words(actual.phase ?? actual.mode)} does not match the requested ${words(phase)}.`);
   } else if (['preheat', 'recovery'].includes(phase) && actual.phase !== phase) {
-    reasons.push(`The current readback does not confirm the requested ${words(phase)} settings.`);
+    reasons.push(`The current report does not confirm the requested ${words(phase)} settings.`);
   }
   const execution = status.execution ?? {}, h66 = status.h66 ?? {};
   if (execution.restorationPending || h66.restorationPending) reasons.push('Heating settings restoration is pending.');
@@ -53,12 +53,12 @@ export function homeHeatingConfirmation(status = {}) {
     if (!Number.isFinite(requested)) continue;
     const reading = h66.readings?.[register];
     if (!h66ReadingStatus(h66, reading, { now }).usable || reading.value !== requested) {
-      reasons.push('Requested H66 settings are awaiting matching current readbacks.');
+      reasons.push('Requested H66 settings are waiting for matching heat-pump reports.');
       break;
     }
   }
   const confirmation = result(reasons, known
-    ? `Actual heating mode: ${words(actual.mode)}${actual.source === 'mqtt-request' ? ' · requested, unverified' : current && actual.verified === true ? ' · current readback' : ' · current state unconfirmed'}.`
+    ? `Actual heating mode: ${words(actual.mode)}${actual.source === 'mqtt-request' ? ' · requested, unverified' : current && actual.verified === true ? ' · confirmed by the device' : ' · current state unconfirmed'}.`
     : 'Actual heating state: unknown.');
   if (status.automation?.home?.enabled !== true) confirmation.detail += '\n\nAutomatic heating control is paused; device feedback still verifies manual requests.';
   return confirmation;

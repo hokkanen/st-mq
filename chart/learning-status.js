@@ -4,7 +4,7 @@ import { MODEL_INPUT_INFO, MODEL_COEFFICIENT_INFO } from '../src/domain/history-
 import { H66_MAX_AGE_MS } from '../src/domain/reading-freshness.js';
 import { durationText, qualityReasonText } from './reading-status.js';
 import { renderLearningRows } from './learning-rows.js';
-import { heatingReasonText } from './heating-reasons.js';
+import { heatingReasonText } from '../src/domain/heating-reasons.js';
 import { coefficientCalculation, floorCalculation, sourceCalculation, heatBalanceCalculation, outcomeCalculation,
   inputCalculation, dutyCalculation, economicCalculation, validationCalculation, calibrationCalculation, fittingCalculation,
   preheatCalculation, recoveryHoldCalculation, hotWaterCalculation, initialModelCalculation,
@@ -18,19 +18,19 @@ const number = (value, digits = 2) => {
   return Number(text) === 0 ? (0).toFixed(digits) : text;
 };
 const words = value => String(value ?? '').replaceAll(/[_-]/g, ' ');
-const treatmentName = key => ({ 'reduction-only-v1': 'tariff reduction', 'room-boost-v1': 'ROOM preheat without a pooled floor override',
-  'room-boost-floor-v1': 'ROOM preheat with the pooled floor override', normal: 'Normal heating', native: 'the recorded native treatment' })[key] ?? 'the recorded treatment';
+const treatmentName = key => ({ 'reduction-only-v1': 'reduced heating', 'room-boost-v1': 'ROOM preheat with normal floor thermostats',
+  'room-boost-floor-v1': 'ROOM preheat with floor circuits opened together', normal: 'Normal heating', native: 'the recorded native treatment' })[key] ?? 'the recorded treatment';
 // Keep each group contiguous; the renderer preserves disclosure nodes by key.
 const groupRows = (rows, order = [...new Set(rows.map(row => row.group))]) =>
   rows.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
 const metricDefinitions = [
   ['profit', 'Assessed space-heating benefit', '€/cycle', 'Estimated mean space-heating benefit against the alternative fixed when planned, including recovery. This completed-cycle subset does not establish total household or hot-water savings. Negative values mean the assessed heating cycles cost more.'],
-  ['auxProfit', 'Benefit with auxiliary recovery', '€/cycle', 'The same space-heating estimate, restricted to completed cycles with observed space-heating auxiliary use during recovery. Unknown auxiliary history is excluded; no qualifying cycles means unavailable, not zero.'],
+  ['auxProfit', 'Benefit with electric-heater recovery', '€/cycle', 'The same space-heating estimate, restricted to completed cycles with observed space-heating electric-heater use during recovery. Unknown electric-heater history is excluded; no qualifying cycles means unavailable, not zero.'],
   ['recoveryError', 'Space-heating recovery prediction error', '€/cycle', 'Mean absolute difference between the original space-heating recovery prediction and the completed recovery cost estimate. Lower is better; this checks the prediction, not a measured saving.'],
-  ['indoorTemperature', 'Normal indoor temperature', '°C', 'The weighted indoor average learned during occupied Normal heating. One supported hour establishes a provisional reference; ordinary valid observations refine it gradually. Verified heating activity supports the reference; cool weather can provide provisional heating-demand evidence when equipment observations are missing. Missing sensor estimates, preheating, reduction, recovery and logged fireplace heating do not train it.'],
+  ['indoorTemperature', 'Normal reference', '°C', 'The weighted indoor average learned during occupied Normal heating. One supported hour establishes a provisional reference; ordinary valid observations refine it gradually. Verified heating activity supports the reference; cool weather can provide provisional heating-demand evidence when equipment observations are missing. Missing sensor estimates, preheat, reduction, recovery and logged fireplace heating do not train it.'],
 ];
 const coefficientLabels = {
-  lossPerHour: 'Heat loss', hydronicCPerKwh: 'Combined compressor + auxiliary response', solarCPerHourPerKwM2: 'Solar response',
+  lossPerHour: 'Heat loss', hydronicCPerKwh: 'Combined compressor + electric heater response', solarCPerHourPerKwM2: 'Solar response',
   fireplaceCPerKg: 'Fireplace response', memoryExchangePerHour: 'Building heat exchange', reserveTimeHours: 'Building memory time',
 };
 const coefficientInfo = {
@@ -44,7 +44,7 @@ const initialCoefficientInfo = [
   ['dutyPerDegree', 'Weather demand slope', '1/°C', 7, 'Demand assumptions',
     'Configured outdoor-temperature slope of the initial compressor-runtime curve. It can nudge the current heat-balance demand by at most 0.02 duty. Zero disables this weather correction. It is not refitted by local thermal learning.'],
   ['balanceTemperatureC', 'Weather demand balance temperature', '°C', 4, 'Demand assumptions',
-    'Configured outdoor temperature where the initial weather/runtime curve reaches zero. It is not the indoor comfort reference. It is used only when the weather demand slope is positive and is not refitted locally.'],
+    'Configured outdoor temperature where the initial weather/runtime curve reaches zero. It is not the Normal reference. It is used only when the weather demand slope is positive and is not refitted locally.'],
   ['reductionRatio', 'Initial reduction response', '× normal demand', 3, 'Demand assumptions',
     'Configured fallback compressor-duty ratio during reduction, used when no observed ratio is available for the matching treatment. Covered episodes can replace this fallback independently of validation. A reduction request does not prove that heating stopped.'],
   ['preheatRatio', 'Initial preheat response', '× normal demand', 3, 'Demand assumptions',
@@ -56,13 +56,13 @@ const inputSources = {
   model_indoor_temperature: 'The configured sensors contribute according to their weights. Their latest genuine readings can be held between reports; freshness and report coverage determine whether the interval is usable. A missing contributing sensor or a gap in required reports excludes the average. The chart preserves the originally supplied average, including sensor-change settling gaps; corrected learning can use preserved readings behind those settling gaps.',
   model_outdoor_temperature: 'FMI station, with an Open-Meteo estimate when the station is unavailable. Source validity is checked at each segment.',
   model_solar_radiation: 'Archived FMI radiation forecast, with Open-Meteo as backup. Radiation is modeled, not measured at the house. It is expressed in W/m²; the model converts it to kW/m².',
-  model_compressor_duty: 'Recorded compressor-active and DHW-routing states are intersected in time. Space-heating activity is 1, other known activity is 0; the chart expresses duty as a percentage.',
-  model_hydronic_heat: 'Recorded space-heating compressor duty is multiplied by the fixed DHP-H 10 thermal-output estimate at the saved heating-water supply temperature, then estimated space-heating AUX kW is added. Supply fallback, routing and model assumptions remain explicit; electricity is costed separately.',
-  model_valve_override: 'The saved relay-output mode distinguishes confirmed pooled override from normal thermostat authority. Relay and timer feedback confirms the electrical override, not valve movement, water flow or delivered heat. Permanently open circuits remain background heating paths in both modes.',
-  model_auxiliary_power: 'Recorded auxiliary output is converted with the saved nominal heater capacity and intersected with space-heating routing. It is an electrical estimate, not measured delivered heat.',
-  model_controller_phase: 'The saved controller context supplies normal, preheat, tariff reduction or recovery. It is control context, separate from observed heat delivery.',
+  model_compressor_duty: 'Recorded compressor-active and hot-water routing states are intersected in time. Space-heating activity is 1, other known activity is 0; the chart expresses duty as a percentage.',
+  model_hydronic_heat: 'Recorded space-heating compressor duty is multiplied by the fixed DHP-H 10 thermal-output estimate at the saved heating-water supply temperature, then the estimated electric-heater power for space heating is added. Supply fallback, routing and model assumptions remain explicit; electricity is costed separately.',
+  model_valve_override: 'The saved relay-output mode distinguishes floor circuits confirmed open together from normal thermostat control. Relay and timer feedback confirms the electrical override, not valve movement, water flow or delivered heat. Permanently open circuits remain background heating paths in both modes.',
+  model_auxiliary_power: 'Recorded electric-heater output is converted with the saved nominal heater capacity and intersected with space-heating routing. It is an electrical estimate, not measured delivered heat.',
+  model_controller_phase: 'The saved controller context supplies Normal, Preheat, Reduced heating or Recovery. It is control context, separate from observed heat delivery.',
   model_room_boost: 'The temporary increase in the native ROOM setting saved in controller context. It describes an action; it is not a fitted direct heat source.',
-  model_target_temperature: 'The learned or configured comfort reference saved in controller context. Missing historical context is left unknown.',
+  model_target_temperature: 'The learned or configured Normal reference saved in controller context. Missing historical context is left unknown.',
   firewood_load: 'The Fireplace control records whole kilograms and the server time for either fireplace or a top-up. Corrections retain the original record internally; this chart shows the effective additions.',
   model_fireplace_release: 'A shared delayed release curve represents both masonry fireplaces. Separate loads overlap and add together. The thermal model learns one effective response per kilogram; earlier periods without logging remain unknown.',
 };
@@ -100,7 +100,6 @@ const evidenceReasons = {
   'confounded-with-fixed-uncertain-inputs': 'This response cannot be separated from another uncertain heat input, even if that input is held fixed',
   'confounded-with-other-heat-inputs': 'Available observations cannot separate this response from other heating inputs',
   'unmeasured-slow-state; fixed-structural-prior': 'The slow heat reserve is unmeasured; this is a fixed assumption',
-  'insufficient-clean-intervals': 'Too few usable intervals in the current fitting window',
   'starting-uncertainty-not-yet-halved': 'Observations from this home have not yet halved the starting uncertainty',
   'awaiting-independent-input-variation': 'Needs a period in which this input varies independently of other heating inputs',
   'fireplace-update-not-accepted': 'The latest fireplace update failed its later check; the current response is kept',
@@ -226,18 +225,18 @@ export function learningDisplay(learning = {}, context = {}) {
       : learning.readiness?.fireplaceValidated === true ? 'validated on later firing periods' : 'provisional; independent firing evidence is still required';
     record('Fireplace validation', learning.reconstruction === 'snapshot' ? 'Saved check only' : learning.readiness?.fireplaceValidated === true ? 'Validated' : 'Provisional', `Fireplace response: ${fireStatus}${fire ? `; ${fire.trainingBurns ?? 0} training firing groups and ${fire.validationBurns ?? 0} later validation groups` : ''}. Nearby additions belong to one overlapping heating episode. Firewood cost estimates remain model comparisons, not metered savings.`);
   }
-  if (health.evidence === 'includes-requested-modes') record('Heating observation basis', 'Includes requested modes', 'Some heating observations describe requested operation. Device readback is used where available.');
+  if (health.evidence === 'includes-requested-modes') record('Heating observation basis', 'Includes requested modes', 'Some heating observations describe requested operation. Device reports are used where available.');
   if (finite(p.lossPerHour)) basis('Heat loss in context', `${number(p.lossPerHour * 10)} °C/h at 10 °C difference`, `Current model: with the house 10 °C warmer than outdoors, heat loss contributes about ${number(p.lossPerHour * 10)} °C/h before heating, sunshine and stored heat. This is a model estimate, not a direct cooling measurement.`);
 
-  if (finite(energy.compressorKw)) basis('Electricity assumptions', finite(p.hydronicCPerKwh) ? 'Performance map + AUX rating' : `${number(energy.compressorKw)} kW compressor`, `Electricity basis: ${finite(p.hydronicCPerKwh) ? `compressor input follows the fixed source map; the saved ${number(energy.compressorKw)} kW nominal/calibration statistic does not replace that map` : `compressor ${number(energy.compressorKw)} kW`}, auxiliary capacity ${number(energy.auxiliaryKw)} kW; ${words(energy.basis ?? 'estimated')}. Historical Heat pump charts use their dated configuration's nominal compressor and circulation powers rather than this model's calibrated compressor statistic.`);
+  if (finite(energy.compressorKw)) basis('Electricity assumptions', finite(p.hydronicCPerKwh) ? 'Performance map + electric-heater rating' : `${number(energy.compressorKw)} kW compressor`, `Electricity basis: ${finite(p.hydronicCPerKwh) ? `compressor input follows the fixed source map; the saved ${number(energy.compressorKw)} kW nominal/calibration statistic does not replace that map` : `compressor ${number(energy.compressorKw)} kW`}, electric-heater capacity ${number(energy.auxiliaryKw)} kW; ${words(energy.basis ?? 'estimated')}. Historical Heat pump charts use their dated configuration's nominal compressor and circulation powers rather than this model's calibrated compressor statistic.`);
   basis('Nominal circulation pump power', finite(energy.circulationKw) ? `${number(energy.circulationKw, 3)} kW` : 'Unavailable',
     'The selected model retains this configured circulation power assumption. Historical Heat pump charts add the dated nominal circulation power during observed compressor operation, using each interval’s configuration. The Home planner and committed learning use a source map that already includes circulation pumps, so they add zero extra circulation power. This is not measured power or a fitted coefficient.',
     { unit: 'kW', available: finite(energy.circulationKw), provenance: finite(energy.circulationKw) ? 'Fixed configured assumption' : 'Unavailable' });
-  basis('Hot-water recirculation electrical power', finite(energy.dhwrKw) ? `${number(energy.dhwrKw, 3)} kW` : 'Unavailable',
-    'The selected model retains this configured DHWR pump power assumption. Recorded electrical estimates include it during recorded recirculation operation, using each interval’s configuration. It is separate from the circulation pumps already included in the compressor source map. It is not measured power, a fitted coefficient or room heat, and it supplies no space-heating savings credit.',
+  basis('Hot-water circulation electrical power', finite(energy.dhwrKw) ? `${number(energy.dhwrKw, 3)} kW` : 'Unavailable',
+    'The selected model retains this configured circulation-pump power assumption. Recorded electrical estimates include it during recorded hot-water circulation, using each interval’s configuration. It is separate from the circulation pumps already included in the compressor source map. It is not measured power, a fitted coefficient or room heat, and it supplies no space-heating savings credit.',
     { unit: 'kW', available: finite(energy.dhwrKw), provenance: finite(energy.dhwrKw) ? 'Fixed configured assumption' : 'Unavailable' });
-  if (finite(energy.recoveryMultiplier)) basis('Recovery diagnostic calibration', `${number(energy.recoveryMultiplier)} ×`, `This retained multiplier compares recovery electricity with the cycle’s predicted non-AUX recovery energy; the current planner uses the source performance map and does not apply this multiplier. ${energy.recoveryCalibrationEpisodes ?? 0} attributable completed episodes support this estimate${energy.recoveryCalibrationBasis ? `; ${words(energy.recoveryCalibrationBasis)}` : ''}. It is a reporting diagnostic, not another building heat-response coefficient or a measured COP.`);
-  if (finite(energy.auxiliaryRiskScale)) basis('Auxiliary exposure calibration', `${number(energy.auxiliaryRiskScale)} ×`, `The separate auxiliary exposure scale is adjusted from observed output and routing against predicted space-heating AUX energy. ${energy.auxiliaryCalibrationEpisodes ?? 0} qualifying episodes; nominal heater power remains an estimate. This changes predicted risk and cost, not the shared response per thermal kWh.`);
+  if (finite(energy.recoveryMultiplier)) basis('Recovery diagnostic calibration', `${number(energy.recoveryMultiplier)} ×`, `This retained multiplier compares recovery electricity with the cycle’s predicted recovery energy without the electric heater; the current planner uses the source performance map and does not apply this multiplier. ${energy.recoveryCalibrationEpisodes ?? 0} attributable completed episodes support this estimate${energy.recoveryCalibrationBasis ? `; ${words(energy.recoveryCalibrationBasis)}` : ''}. It is a reporting diagnostic, not another building heat-response coefficient or a measured COP.`);
+  if (finite(energy.auxiliaryRiskScale)) basis('Electric heater exposure calibration', `${number(energy.auxiliaryRiskScale)} ×`, `The separate electric-heater exposure scale is adjusted from observed output and routing against predicted space-heating electric-heater energy. ${energy.auxiliaryCalibrationEpisodes ?? 0} qualifying episodes; nominal heater power remains an estimate. This changes predicted risk and cost, not the shared response per thermal kWh.`);
   if (finite(energy.relativeUncertainty)) basis('Electricity uncertainty allowance', `${number(energy.relativeUncertainty * 100, 0)}%`, `Electricity uncertainty allowance: ${number(energy.relativeUncertainty * 100, 0)}%. This supports reported cost uncertainty; automatic economic admission uses the separate paired physical stress checks. It is not meter accuracy or a statistical confidence interval.`);
   const policy = context.settings ?? {};
   const strategy = HEATING_STRATEGIES.find(option => option.id === policy.savingsStrategy);
@@ -248,34 +247,34 @@ export function learningDisplay(learning = {}, context = {}) {
   if (strategy) {
     basis('Savings strategy', `${strategy.label} (${strategy.retainedBenefitFraction * 100}%)`, `${strategy.description} The strategy changes only the retained share of the best eligible conservative saving after temperature deviation and duration penalties. Monetary settings are independent; it never widens average-temperature limits, enables an unsupported action or grants equipment authority. It carries no annual savings guarantee. Edit the saved configuration, then Apply reviewed configuration. Schedule & away changes the return time or automatic resume time; Plan & possibilities explores limits for a separately approved cycle.`);
     basis('Worthwhile cycle threshold', economicSettingsKnown ? `${number(economicPolicy.minimumHomeBenefitCents)} ct minimum + ${number(economicPolicy.cycleStartCostCents)} ct start` : snapshotWithoutPolicy ? 'Not in this snapshot' : 'Current monetary settings unavailable', `${!snapshotWithoutPolicy ? `The independent monetary policy requires conservative benefit above ${number(economicPolicy.minimumHomeBenefitCents, 0)} cents to start, plus ${number(economicPolicy.homeDiscomfortCentsPerDegreeSquaredHour, 1)} cents per weighted hot/cold °C²-hour, ${number(economicPolicy.cycleHourCostCents,1)} cents per extra active hour and a ${number(economicPolicy.cycleStartCostCents,1)}-cent cycle start penalty.` : 'The monetary policy sets a minimum benefit, a temperature deviation cost, and penalties for extra hours and cycle starts. Its values are configured on the master computer and are not part of this snapshot.'} These penalties guide selection; they are not electricity charges. Ongoing-cycle checks omit a positive minimum and the cycle start penalty; a reviewed negative minimum remains applicable. Among qualified plans, the mildest retaining at least ${number(strategy.retainedBenefitFraction * 100, 0)}% of the best conservative benefit is preferred.`);
-    basis('Shared economic stress checks', 'Same scenarios for action and reference', 'Selection, dispatch and continuation compare paired physical scenarios: heat response ±15%, heat loss ±15%, initial reserve/slab ±0.5 °C, compressor duty ±0.08, source electricity within its operating-point allowance and AUX exposure ±50%. The configured uncertainty deduction (default zero) is a minimum; a larger stress deduction takes precedence. These are engineering stress cases, not probability bounds or measured savings. The bounded search examines a nominal shortlist independently of savings strategy; no exhaustive optimum is claimed.');
+    basis('Shared economic stress checks', 'Same scenarios for action and reference', 'Selection, dispatch and continuation compare paired physical scenarios: heat response ±15%, heat loss ±15%, initial reserve/slab ±0.5 °C, compressor duty ±0.08, source electricity within its operating-point allowance and electric-heater exposure ±50%. The configured uncertainty deduction (default zero) is a minimum; a larger stress deduction takes precedence. These are engineering stress cases, not probability bounds or measured savings. The bounded search examines a nominal shortlist independently of savings strategy; no exhaustive optimum is claimed.');
   }
   if (Object.keys(policy).length) {
-    basis('Preheat and comfort policy', finite(policy.preheatRoomBoostC) ? `ROOM +${number(policy.preheatRoomBoostC, 1)} °C` : 'Configured control limits', `Preheating increases the saved normal ROOM setting${finite(policy.preheatRoomBoostC) ? ` by up to ${number(policy.preheatRoomBoostC, 1)} °C` : ''}, limited by verified native bounds and the supported source-temperature forecast. Repeated commands use the same baseline rather than stacking increases. ROOM is a heat-pump demand setting, not a room-air target. Automatic floor preheating uses one pooled override; individual manual overrides remain separate. Normal hot-water recirculation keeps its own schedule during preheat. Occupied-average limits${finite(policy.comfort?.maxDropC) && finite(policy.comfort?.maxRiseC) ? ` are ${number(policy.comfort.maxDropC, 1)} °C below and ${number(policy.comfort.maxRiseC, 1)} °C above the normal average reference` : ' remain hard constraints'} with every savings strategy. Individual rooms have no separate veto; their fixed configured weights determine their influence. Automatic forecasts assume supply rises 3 °C per degree of ROOM increase; that fixed planning prior is not a learned heating curve or an H66 forecast.`);
+    basis('Preheat and comfort policy', finite(policy.preheatRoomBoostC) ? `ROOM +${number(policy.preheatRoomBoostC, 1)} °C` : 'Configured control limits', `Preheat increases the saved normal ROOM setting${finite(policy.preheatRoomBoostC) ? ` by up to ${number(policy.preheatRoomBoostC, 1)} °C` : ''}, limited by verified native bounds and the supported source-temperature forecast. A planned preheat runs on the compressor only. Repeated commands use the same baseline rather than stacking increases. ROOM is a heat-pump demand setting, not a room-air target. Automatic floor preheat opens the floor circuits together; individual manual overrides remain separate. Normal hot-water circulation keeps its own schedule during preheat. Occupied-average limits${finite(policy.comfort?.maxDropC) && finite(policy.comfort?.maxRiseC) ? ` are ${number(policy.comfort.maxDropC, 1)} °C below and ${number(policy.comfort.maxRiseC, 1)} °C above the Normal reference` : ' remain hard constraints'} with every savings strategy. Individual rooms have no separate veto; their fixed configured weights determine their influence. Automatic forecasts assume supply rises 3 °C per degree of ROOM increase; that fixed planning prior is not a learned heating curve or an H66 forecast.`);
     const holdMinutes = learning.parameters?.recoveryHoldMinutes;
-    basis('Recovery hold', finite(holdMinutes) ? `${number(holdMinutes, 0)} min shared deadline` : 'Duration unavailable', `After tariff reduction ends, ${finite(holdMinutes) ? `one ${number(holdMinutes, 0)}-minute hold` : 'a configured timed hold'} keeps the reduced DHW settings, suppresses automatic recirculation and applies the AUX restriction when enabled. The compressor can recover space heating. An indoor-average safeguard releases AUX permission early without restarting recirculation or restoring DHW settings. At the fixed deadline, normal settings and scheduled recirculation eligibility resume even if thermal recovery assessment continues. The hold is a configured engineering choice, not a learned recovery time.`);
+    basis('Recovery hold', finite(holdMinutes) ? `${number(holdMinutes, 0)} min shared deadline` : 'Duration unavailable', `After reduced heating ends, ${finite(holdMinutes) ? `one ${number(holdMinutes, 0)}-minute hold` : 'a configured timed hold'} keeps the reduced hot-water settings, holds back automatic hot-water circulation and applies the electric-heater restriction when enabled. The compressor can recover space heating. An indoor-average safeguard releases the electric heater early without restarting circulation or restoring the hot-water settings. At the fixed deadline, normal settings and scheduled hot-water circulation resume even if the recovery assessment continues. Outside 05:45–19:45, and while a clearly cheaper period is coming, the reduced hot-water settings stay. The hold is a configured engineering choice, not a learned recovery time.`);
     basis('Accepted cycle continuation', 'Kept through restarts and missing data',
       'Accepted automatic and approved cycles retain their schedule and last valid estimates during unavailable planning data or model rebuilding. With fresh prices and weather, a savings cycle can move until it starts, and its reduction can end at a better time while it runs. Learning trials and approved cycles keep their window. Current authority, native protection and device readiness still govern commands.',
       { calculation: { summary: 'Continuation and stopping', equations: [], paragraphs: [
         'Restart does not renew deadlines or replay missed heating. The current schedule remains separate from the original forecast.',
         'Active temperature protection checks the predicted effect of heat or cooling already delivered after removing the current treatment. It adds no forecast-uncertainty padding to the stop threshold. Ending preheat can preserve the reduction; ending reduction starts recovery.',
-        'An economic exit needs a complete comparison of continuing and ending, including restoration, recovery and remaining heat debt at comparable comfort. Missing data, equal costs or a trial-budget overrun alone retain the accepted intent.',
+        'An economic exit needs a complete comparison of continuing and ending, including restoration, recovery and remaining heat debt at comparable comfort. Missing data, equal costs or a trial-allowance overrun alone retain the accepted intent.',
         'Missing recovery evidence can leave the outcome unassessed. Treatment deadlines and the fixed native restoration hold still end on time; an assessment timeout cannot extend them.',
       ] } });
   }
   if (finite(p.hydronicCPerKwh)) record('Heating treatment evidence', 'Combined hydronic model', 'Settings and equipment changes keep learned coefficients, validation and action responses; later evidence updates them. An automatic cycle retains its original treatment identity through reduction and recovery even after the override closes. Current output override mode is recorded separately; ROOM-only evidence cannot qualify newly opened circuits. Retained episodes preserve causal thermal warmup, and unsupported initial storage cannot establish fit acceptance.');
   if (finite(p.hydronicCPerKwh)) {
-    record('Forward uncertainty', 'Conditional errors + engineering allowances', 'Conditional temperature validation supplies observed heating input. Forward forecasts additionally carry engineering allowances for source estimates, unvalidated actions, missing solar, fireplace response and optional floor storage, plus paired economic stress cases. Learning trials additionally test full compressor and permitted rated AUX heat during preheat, followed by native demand until the delayed room peak is covered; insufficient coverage or excessive average warmth blocks the trial. The calculated equipment-duty error is disclosed separately; these bounds are not calibrated probabilities. Frozen forecasts saved before cycles require their own later-outcome validation.');
-    record('Domestic hot-water boundary', 'Zero modeled room-heat contribution', 'The space-heating model assumes zero room heating from the hot-water tank, hot-water use and recirculation losses. Recorded DHW routing excludes that compressor and AUX heat from the house thermal input. This is a simplifying assumption, not a measurement of physical losses. Tank demand, delivered service and tank recovery are not matched in the counterfactual, so assessed space-heating benefit does not establish whole-house savings.');
+    record('Forward uncertainty', 'Conditional errors + engineering allowances', 'Conditional temperature validation supplies observed heating input. Forward forecasts additionally carry engineering allowances for source estimates, unvalidated actions, missing solar, fireplace response and optional floor storage, plus paired economic stress cases. Learning trials additionally test full compressor heat during preheat, and rated electric-heater heat when the heat pump’s own controls are unavailable, followed by native demand until the delayed room peak is covered; insufficient coverage or excessive average warmth blocks the trial. The calculated equipment-duty error is disclosed separately; these bounds are not calibrated probabilities. Frozen forecasts saved before cycles require their own later-outcome validation.');
+    record('Hot-water boundary', 'Zero modeled room-heat contribution', 'The space-heating model assumes zero room heating from the hot-water tank, hot-water use and circulation losses. Recorded hot-water routing excludes that compressor and electric-heater heat from the house thermal input. This is a simplifying assumption, not a measurement of physical losses. Tank demand, delivered service and tank recovery are not matched in the counterfactual, so assessed space-heating benefit does not establish whole-house savings.');
   }
   if (model.floor) basis('Floor storage assumptions', model.floor.enabled ? 'Configured physical priors' : 'Floor model disabled', 'Selected-slab capacity, heat allocation, release timing and ground exchange are fixed configured priors, not measured or automatically identified values. The same concrete exists before and after the override: opening valves changes heat allocation, not material capacity. Permanently open circuits remain available in both modes. Slab state is retained when valves close; thermal kWh stored are not electricity saved. Enabling the physical model does not commission the valve hardware or establish storage-response validation. Automatic floor preheating also requires available, commissioned controls. See the physical assumption rows for configured values.');
   if (context.preheatValves) {
     const valves = context.preheatValves;
     const duration = finite(valves.leaseSeconds) ? valves.leaseSeconds / 60 : 15;
     const renewal = finite(valves.renewSeconds) ? valves.renewSeconds / 60 : 5;
-    basis('Valve override lease', valves.restorationPending ? 'Release pending'
+    basis('Valve override end time', valves.restorationPending ? 'Release pending'
       : valves.enabled === false ? 'Disabled in configuration' : valves.active === true ? 'All outputs confirmed active'
-        : valves.available === true ? 'Ready · no active override' : 'Device confirmation required', `Preheat valve outputs use a device-local lease: normally a ${number(duration, Number.isInteger(duration) ? 0 : 1)}-minute expiry renewed every ${number(renewal, Number.isInteger(renewal) ? 0 : 1)} minutes, capped at the planned preheat end. The application renews only while preheating remains authorized. Firmware releases outputs at expiry or known disconnection; fresh GPIO readback is still needed to confirm OFF. This device-local expiry releases only the valve overrides; H66 ROOM has no device-side lease and relies on durable application restoration and retries. OFF restores normal thermostat authority where commissioned wiring provides that behavior; it does not prove valve movement or remove stored slab heat. Commissioning, device feedback and local timer behavior must be established before control is enabled.`);
+        : valves.available === true ? 'Ready · no active override' : 'Device confirmation required', `Preheat valve outputs end on the device’s own timer: normally a ${number(duration, Number.isInteger(duration) ? 0 : 1)}-minute expiry renewed every ${number(renewal, Number.isInteger(renewal) ? 0 : 1)} minutes, capped at the planned preheat end. The application renews only while preheat remains authorized. Firmware releases outputs at expiry or known disconnection; a fresh output report is still needed to confirm OFF. This timer releases only the valve overrides; H66 ROOM has no such timer and relies on durable application restoration and retries. OFF restores normal thermostat control where commissioned wiring provides that behavior; it does not prove valve movement or remove stored slab heat. Commissioning, device feedback and local timer behavior must be established before control is enabled.`);
   }
   const coefficientStates = Object.entries(coefficientInfo).filter(([key]) => Object.hasOwn(p, key))
     .map(([key, info]) => coefficientState(model, key, info));
@@ -291,10 +290,10 @@ export function learningDisplay(learning = {}, context = {}) {
     record(`${words(phase)} equipment response`, result.accepted ? 'Validated' : 'Awaiting evidence', `${words(phase)} equipment-response check: ${result.accepted ? result.fitStatus === 'retained-unchanged' ? 'retained earlier validation' : 'passed' : 'not established'} over ${result.episodes ?? 0} held-out closed episodes${finite(result.maeDuty) ? `; error in mean episode compressor duty ${number(result.maeDuty * 100, 1)} percentage points` : ''}${result.accepted && finite(result.maxDurationHours) ? `; supported phase duration up to ${number(result.maxDurationHours, 1)} hours` : ''}${phase === 'preheat' && result.accepted ? finite(result.maxRoomBoostC) ? `; supported ROOM increase up to ${number(result.maxRoomBoostC, 1)} °C` : '; supported ROOM increase unavailable' : ''}. This check applies to ${treatmentName(result.treatmentKey ?? model.equipmentResponse?.phases?.[phase]?.treatmentKey)}. It uses recorded indoor and outdoor temperatures and requested control context; it does not check a forecast made before the cycle. Demonstrated duration describes validation coverage, not a separate startup control cap.`);
   }
   const advance = model.forecastValidation;
-  if (advance) record('Forecast saved before the cycle', advance.accepted ? 'Validated' : 'Awaiting evidence', `Frozen advance forecast: ${advance.accepted ? 'passed' : 'not established'} over ${advance.episodes ?? 0} completed episodes${finite(advance.temperatureMaeC) ? `; temperature error ${number(advance.temperatureMaeC)} °C` : ''}${finite(advance.energyRelativeError) ? `; energy error ${number(advance.energyRelativeError * 100, 1)}%` : ''}${finite(advance.costRelativeError) ? `; space-heating cost error ${number(advance.costRelativeError * 100, 1)}%` : ''}${advance.accepted && finite(advance.maxReductionHours) ? `; supported reduction duration up to ${number(advance.maxReductionHours, 1)} hours` : ''}. This compares the forecast saved before an action with its later outcome for ${treatmentName(advance.treatmentKey)}. It does not validate another hydraulic treatment. Electricity can still use source-map and nominal AUX estimates unless the episode was metered; this is not measured savings.`);
+  if (advance) record('Forecast saved before the cycle', advance.accepted ? 'Validated' : 'Awaiting evidence', `Frozen advance forecast: ${advance.accepted ? 'passed' : 'not established'} over ${advance.episodes ?? 0} completed episodes${finite(advance.temperatureMaeC) ? `; temperature error ${number(advance.temperatureMaeC)} °C` : ''}${finite(advance.energyRelativeError) ? `; energy error ${number(advance.energyRelativeError * 100, 1)}%` : ''}${finite(advance.costRelativeError) ? `; space-heating cost error ${number(advance.costRelativeError * 100, 1)}%` : ''}${advance.accepted && finite(advance.maxReductionHours) ? `; supported reduction duration up to ${number(advance.maxReductionHours, 1)} hours` : ''}. This compares the forecast saved before an action with its later outcome for ${treatmentName(advance.treatmentKey)}. It does not validate another hydraulic treatment. Electricity can still use source-map and nominal electric-heater estimates unless the episode was metered; this is not measured savings.`);
   const readiness = learning.readiness;
   if (readiness) {
-    record('Action readiness', readiness.actionValidated ? 'Validated estimates' : readiness.initialReady ? 'Operating with initial estimates' : readiness.initialReady === false ? 'Waiting for usable inputs' : 'Readiness not reported', `Temperature prediction: ${checked(readiness.thermalValidated, 'validated with observed heat input', 'awaiting validation')}.${typeof readiness.responseValidated === 'boolean' ? ` Equipment response: ${readiness.responseValidated ? 'validated on later episodes' : 'awaiting independent episode evidence'}.` : ''}${typeof readiness.advanceValidated === 'boolean' ? ` Frozen advance forecast: ${readiness.advanceValidated ? 'validated against later outcomes' : 'awaiting independent outcome evidence'}.` : ''} Action prediction: ${checked(readiness.actionValidated, 'validation requirements met within demonstrated durations', 'awaiting independent episode evidence')}. Learning-trial input prerequisites: ${checked(readiness.trialReady, 'met', 'not met')}. Overall action validation requires response and advance checks for the same treatment. Available allowance, useful heating demand, cost exposure, current comfort, authority and duration checks still determine whether a trial can run.`);
+    record('Action readiness', readiness.actionValidated ? 'Validated estimates' : readiness.initialReady ? 'Operating with initial estimates' : readiness.initialReady === false ? 'Waiting for usable inputs' : 'Readiness not reported', `Temperature prediction: ${checked(readiness.thermalValidated, 'validated with observed heat input', 'awaiting validation')}.${typeof readiness.responseValidated === 'boolean' ? ` Equipment response: ${readiness.responseValidated ? 'validated on later episodes' : 'awaiting independent episode evidence'}.` : ''}${typeof readiness.advanceValidated === 'boolean' ? ` Frozen advance forecast: ${readiness.advanceValidated ? 'validated against later outcomes' : 'awaiting independent outcome evidence'}.` : ''} Action prediction: ${checked(readiness.actionValidated, 'validation requirements met within demonstrated durations', 'awaiting independent episode evidence')}. Learning-trial input prerequisites: ${checked(readiness.trialReady, 'met', 'not met')}. Overall action validation requires response and advance checks for the same treatment. Available allowance, useful heating demand, extra cost, current comfort, authority and duration checks still determine whether a trial can run.`);
     if (readiness.reasons?.length) record('Readiness conditions', 'Current assessment', readiness.reasons.map(heatingReasonText).join(' '));
   }
   const outcomes = learning.outcomes;
@@ -308,11 +307,11 @@ export function learningDisplay(learning = {}, context = {}) {
     + 'The daily limit counts automatic attempts, including interrupted trials. Another automatic trial requires one continuous observed Normal hour after recovery. Recovery does not count. Duration follows recorded Normal space-heating cycles and forecast demand within configured limits. An attempt or completed cycle does not establish accepted model learning.');
   if (outcomes) record('Attempted cycles', `${number(outcomes.completed, 0)} completed / ${number(outcomes.attempted, 0)} attempted`, `Recent attempted cycles (latest 100): ${number(outcomes.attempted, 0)}; completed ${number(outcomes.completed, 0)}, incomplete ${number(outcomes.incomplete, 0)}${finite(outcomes.aborted) ? `, aborted ${outcomes.aborted}` : ''}, in progress ${number(outcomes.inProgress, 0)}. ${number(outcomes.assessed, 0)} have a comparable space-heating assessment.${finite(outcomes.observedCostCents) ? ` Covered cycle electricity cost estimate: €${number(outcomes.observedCostCents / 100)}; source-map or nominal-power estimates are used unless metered.` : ''}${finite(outcomes.missingHours) && outcomes.missingHours > 0 ? ` ${number(outcomes.missingHours, 1)} hours without cost coverage are excluded.` : ''} Completed-subset benefits exclude unfinished attempts; hot-water service changes prevent a whole-cycle savings claim.`);
   const configured = learning.parameters;
-  if (typeof configured?.learningTrials === 'boolean') basis('Learning trial budget', configured.learningTrials
+  if (typeof configured?.learningTrials === 'boolean') basis('Learning trial allowance', configured.learningTrials
     ? finite(configured.maxTrialCostCents) ? `${number(configured.maxTrialCostCents)} ct per-cycle cap` : 'Cap unavailable'
     : 'Automatic trials disabled',
-  'Trial cost exposure includes preheat, reduction, recovery, heat debt and any displaced saving under the current opportunity rules. During execution, recorded space-heating cost estimates and the remaining forecast form one complete-cycle estimate. Additional funding increases the reservation within the per-cycle and daily allowances; unfunded exposure is tracked separately. Forecast oscillations do not repeatedly spend the same allowance. The initial estimate is not a separate fixed cap. Reservations are estimated exposure, not measured extra spending. Trial permission, useful demand and the learning priority price threshold remain separate checks.');
-  if (configured) basis('Native-control assumptions', 'From configuration', `Configured native-control assumptions: auxiliary integral A2 ${number(configured.auxIntegralA2, 0)} °min (${configured.a2Basis === 'offset' ? 'relative to A1' : 'absolute'}); auxiliary hysteresis ${number(configured.auxHysteresisC, 0)} °C. Compressor A1 ${finite(configured.compressorIntegralA1) ? `${number(configured.compressorIntegralA1, 0)} °min` : 'unknown'}; compressor hysteresis ${finite(configured.compressorHysteresisC) ? `${number(configured.compressorHysteresisC, 0)} °C` : 'unknown'}. These come from configuration; the current integral reading does not expose those settings.`);
+  'The extra cost of a trial includes preheat, reduction, recovery, heat debt and any displaced saving under the current opportunity rules. During execution, recorded space-heating cost estimates and the remaining forecast form one complete-cycle estimate. Additional funding increases the reservation within the per-cycle and daily trial allowances; unfunded extra cost is tracked separately. Forecast oscillations do not repeatedly spend the same allowance. The initial estimate is not a separate fixed cap. Reservations are estimated extra cost, not measured extra spending. Trial permission, useful demand and the learning priority price threshold remain separate checks.');
+  if (configured) basis('Native-control assumptions', 'From configuration', `Configured native-control assumptions: electric-heater integral A2 ${number(configured.auxIntegralA2, 0)} °min (${configured.a2Basis === 'offset' ? 'relative to A1' : 'absolute'}); electric-heater hysteresis ${number(configured.auxHysteresisC, 0)} °C. Compressor A1 ${finite(configured.compressorIntegralA1) ? `${number(configured.compressorIntegralA1, 0)} °min` : 'unknown'}; compressor hysteresis ${finite(configured.compressorHysteresisC) ? `${number(configured.compressorHysteresisC, 0)} °C` : 'unknown'}. These come from configuration; the current integral reading does not expose those settings.`);
   const metrics = metricDefinitions.map(([key, title, unit, explanation]) => {
     const metric = learning.metrics?.[key] ?? {};
     const value = key === 'indoorTemperature' ? metric.value ?? adaptive.baselineC : metric.value;
@@ -332,7 +331,7 @@ export function learningDisplay(learning = {}, context = {}) {
         ? 'Completed-cycle assessments are unavailable in this snapshot.'
         : finite(metric.count) ? `${metric.count} assessed ${metric.count === 1 ? 'cycle' : 'cycles'} among the latest 30 completed cycles. Space heating only; electricity is estimated unless metered.`
           : 'Assessment count is unavailable. Space heating only; electricity is estimated unless metered.'
-      : !available ? learning.reconstruction === 'snapshot' ? 'No normal-temperature reference is available in this snapshot.'
+      : !available ? learning.reconstruction === 'snapshot' ? 'No Normal reference is available in this snapshot.'
         : 'Waiting for one supported hour of occupied Normal heating.'
         : reference?.confidence === 'provisional-heating-demand-baseline'
           ? 'Provisional reference: supported by sustained cool weather; heating activity was not verified.'
@@ -345,7 +344,7 @@ export function learningDisplay(learning = {}, context = {}) {
         : reference?.confidence === 'provisional-heating-demand-baseline' ? 'Provisional · heating activity unverified'
           : reference?.confidence === 'observed-heating-baseline' ? `${reference.provisional ? 'Provisional' : 'Learned'} · heating activity verified` : 'Retained reference · original evidence unavailable';
     return { key, title, available, provenance, value: available ? `${number(value, key === 'indoorTemperature' ? 1 : 2)} ${unit}` : 'Not available yet',
-      group: key === 'indoorTemperature' ? 'Comfort reference' : 'Completed cycles',
+      group: key === 'indoorTemperature' ? 'Normal reference' : 'Completed cycles',
       detail: explanation, calculation: outcomeCalculation(key), evidence: `${basis}${referenceSupport ? ` ${referenceSupport}` : ''}${available && finite(metric.uncertainty) ? ` · Model cost uncertainty about ±${number(metric.uncertainty)} €/cycle; not a statistical confidence interval.` : ''}` };
   });
   const episode = learning.episode;
@@ -357,11 +356,11 @@ export function learningDisplay(learning = {}, context = {}) {
   // support summaries without changing the provenance of individual rows.
   const policyGroups = {
     'Savings strategy': 'Economic decisions', 'Worthwhile cycle threshold': 'Economic decisions',
-    'Shared economic stress checks': 'Economic decisions', 'Learning trial budget': 'Economic decisions',
+    'Shared economic stress checks': 'Economic decisions', 'Learning trial allowance': 'Economic decisions',
     'Accepted cycle continuation': 'Comfort & control',
     'Preheat and comfort policy': 'Comfort & control', 'Recovery hold': 'Comfort & control',
-    'Forward uncertainty': 'Comfort & control', 'Valve override lease': 'Comfort & control',
-    'Native-control assumptions': 'Comfort & control', 'Domestic hot-water boundary': 'Scope of savings',
+    'Forward uncertainty': 'Comfort & control', 'Valve override end time': 'Comfort & control',
+    'Native-control assumptions': 'Comfort & control', 'Hot-water boundary': 'Scope of savings',
   };
   const policyRows = [...coefficientEvidenceRows, ...evidenceRows]
     .filter(row => policyGroups[row.key]).map(row => ({ ...row, group: policyGroups[row.key] }));
@@ -373,8 +372,8 @@ export function learningDisplay(learning = {}, context = {}) {
     group: evidenceGroup(row.key), calculation: validationCalculation(row.key) }));
   const visibleCoefficientRows = coefficientEvidenceRows.filter(row => !policyGroups[row.key] && row.key !== 'Heat loss in context')
     .map(row => ({ ...row, group: row.key.endsWith(' duty response') ? 'Equipment response'
-      : ['Electricity assumptions', 'Nominal circulation pump power', 'Hot-water recirculation electrical power', 'Recovery diagnostic calibration', 'Auxiliary exposure calibration', 'Electricity uncertainty allowance'].includes(row.key)
-        ? 'Energy estimates' : 'Model structure', calculation: row.key.endsWith(' duty response') ? dutyCalculation(model) : row.key === 'Initial model' ? initialModelCalculation(model) : row.key === 'Hot-water recirculation electrical power' ? dhwrCalculation(model) : row.key === 'Nominal circulation pump power' ? circulationCalculation(model) : calibrationCalculation(row.key) }));
+      : ['Electricity assumptions', 'Nominal circulation pump power', 'Hot-water circulation electrical power', 'Recovery diagnostic calibration', 'Electric heater exposure calibration', 'Electricity uncertainty allowance'].includes(row.key)
+        ? 'Energy estimates' : 'Model structure', calculation: row.key.endsWith(' duty response') ? dutyCalculation(model) : row.key === 'Initial model' ? initialModelCalculation(model) : row.key === 'Hot-water circulation electrical power' ? dhwrCalculation(model) : row.key === 'Nominal circulation pump power' ? circulationCalculation(model) : calibrationCalculation(row.key) }));
   if (finite(p.hydronicCPerKwh)) visibleCoefficientRows.unshift({ key: 'heat-balance', title: 'How the heat balance works',
     value: model.floor?.enabled ? 'Room + reserve + selected slab' : 'Room + slow reserve', group: 'Model structure',
     detail: 'Heat loss cools the room; solar, fireplace and configured background heat warm it directly. Hydronic heat first enters storage, then reaches the room through temperature-driven exchange.',
@@ -388,28 +387,28 @@ export function learningDisplay(learning = {}, context = {}) {
   groupRows(policyRows, ['Economic decisions', 'Comfort & control', 'Scope of savings']);
   const economics = policyRows.find(row => row.key === 'Worthwhile cycle threshold');
   if (economics) {
-    economics.detail = 'A new cycle must cover the starting hurdle, additional discomfort and extra active time under the shared stress checks. Qualified plans are compared by benefit and comfort. Continuation omits a positive minimum and the start penalty while keeping a reviewed negative minimum.';
+    economics.detail = 'A new cycle must cover the starting hurdle, additional temperature deviation and extra active time under the shared stress checks. Qualified plans are compared by benefit and comfort. Continuation omits a positive minimum and the start penalty while keeping a reviewed negative minimum.';
     economics.calculation = economicCalculation(strategy?.id,learning.parameters,{known:!snapshotWithoutPolicy});
     if (!economicSettingsKnown && !snapshotWithoutPolicy) economics.calculation.paragraphs.unshift('Current monetary settings are unavailable; numeric defaults in this calculation describe shared defaults.');
   }
   const policySummaries = {
-    'Preheat and comfort policy': 'Preheat raises ROOM above its saved normal setting and, when available, enables the pooled valve override. It keeps normal recirculation scheduling. Occupied-average limits remain hard constraints.',
-    'Recovery hold': 'A single timed hold keeps reduced DHW settings and suppresses automatic recirculation after tariff reduction. The AUX restriction, when enabled, can end early for cold-average protection without changing the hot-water deadline.',
-    'Domestic hot-water boundary': 'Hot-water heat is assigned no contribution to room warming. Hot-water service and its recovery remain outside the space-heating benefit comparison.',
+    'Preheat and comfort policy': 'Preheat raises ROOM above its saved normal setting and, when available, opens the floor circuits together. Hot-water circulation keeps its normal schedule. Limits for the indoor average remain hard constraints.',
+    'Recovery hold': 'A single timed hold keeps reduced hot-water settings and holds back automatic hot-water circulation after reduced heating. The electric-heater restriction, when enabled, can end early for cold-average protection without changing the hot-water deadline. After the hold, the hot-water hours and price rule decide the hot-water settings.',
+    'Hot-water boundary': 'Hot-water heat is assigned no contribution to room warming. Hot-water service and its recovery remain outside the space-heating benefit comparison.',
     'Forward uncertainty': 'Future actions add uncertainty beyond a temperature check supplied with observed heating. Source estimates, equipment behavior and stored heat each contribute allowances; learning trials also test a high-heat case.',
-    'Valve override lease': 'Device-local timed commands let the valve override expire if renewals stop. The application renews only while preheating remains authorized; restoring the H66 ROOM setting separately requires the application.',
-    'Learning trial budget': 'Funding limits govern new trial admission and additional reservations. Unfunded overruns are tracked separately; an overrun alone does not justify ending an accepted cycle.',
+    'Valve override end time': 'Device-local timed commands let the valve override expire if renewals stop. The application renews only while preheat remains authorized; restoring the H66 ROOM setting separately requires the application.',
+    'Learning trial allowance': 'Trial allowances govern new trial admission and additional reservations. Unfunded overruns are tracked separately; an overrun alone does not justify ending an accepted cycle.',
     'Shared economic stress checks': 'The action and reference use the same two physical stress directions. Conservative benefit must clear the economic hurdle; these engineering allowances are not statistical confidence bounds.',
   };
   for (const row of policyRows) if (policySummaries[row.key]) {
-    const math = row.key === 'Learning trial budget' ? trialBudgetCalculation() : row.key === 'Preheat and comfort policy' ? preheatCalculation()
+    const math = row.key === 'Learning trial allowance' ? trialBudgetCalculation() : row.key === 'Preheat and comfort policy' ? preheatCalculation()
       : row.key === 'Recovery hold' ? recoveryHoldCalculation()
-        : row.key === 'Domestic hot-water boundary' ? hotWaterCalculation() : validationCalculation(row.key);
-    const dedicated = ['Preheat and comfort policy', 'Recovery hold', 'Domestic hot-water boundary'].includes(row.key);
+        : row.key === 'Hot-water boundary' ? hotWaterCalculation() : validationCalculation(row.key);
+    const dedicated = ['Preheat and comfort policy', 'Recovery hold', 'Hot-water boundary'].includes(row.key);
     row.calculation = math ? { ...math, paragraphs: dedicated ? [...math.paragraphs] : [...math.paragraphs, row.detail] }
       : { summary: 'Assumptions & limits', equations: [], paragraphs: [row.detail] };
     if (row.key === 'Preheat and comfort policy' && finite(policy.comfort?.maxDropC) && finite(policy.comfort?.maxRiseC))
-      row.calculation.paragraphs.push(`Current occupied-average limits: ${number(policy.comfort.maxDropC, 1)} °C below and ${number(policy.comfort.maxRiseC, 1)} °C above the normal average reference.`);
+      row.calculation.paragraphs.push(`Current indoor-average limits: ${number(policy.comfort.maxDropC, 1)} °C below and ${number(policy.comfort.maxRiseC, 1)} °C above the Normal reference.`);
     row.detail = policySummaries[row.key];
   }
   return { title, message: learning.message ?? learning.reason ?? learning.reconstruction?.reason ?? (!Object.keys(p).length
@@ -447,7 +446,7 @@ export const h66ReadingGroups = [
     ['8105', { label: 'Heating integral', unit: '°min', description: 'Accumulated difference between actual and target supply temperature.' }],
     ['1A06', { label: 'Heating pump', unit: '', description: 'Whether the heating circulation pump is running.' }],
     ['3109', { label: 'Heating pump speed', unit: '%', description: 'Reported speed of the heating circulation pump.' }],
-    ['3104', { label: 'Auxiliary output', unit: '%', description: 'Reported backup heater output, as a share of rated capacity.' }],
+    ['3104', { label: 'Electric heater output', unit: '%', description: 'Reported backup heater output, as a share of rated capacity.' }],
   ] },
   { label: 'Ground loop', readings: [
     ['0005', { label: 'Brine in', unit: '°C', description: 'Ground-loop fluid entering the heat pump from the ground.' }],
@@ -476,8 +475,8 @@ export const h66ReadingGroups = [
   ] },
   { label: 'Runtime counters', readings: [
     ['6C60', { label: 'Compressor runtime', unit: 'h', description: 'Accumulated compressor hours reported by the heat pump.' }],
-    ['6C63', { label: 'Auxiliary 3 kW runtime', unit: 'h', description: 'Accumulated hours for the 3 kW backup heater stage.' }],
-    ['6C66', { label: 'Auxiliary 6 kW runtime', unit: 'h', description: 'Accumulated hours for the 6 kW backup heater stage.' }],
+    ['6C63', { label: 'Electric heater 3 kW runtime', unit: 'h', description: 'Accumulated hours for the 3 kW backup heater stage.' }],
+    ['6C66', { label: 'Electric heater 6 kW runtime', unit: 'h', description: 'Accumulated hours for the 6 kW backup heater stage.' }],
     ['6C64', { label: 'Hot-water runtime', unit: 'h', description: 'Accumulated hot-water heating hours reported by the heat pump.' }],
   ] },
 ];
@@ -495,7 +494,7 @@ export function h66ReadingStatus(h66 = {}, reading, { now = Date.now() } = {}) {
   const receiptTime = reading?.timeBasis === 'mqtt-received' || reading?.sourceAt == null && reading?.sensorMeasuredAt == null;
   const timeBasis = receiptTime ? 'Age uses MQTT receipt time; the sensor measurement time is unknown.'
     : 'Age uses the source measurement time.';
-  if (usable) return { usable: true, reason: null, detail: `Current H66 device readback.${age === null ? ''
+  if (usable) return { usable: true, reason: null, detail: `Current H66 value.${age === null ? ''
     : ` Age ${durationText(age)}; limit ${durationText(maxAgeMs)}.`} ${timeBasis}` };
   if (h66.recorded === true && finite(reading?.value) && !(Array.isArray(reading.quality) ? reading.quality : [])
     .some(flag => /invalid|unknown|unsupported|sentinel/i.test(flag))) return { usable: false, recorded: true,
@@ -512,13 +511,13 @@ export function h66ReadingStatus(h66 = {}, reading, { now = Date.now() } = {}) {
     const text = issue === 'invalid-value' ? 'the value is outside the accepted register range' : qualityReasonText(issue);
     if (text) reasons.push(text);
   }
-  if (!reading) reasons.push('no readback has been received');
+  if (!reading) reasons.push('no value has been received');
   else {
     if (!finite(reading.value) && !issues.some(issue => ['invalid-payload', 'invalid-value'].includes(issue)))
       reasons.push('no valid numeric value was received');
-    if (age === null) reasons.push('the readback timestamp is missing or invalid');
+    if (age === null) reasons.push('the time of the value is missing or invalid');
     else if (age < 0) reasons.push(`the ${receiptTime ? 'receipt' : 'measurement'} time is ${durationText(-age)} in the future`);
-    else if (age > maxAgeMs) reasons.push(`the readback is ${durationText(age)} old; limit ${durationText(maxAgeMs)}`);
+    else if (age > maxAgeMs) reasons.push(`the value is ${durationText(age)} old; limit ${durationText(maxAgeMs)}`);
   }
   if (!reasons.length && h66.brokerConnected === true && h66.connected !== true) {
     const publicationAge = finite(h66.lastPublicationAt) ? now - h66.lastPublicationAt : null;
@@ -526,7 +525,7 @@ export function h66ReadingStatus(h66 = {}, reading, { now = Date.now() } = {}) {
       ? `the last live H66 publication is ${durationText(publicationAge)} old; limit ${durationText(maxAgeMs)}`
       : 'waiting for a live H66 publication');
   }
-  if (!reasons.length) reasons.push('H66 rejected this readback without reporting a specific reason');
+  if (!reasons.length) reasons.push('H66 rejected this value without reporting a specific reason');
   const reason = [...new Set(reasons)].join('; ');
   return { usable: false, reason, detail: `Unavailable: ${reason}. ${timeBasis}` };
 }
@@ -548,10 +547,10 @@ export function h66HomeSummary(status = {}) {
   const rangeReasons = ['0212', '0208'].filter(register => !current(register)).map(register =>
     `${register === '0212' ? 'Start' : 'Stop'} setting: ${describe(readings[register]).reason}`);
   const rows = [readingRow('mode', 'Heat pump mode', '2201'), readingRow('room', 'Heat pump room setting', '0203'),
-    { key: 'dhw', title: 'DHW start / stop settings', available: rangeAvailable, ...(recordedRange ? { recorded: true } : {}),
+    { key: 'dhw', title: 'Hot-water start / stop settings', available: rangeAvailable, ...(recordedRange ? { recorded: true } : {}),
       value: range ? `${number(start.value, Number.isInteger(start.value) ? 0 : 1)}–${number(stop.value, Number.isInteger(stop.value) ? 0 : 1)} °C`
         : `Unavailable · ${rangeReasons.join('; ')}`, detail: range
-          ? `${recordedRange ? 'Recorded' : 'Current'} H66 start–stop temperature settings for domestic hot water. The stop setting may govern AUX operation only; it is not an established compressor cutoff. ${describe(start).detail} ${describe(stop).detail}`
+          ? `${recordedRange ? 'Recorded' : 'Current'} H66 start–stop temperature settings for hot water. The stop setting may govern electric-heater operation only; it is not an established compressor cutoff. ${describe(start).detail} ${describe(stop).detail}`
           : rangeReasons.join('. ') }];
   // A viewer has no live executor. Its relay report is the saved device reading.
   const relayMode = h66.recorded === true
@@ -564,17 +563,17 @@ export function h66HomeSummary(status = {}) {
       : actual?.source === 'mqtt-request' && actual?.stale !== true && knownMode ? actual.mode : null;
   rows.push({ key: 'tariff', title: 'Tariff control', available: confirmed,
     ...(relayMode ? { recorded: true } : {}),
-    summaryValue: relayMode ? relayMode === 'reduction' ? 'Reduced' : 'Normal'
-      : confirmed ? actual.mode === 'reduction' ? 'Reduced' : 'Normal'
-      : requestedMode ? requestedMode === 'reduction' ? 'Reduce requested' : 'Normal requested' : 'Unknown',
+    summaryValue: relayMode ? relayMode === 'reduction' ? 'Reduced heating' : 'Normal heating'
+      : confirmed ? actual.mode === 'reduction' ? 'Reduced heating' : 'Normal heating'
+      : requestedMode ? requestedMode === 'reduction' ? 'Reduced requested' : 'Normal requested' : 'Unknown',
     summaryNote: h66.recorded === true ? relayMode ? 'Recorded' : 'Not recorded' : confirmed ? status.input === 'simulated' ? 'Simulated' : 'Device confirmed'
-      : requestedMode ? 'Not confirmed' : 'No device readback',
-    value: relayMode ? `${relayMode === 'reduction' ? 'Reduction' : 'Normal heating'} · recorded`
-      : confirmed ? `${actual.mode === 'reduction' ? 'Reduction' : 'Normal heating'}${status.input === 'simulated' ? ' · simulated' : ' · confirmed'}`
-      : requestedMode ? `${requestedMode === 'reduction' ? 'Reduction' : 'Normal heating'} requested · unverified` : 'Unknown · no device readback',
+      : requestedMode ? 'Not confirmed' : 'No device report',
+    value: relayMode ? `${relayMode === 'reduction' ? 'Reduced heating' : 'Normal heating'} · recorded`
+      : confirmed ? `${actual.mode === 'reduction' ? 'Reduced heating' : 'Normal heating'}${status.input === 'simulated' ? ' · simulated' : ' · confirmed'}`
+      : requestedMode ? `${requestedMode === 'reduction' ? 'Reduced heating' : 'Normal heating'} requested · unverified` : 'Unknown · no device report',
     detail: 'The tariff relay is verified from its own device report after a request. H66 ROOM is a heat-pump demand setting and its tariff reduction setting is a temperature offset; they do not need to be equal and do not report the relay state.' });
   rows.push(readingRow('compressor', 'Compressor', '1A01'), readingRow('destination', 'Heating destination', '1A07'),
-    readingRow('aux', 'Auxiliary output', '3104'), readingRow('alarm', 'Heat pump alarm', '1A20'));
+    readingRow('aux', 'Electric heater output', '3104'), readingRow('alarm', 'Heat pump alarm', '1A20'));
   if (readings['0233']) rows.push(readingRow('tariffSetting', 'Tariff reduction setting', '0233'));
   return rows;
 }
@@ -599,7 +598,7 @@ export function h66EquipmentSummary(status = {}) {
         ? ' Duration starts when H66 reported the change in compressor state.'
         : ' This state was already active when observation began. The duration is the minimum continuously observed time; its actual start is unknown.';
     } else activity.detail += ' The current state is known, but its duration is not yet available.';
-    activity.detail += ' Running means the compressor is on; Idle means it is off. Auxiliary heating may operate separately.';
+    activity.detail += ' Running means the compressor is on; Idle means it is off. The electric heater may operate separately.';
   } else if (known) {
     activity.available = false; delete activity.recorded;
     activity.detail = 'The heat pump has not reported a recognized compressor state.';
@@ -614,7 +613,7 @@ export function h66ReadingValue(register, reading) {
   if (register === '2201') return operationModes[reading.value] ?? `Unknown mode (${reading.value})`;
   if (register === '1A01' || register === '1A06') return reading.value === 1 ? 'On' : reading.value === 0 ? 'Off' : 'Unknown';
   if (register === '1A20') return reading.value === 1 ? 'Alarm active' : reading.value === 0 ? 'No active alarm' : 'Unknown';
-  if (register === '1A07') return reading.value === 1 ? 'Domestic hot water' : reading.value === 0 ? 'Space heating' : 'Unknown';
+  if (register === '1A07') return reading.value === 1 ? 'Hot water' : reading.value === 0 ? 'Space heating' : 'Unknown';
   const unit = h66Registers[register]?.unit ?? (reading.unit === 'degC' ? '°C' : reading.unit ?? '');
   return `${number(reading.value, Number.isInteger(reading.value) ? 0 : 1)} ${unit}`.trim();
 }

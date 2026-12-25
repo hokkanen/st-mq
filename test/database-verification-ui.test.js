@@ -35,7 +35,7 @@ test('verification failures distinguish incompatible data, integrity damage, dif
     ['error', 'database_journal_invalid', /could not verify.*journal.*Preserve the database/],
     ['error', 'full_verification_checkpoint_mismatch', /not evidence of damage/],
     ['error', 'full_verification_content_mismatch', /different data.*same transaction/],
-    ['error', 'full_verification_busy', /queue is full/],
+    ['error', 'full_verification_busy', /checks are waiting/],
     ['error', '/private/error', /cause was not identified/],
     ['interrupted', 'full_verification_failed', /interrupted.*interruption alone does not show.*damage/],
   ]) {
@@ -180,7 +180,7 @@ test('verification poll failures remain visible and recover on the next response
   const recovered = view.poll();
   view.requests[2].resolve(idle);
   await recovered;
-  assert.match(view.element('database-verification-status').textContent, /No full verification completed/);
+  assert.match(view.element('database-verification-status').textContent, /No full database check has completed/);
   view.element('database-verification-details').open = false;
   view.element('database-verification-details').listeners.toggle();
   assert.equal(view.timers.size, 0, 'Closing an idle section stops polling');
@@ -210,7 +210,7 @@ test('a lost start reply prompts a status check without replay and a failed read
   view.panel.update(admin); view.requests[0].resolve(complete); await settle();
   const start = view.button.listeners.click();
   view.requests[1].reject(new TypeError('Response lost')); await start;
-  assert.match(view.element('database-verification-status').textContent, /start was not confirmed.*Verified 123/);
+  assert.match(view.element('database-verification-status').textContent, /start of the check was not confirmed.*Verified 123/);
   assert.equal(view.requests[2].body, undefined, 'The follow-up reads status, not another start');
   view.requests[2].reject(Object.assign(new Error('Private failure'), { status: 403 })); await settle();
   assert.match(view.element('database-verification-status').textContent, /Admin access.*Last received status: Verified 123/);

@@ -319,7 +319,7 @@ try {
     await evaluate(`for(const rows of [explorerFixture.value.current.constraints,explorerFixture.value.constraints]) rows.splice(rows.findIndex(row=>row.key==='normalReference'),1,${JSON.stringify(row)});
       document.getElementById('heating-explorer-current-context').open=true;document.getElementById('heating-explorer-refresh').click()`);
     await until(`!document.getElementById('heating-explorer-refresh').disabled`);
-    const shown = await evaluate(`(() => {const row=[...document.querySelectorAll('#heating-explorer-constraints li')].find(row=>row.querySelector('strong')?.textContent.startsWith('Normal temperature reference'));return {text:row.textContent,label:row.querySelector('.heating-explorer-constraint-status').textContent};})()`);
+    const shown = await evaluate(`(() => {const row=[...document.querySelectorAll('#heating-explorer-constraints li')].find(row=>row.querySelector('strong')?.textContent.startsWith('Normal reference'));return {text:row.textContent,label:row.querySelector('.heating-explorer-constraint-status').textContent};})()`);
     assert.equal(shown.label, label, `${source}: resolved numbers never invent configuration ownership`);
     assert.match(shown.text, /20.93 °C/);
     if (source !== 'configured') assert.doesNotMatch(shown.text, /Configured reference|explicit.*saved configuration/i);
@@ -332,9 +332,9 @@ try {
   await evaluate(`globalThis.selectedContextText=document.getElementById('heating-explorer-constraints').textContent;document.getElementById('heating-explorer-current-context').open=true`);
   assert.match(await evaluate(`document.getElementById('heating-explorer-constraints').textContent`), /4 h/);
   assert.match(await evaluate(`document.querySelector('#heating-explorer-constraints [data-status="reference-learned"]').textContent`),
-    /Normal temperature reference · 20.93 °C.*Learned reference/);
+    /Normal reference · 20.93 °C.*Learned reference/);
   assert.match(await evaluate(`document.getElementById('heating-explorer-opportunities').textContent`), /€0.55.*6 h/);
-  assert.match(await evaluate(`document.getElementById('heating-explorer-context').textContent`), /estimate for one unavailable room.*±0.2 °C.*no learning evidence/);
+  assert.match(await evaluate(`document.getElementById('heating-explorer-context').textContent`), /estimate for one or two unavailable rooms.*±0.2 °C.*no learning evidence/);
   assert.match(await evaluate(`document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent`), /withheld heat is repaid.*not continuous extra heating.*forecast/);
   await screenshot('planner-selected-plan-with-earlier-approval');
   await evaluate(`globalThis.earlierApproval=explorerFixture.value.activeTrial;explorerFixture.value.activeTrial=null;await explorerFixture.poll()`);
@@ -346,7 +346,7 @@ try {
   await evaluate(`const current=explorerFixture.value.current;globalThis.plannedCycle=structuredClone(current);current.phases.at(-1).end=null;current.phases.at(-1).completion='measured';current.inProgress=true;current.treatmentStartAt=current.schedule.preheatStart;
     current.total={available:false,reason:'recorded-part-unavailable'};document.getElementById('heating-explorer-refresh').click()`);
   await until(`!document.getElementById('heating-explorer-refresh').disabled&&document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent.includes('onward')`);
-  assert.match(await evaluate(`document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent`), /onward.*Ends when measurements confirm Normal indoor temperature and stored heat/);
+  assert.match(await evaluate(`document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent`), /onward.*Ends when measurements confirm the Normal reference and stored heat/);
   assert.doesNotMatch(await evaluate(`document.querySelector('#heating-explorer-timeline [data-phase="recovery"]').textContent`), /The end is a forecast/);
   assert.match(await evaluate(`document.getElementById('heating-explorer-current-metrics').textContent`), /Unavailable.*could not be read/);
   // With it, the window shows the whole cycle: measured so far, then the forecast.

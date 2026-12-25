@@ -9,7 +9,7 @@ const span = (from, to, title) => finite(from) && finite(to) && to > from
 const countLabel = (count, singular, plural = `${singular}s`) => `${count} ${count === 1 ? singular : plural}`;
 
 export const heatingExplanations = [
-  'The heating model compares each assessed cycle’s estimated space-heating electricity cost with its modelled reference heating policy, including recovery. Home uses a temperature-dependent electrical estimate; its timing view instead uses dated nominal equipment powers and also includes domestic hot water. Domestic hot water is excluded from this model comparison.',
+  'The heating model compares each assessed cycle’s estimated space-heating electricity cost with its modeled reference heating policy, including recovery. Home uses a temperature-dependent electrical estimate; its timing view instead uses dated nominal equipment powers and also includes hot water. Hot water is excluded from this model comparison.',
   'Each full cycle is counted on the date it finishes. Cycles can begin before the selected dates; unfinished, unsupported or invalidated assessments contribute no saving. This is a total for included cycles, not for every hour in the selection.',
   'These are saved cycle assessments using the model frozen for that cycle. They differ from the timing comparison, which keeps energy fixed and changes only its price benchmark, and from the retrospective Fireplace estimate. The amounts are not added together. This selected-period total also differs from Learning’s average euros per assessed cycle.',
 ];
@@ -52,6 +52,6 @@ export function heatingDisplay(result, payload = {}) {
       finite(result.actualSpaceHeatingCostEuro) ? { label: 'Assessed heating cost', value: comparisonCost(result.actualSpaceHeatingCostEuro) } : null,
       { label: 'Estimated cost difference', value: comparisonCost(result.valueEuro) },
     ].filter(Boolean) : [],
-    reconciliationExplanation: 'For included completed cycles, the estimated cost difference is the modelled reference cost minus the assessed heating cost, adjusted for heat still owed or left over when the cycle ended. Calculations use unrounded values; displayed amounts may not add exactly.',
+    reconciliationExplanation: 'For included completed cycles, the estimated cost difference is the modeled reference cost minus the assessed heating cost, adjusted for heat still owed or left over when the cycle ended. Calculations use unrounded values; displayed amounts may not add exactly.',
   };
 }

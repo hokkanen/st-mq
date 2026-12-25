@@ -182,9 +182,9 @@ function vehiclePresentation(charger, { now, timezone, calendar = now } = {}) {
   if (vehicle?.reason === 'awaiting-stop-confirmation' && charger.values?.connected?.value === true)
     return { label: 'BMW identification pending', detail: `BMW is a candidate for this connection. Waiting for matching charging-stop readings from BMW and the charger before confirming it. Configured vehicle defaults remain in use.${homeDetail}` };
   if (vehicle?.state === 'identifying') return { label: 'Identifying vehicle',
-    detail: `Checking which vehicle is connected. You can edit current charge, target and usable battery capacity for this session below.${homeDetail}` };
+    detail: `Checking which vehicle is connected. You can edit current charge, target and usable battery capacity for this connection below.${homeDetail}` };
   if (charger.values?.connected?.value === true) return { label: 'Vehicle unidentified',
-    detail: `Configured defaults cover unidentified vehicles, including visitors. You can change current charge, target and usable battery capacity for this session below. BMW or Tesla readings take over only after identification.${homeDetail}` };
+    detail: `Configured defaults cover unidentified vehicles, including visitors. You can change current charge, target and usable battery capacity for this connection below. BMW or Tesla readings take over only after identification.${homeDetail}` };
   return { label: 'Any vehicle', detail: 'This charger accepts any vehicle. Configured defaults are available for visitors; BMW and Tesla readings are used only after identification.' };
 }
 const notices = value => (Array.isArray(value) ? value : value ? [value] : []).map(item => chargingControlReason(item?.message ?? item?.reason ?? item));
@@ -196,7 +196,7 @@ export const chargingFields = [
   { key: 'readyBy', label: 'Ready-by time · local', type: 'time', scheduling: true,
     help: 'Plan to reach the target by this local time. Charging may continue afterward.' },
   { key: 'manualSoc', reading: 'soc', label: 'Current charge · %', type: 'number', min: 0, max: 100, step: 0.1, automatic: true,
-    help: 'Save a correction for this session. A newer vehicle reading can replace it.' },
+    help: 'Save a correction for this connection. A newer vehicle reading can replace it.' },
   { key: 'minimumSoc', label: 'Target charge · %', type: 'number', min: 0, max: 100, step: 1, automatic: true,
     help: 'Planning target; the vehicle’s own charging limit still applies.' },
   { key: 'capacityKwh', label: 'Usable battery capacity · kWh', type: 'number', min: 1, max: 300, step: 0.01, automatic: true,
@@ -312,7 +312,7 @@ export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/H
     state = sessionPause.label; event = sessionPause.label; eventKind = 'manual';
   } else if (connected !== true) {
     event = activeManual && resumption ? resumption.replace(/\.$/, '') : enabled ? connected === false ? 'Automatic charging is ready for the next connection' : 'Waiting for charger readings'
-      : supported ? 'Automatic charging OFF' : 'Monitoring';
+      : supported ? 'Automatic charging is off' : 'Monitoring';
   } else if (identification?.recovery && !yielded) {
     state = identification.label; event = identification.activity;
   } else if (targetReached && !uncertain && !handoverUnconfirmed && !identificationInProgress && !yielded
@@ -346,7 +346,7 @@ export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/H
   } else if (ownedStart != null && nextPeriod && !currentPeriod && !released) {
     // A planned gap and an idle vehicle do not confirm the charger's pause.
     pauseUnconfirmed = betweenPeriods && !uncertain && !chargingPauseConfirmedForPeriod(control, nextPeriod);
-    state = pauseUnconfirmed ? 'Pause unconfirmed' : uncertain ? 'Update unconfirmed' : betweenPeriods ? 'Paused between periods' : 'Scheduled';
+    state = pauseUnconfirmed ? 'Pause requested' : uncertain ? 'Update unconfirmed' : betweenPeriods ? 'Paused between periods' : 'Scheduled';
     eventAt = nextPeriod.startAt; eventKind = pauseUnconfirmed ? 'proposed' : 'confirmed';
     event = pauseUnconfirmed ? `Next period ${time(eventAt)} · pause awaiting confirmation`
       : `${uncertain ? 'Last confirmed ' : ''}${betweenPeriods ? uncertain ? 'resume' : 'Resumes' : uncertain ? 'start' : 'Starts'} ${time(eventAt)}${revisionPending && !uncertain ? ' · update awaiting confirmation' : ''}`;
@@ -395,7 +395,7 @@ export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/H
   const readingTime = showMetrics && vehicleCharge(referenceSoc) ? validTime(referenceSoc.measuredAt) ? `Charge measured ${chargingReadingTime(referenceSoc.measuredAt, timezone)}`
     : validTime(referenceSoc.receivedAt) ? `Charge received ${chargingReadingTime(referenceSoc.receivedAt, timezone)} · measurement time unavailable` : 'Charge measurement time unavailable' : '';
   const rows = [];
-  if (sessionPause) rows.push(['Pause origin', 'Paused here', sessionPause.detail],
+  if (sessionPause) rows.push(['Pause', sessionPause.label, sessionPause.detail],
     ['Pause requested', chargingReadingTime(sessionPause.requestedAt, timezone)]);
   for (const [field, label] of [[values.minimumSoc, 'Target'], [values.capacityKwh, 'Battery capacity']]) {
     if (showMetrics && field?.retainedForSession === true) rows.push([`${label} reference`,
@@ -421,15 +421,15 @@ export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/H
       || !finite(load.powerKw) || load.powerKw <= 0) continue;
     rows.push(['Other scheduled charging', `${load.label ?? human(load.chargerId)} · ${Number(load.startAt) > now ? `starts ${time(load.startAt)} · ` : ''}${number(load.powerKw, 'kW')} until about ${time(load.endAt)}`]);
   }
-  if (showMetrics && hasProgress) rows.push(['Delivered since charge reference', `${number(creditedGridKwh, 'kWh')} from the grid`]);
+  if (showMetrics && hasProgress) rows.push(['Delivered since starting charge', `${number(creditedGridKwh, 'kWh')} from the grid`]);
   if (showMetrics && vehicleCharge(referenceSoc)) {
     const measured = validTime(referenceSoc.measuredAt), received = validTime(referenceSoc.receivedAt);
     const stamp = measured || received
       ? `${measured ? 'Measured' : 'Received'} ${chargingReadingTime(measured ? referenceSoc.measuredAt : referenceSoc.receivedAt, timezone, { compact: true, now })}`
       : 'Measurement time unavailable';
-    rows.push(['Last reported charge', `${number(referenceSoc.value, '%')} · ${sourceLabel(referenceSoc, charger.vehicle)}\n${stamp}`,
+    rows.push(['Last reported battery level', `${number(referenceSoc.value, '%')} · ${sourceLabel(referenceSoc, charger.vehicle)}\n${stamp}`,
       `${readingTime}.\n\nThis is the last charge reported by the vehicle.${estimatedSoc ? ' The main charge estimate adds measured energy delivered after this reference, allowing for charging losses.' : ' A later vehicle reading or measured charging energy can update the displayed charge.'} The reference can be newer than plugging in; it is not necessarily the session’s starting charge.`]);
-  } else if (showMetrics && estimatedSoc && finite(soc.value)) rows.push([manualChargeReference(soc) ? 'Manual charge reference' : 'Configured starting charge', number(soc.value, '%'),
+  } else if (showMetrics && estimatedSoc && finite(soc.value)) rows.push([manualChargeReference(soc) ? 'Manual starting charge' : 'Configured starting charge', number(soc.value, '%'),
     `The estimate starts from the ${chargeReferenceLabel(soc)} and adds measured charging energy, allowing for losses. Edit Current charge in Session settings to set a new reference.`]);
   if (showPlan && !released && !charging && finite(plan.costCents) && !uncertain && !revisionPending) {
     rows.push(['Estimated cost to target', `€${(plan.costCents / 100).toFixed(2)}`]);
@@ -512,8 +512,8 @@ export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/H
     : `Charging loss is fixed at ${number(CHARGING_LOSS_FRACTION * 100, '%')} of grid energy (${number(CHARGING_EFFICIENCY * 100, '%')} reaches the battery). Grid energy and cost estimates include these losses.`;
   const explanations = [
     ['Vehicle identification', vehiclePresentation(charger, { now, timezone, calendar }).detail],
-    ['Readings & fallbacks', 'An identified vehicle supplies charge, target and usable capacity when available. Missing values use retained readings for this connection where available, otherwise configured defaults. Save session edits to replace those values until unplugging. A newer vehicle charge reading can replace a saved manual charge reference. Unsaved edits stay as entered. Measurement and receipt times are labeled separately; an old reading keeps its original timestamp.'],
-    ['Target & completion', 'Target is the saved session choice, otherwise the applicable vehicle target or configured default. It is used for planning and does not change the vehicle’s own charge limit. Est. target forecasts when that charge level will be reached; it is not a command to stop charging. Estimated session cost combines recorded cost since plugging in with the cost of remaining energy. Further charging can increase the cost after the target is reached.'],
+    ['Readings & fallbacks', 'An identified vehicle supplies charge, target and usable capacity when available. Missing values use retained readings for this connection where available, otherwise configured defaults. Save edits to replace those values until unplugging. A newer vehicle charge reading can replace a saved manual starting charge. Unsaved edits stay as entered. Measurement and receipt times are labeled separately; an old reading keeps its original timestamp.'],
+    ['Target & completion', 'Target is the choice saved for this connection, otherwise the applicable vehicle target or configured default. It is used for planning and does not change the vehicle’s own charge limit. Est. target forecasts when that charge level will be reached; it is not a command to stop charging. Estimated charging cost combines recorded cost since plugging in with the cost of remaining energy. Further charging can increase the cost after the target is reached.'],
     ['Charging progress', 'Current charge is estimated from the latest vehicle reading, saved manual reference or configured starting charge, plus measured charging energy. The estimate allows for charging losses and usable capacity. Added energy covers the whole connection and is not reset by new battery readings. Missing energy is excluded. Charging and the estimate can continue beyond the target. Update Current charge after driving if vehicle readings are unavailable.'],
     ['Energy estimate', `Three-phase charging is assumed. Forecasts use saved smoothed voltage estimates for each phase, with fresh local readings used provisionally while those estimates are established. ${energyAssumption}`],
   ];
@@ -522,21 +522,21 @@ export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/H
     ['Native schedule', 'Vehicle and charger native constraints remain separate from the planning request. A forecast completion is not a scheduled stop.'],
   );
   if (supported) explanations.push(
-    ['Ready-by time', 'The configured or session-specific local time is the deadline for reaching the target. The estimated target time shows the current forecast; readiness compares that forecast with the deadline. Ready-by is not a scheduled stop.'],
-    ['Price planning', `The planner chooses economical charging periods to reach the target by ready-by, with planned pauses of at least 15 minutes. ${easee ? 'New prices can pause automatic charging for cheaper periods if the target is still unmet, ready-by can still be met, and the remaining charge costs less. Charging runs at least 15 minutes before such a pause. ' : ''}Manual charging instructions keep priority. The final period stays open: reaching the target or ready-by time does not stop charging. Estimates cover reaching the requested target.`],
+    ['Ready-by time', 'The configured or connection-specific local time is the deadline for reaching the target. The estimated target time shows the current forecast; readiness compares that forecast with the deadline. Ready-by is not a scheduled stop.'],
+    ['Price planning', `The planner chooses economical charging periods to reach the target by ready-by, with planned pauses of at least 10 minutes. ${easee ? 'New prices can pause automatic charging for cheaper periods if the target is still unmet, ready-by can still be met, and the remaining charge costs less. Charging runs at least 15 minutes before such a pause. ' : ''}Manual charging instructions keep priority. The final period stays open: reaching the target or ready-by time does not stop charging. Estimates cover reaching the requested target.`],
     ['Prices & uncertainty', 'Ordinary planning and one extra day use the same all-in electricity prices: spot price, margin, electricity tax, transfer and VAT. Published prices always take precedence. Fresh forecasts fill unpublished times when enabled; unavailable forecasts are not invented. For each forecast-priced kWh, both plans add a 2 c/kWh uncertainty allowance when choosing periods. This favors published prices when the expected saving is small. The allowance is not an electricity charge and is excluded from displayed costs and savings. New prices can change the plan and its estimated cost.'],
-    ['One extra day', 'Open the comparison to see the estimated effect of one more calendar day at the same local ready-by time. Both plans use the same prices, uncertainty treatment, target and shared priority. The other charger keeps its deadline; any change in its cost is shown separately. Comparison costs cover remaining energy, including charging losses. The card’s estimated session cost also includes energy already delivered. Opening or refreshing the comparison changes no deadline.'],
-    ['Allowing or canceling a day', 'Allow one more day extends only this connection’s deadline. Charging can still happen sooner, and savings are not guaranteed. Before the earlier deadline, Cancel flexibility restores it, with best-effort charging if it can no longer be met. At the earlier deadline, the +1 day marker disappears and the approved deadline stays in effect. Only then can you allow another day. Editing Ready by replaces the allowance; unplugging ends it. Losing price forecasts does not undo an approved day.'],
+    ['One extra day', 'Open the comparison to see the estimated effect of one more calendar day at the same local ready-by time. Both plans use the same prices, uncertainty treatment, target and shared priority. The other charger keeps its deadline; any change in its cost is shown separately. Comparison costs cover remaining energy, including charging losses. The card’s estimated charging cost also includes energy already delivered. Opening or refreshing the comparison changes no deadline.'],
+    ['Allowing or cancelling a day', 'Allow one extra day extends only this connection’s deadline. Charging can still happen sooner, and savings are not guaranteed. Before the earlier deadline, Cancel extra day restores it, with best-effort charging if it can no longer be met. At the earlier deadline, the +1 day marker disappears and the approved deadline stays in effect. Only then can you allow another day. Editing Ready by replaces the allowance; unplugging ends it. Losing price forecasts does not undo an approved day.'],
     ['Period transitions', cloudEasee
       ? 'Installing planned pauses and next starts requires this application and the Easee cloud. Easee shows the current instruction; this page shows all planned periods. If contact is lost, an open period may continue past a planned pause. A confirmed schedule does not by itself confirm a physical pause. Missed or unconfirmed transitions are reported when contact resumes.'
       : localEasee
-        ? 'Each new scheduling pause needs this application and the local charger connection. The charger receives an expiring zero-current restriction for the current charging session. Later pauses may be missed if contact is lost. The page shows planned periods, confirmed restrictions and physical charging activity separately.'
+        ? 'Each new scheduling pause needs this application and the local charger connection. The charger receives an expiring zero-current restriction for the current connection. Later pauses may be missed if contact is lost. The page shows planned periods, confirmed restrictions and physical charging activity separately.'
         : `${shelly ? 'Automatic charging can use several charging periods with pauses between them. Each pause and restart needs this application and a working MQTT connection to Shelly. ' : ''}Proposed periods and confirmed charger instructions are kept separate. Actual charging activity is shown separately from command confirmation.`],
     ...(pauseRecovery ? [['Pause recovery', pauseRecovery]] : []),
     ['Household forecast', 'Property consumption is reduced by known charging, then matched to local hours and outdoor conditions. A couple of usable nights can begin the estimate. Recent similar nights carry more weight, while older cold-weather readings remain useful when those conditions return. Broader history is used when close matches are scarce; zero other load is assumed only when no usable reference exists.'],
     ['Current reference', householdReferenceText(assumptions.householdReference, now)],
     ['Other charging', 'A physically charging peer consumes capacity even with automatic scheduling off. Its continuing demand remains reserved when its stop is unknown. Household forecasting subtracts each physical charger once.'],
-    ['Manual priority', 'With Automatic charging on, plugging in starts a new automatic session and replaces existing charger schedules. Later charger instructions take priority for that connection and survive an application restart. A schedule with a confirmed end can return to automatic scheduling when it ends. Charger and vehicle limits still apply.'],
+    ['Manual priority', 'With Automatic charging on, plugging in starts a new automatic charging plan and replaces existing charger schedules. Later charger instructions take priority for that connection and survive an application restart. A schedule with a confirmed end can return to automatic scheduling when it ends. Charger and vehicle limits still apply.'],
     ['Pause charging', 'Pause charging requests a stop and holds this connection until unplugging, with Automatic charging on or off. It ends Charge now and keeps the Automatic preference. Charge now or Use automatic can resume earlier, as can a later observed external Resume. The pause survives application restart and network reconnection. Check charger feedback to confirm the stop.'],
     ['Use automatic', 'The “Use automatic” button in Charging controls replaces the current charger instruction with automatic scheduling, enables Automatic charging and ends Charge now. It also clears a pause selected here. Charger schedules stay disabled until changed in the charger controls, including after unplugging or restart. Charging may wait for a lower-cost period. The button appears when another instruction has priority and the charger is ready to confirm the change. A newer external instruction takes priority again.'],
     ['Charger confirmation', 'A requested change remains pending until the charger confirms its settings. Charging measurements show whether charging has actually started or paused. Charging permission can remain active while the vehicle draws no power. Failed or unconfirmed changes remain visible for review.'],
@@ -558,7 +558,7 @@ export function chargerDisplay(charger, { now = Date.now(), timezone = 'Europe/H
   else explanations.push(['Charging current', `Known vehicle and charger current limits constrain the forecast. When current is unknown, the forecast assumes the charger’s maximum within available shared property capacity. This estimates delivery and completion, not a confirmed current setting. Power is the measured charging rate.${shelly && supported ? ' Vehicle identification can temporarily use the verified minimum current, separately from the household current limiter. The previous setting is restored afterward, respecting newer external instructions.' : charger.capabilities?.currentControl === true ? '' : ' This page does not change charging current.'}`]);
   const socSource = retainedVehicleReference ? `Estimated from last known vehicle charge${hasProgress ? ' and measured energy' : ''}`
     : estimatedSoc ? `Estimated from ${vehicleCharge(soc) ? 'vehicle charge' : chargeReferenceLabel(soc)} and measured energy`
-    : vehicleCharge(soc) ? sourceLabel(soc, charger.vehicle) : manualChargeReference(soc) ? 'Manual charge reference' : 'Configured starting charge';
+    : vehicleCharge(soc) ? sourceLabel(soc, charger.vehicle) : manualChargeReference(soc) ? 'Manual starting charge' : 'Configured starting charge';
   const targetSource = values.minimumSoc?.retainedForSession === true ? 'Last vehicle target retained for this connection'
     : values.minimumSoc?.source === 'session-request' ? 'Planning target for this connection'
     : values.minimumSoc?.source === 'bmw-target-filter' ? 'BMW target held after conflicting reports'
@@ -689,7 +689,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
       const charger = devices.get(id)?.charger;
       if (save.disabled || !connectedSession(charger) || form.reportValidity && !form.reportValidity()) return;
       if (result.draftSession !== requestKey(charger)) {
-        message.textContent = 'The session changed. Review and edit the current values again.'; return;
+        message.textContent = 'The connection changed. Review and edit the current values again.'; return;
       }
       const changes = {};
       for (const [key, { input, field }] of result.fields) {
@@ -700,7 +700,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
       const scope = requestKey(charger), submitted = new Map(result.drafts);
       return mutate(path, { scope: 'session', association: charger.association,
         sessionId: charger.request.sessionId, revision: charger.request.revision, changes }, message,
-      'Saved for this session. Configured defaults are unchanged.', () => {
+      'Saved for this connection. Configured defaults are unchanged.', () => {
         if (result.currentSession !== scope) return;
         for (const [key, draft] of submitted) if (result.drafts.get(key) === draft) {
           result.dirty.delete(key); result.drafts.delete(key);
@@ -832,7 +832,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
     const sessionPreferences = make('section', '', 'charging-detail-section', `${id}-session-settings`);
     sessionPreferences.append(make('h5', 'Session settings'), scopeNote); body.append(sessionPreferences);
     const form = make('form', '', 'charging-settings-form', `${id}-settings-form`), primaryFields = make('div', '', 'charging-fields');
-    const save = make('button', 'Save for this session', 'secondary-button', `${id}-settings-save`); save.type = 'submit';
+    const save = make('button', 'Save for this connection', 'secondary-button', `${id}-settings-save`); save.type = 'submit';
     const message = make('p', '', 'temporary-status', `${id}-settings-message`); message.setAttribute('role', 'status');
     form.append(primaryFields, save); sessionPreferences.append(form, message);
     for (const control of [chargeNow, pauseCharging, useAutomatic, identify, enabledValue, form]) control.setAttribute('data-write-control', '');
@@ -924,7 +924,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
   function updateFields(group, settings, charger) {
     const session = requestKey(charger);
     if (group.currentSession !== session) {
-      if (group.dirty.size) group.message.textContent = 'The session changed. Review and edit the current values again.';
+      if (group.dirty.size) group.message.textContent = 'The connection changed. Review and edit the current values again.';
       group.dirty.clear(); group.drafts.clear(); group.draftSession = null;
     }
     group.currentSession = session;
@@ -943,8 +943,8 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
       const sourceDetail = estimate !== null
         ? `Estimated from ${retained ? 'the last ' : ''}${automaticFor(charger, reference) && vehicleCharge(reference) ? `${sourceLabel(reference, charger.vehicle)} reading` : chargeReferenceLabel(reference)}${charger.progress.hasEnergyEstimate ? ' and measured energy' : ''}.`
         : retainedValue ? 'Last vehicle value retained for this connection; current vehicle data is unavailable.'
-          : key === 'manualSoc' && reading?.source === 'session-anchor' ? 'Saved manual charge reference.'
-          : live && reading.source === 'session-request' ? 'Saved for this session.'
+          : key === 'manualSoc' && reading?.source === 'session-anchor' ? 'Saved manual starting charge.'
+          : live && reading.source === 'session-request' ? 'Saved for this connection.'
             : live && reading.source === 'bmw-target-filter' ? 'BMW target retained after conflicting reports.'
               : live ? `Latest ${key === 'manualSoc' ? 'reading' : 'value'} from ${sourceLabel(reading, charger.vehicle)}.` : '';
       const draftDetail = key === 'manualSoc' && draft ? `Unsaved edit.${estimate !== null ? ` Current estimate: ${number(estimate, '%')}.` : ''}` : '';
@@ -999,7 +999,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
       device.takeoverHelp.textContent = takeoverPending ? takeoverPendingMessage
         : canTakeOver && sessionPause && !nativePriority ? 'Use automatic clears this pause and enables price scheduling; charging may wait for a cheaper period.'
         : canTakeOver ? 'This button enables Automatic charging, replaces the current charger instruction and ends Charge now. Charger schedules stay disabled until changed in the charger controls.'
-          : !writable() || charger.readOnly ? 'Automatic control can be restored from the controlling instance.'
+          : !writable() || charger.readOnly ? 'Restore automatic charging on the master computer.'
             : chargingControlReason(takeover?.reason) || 'Automatic control is unavailable until fresh charger readings confirm that the instruction can be replaced.';
       const chargeNowActive = charger.request?.chargeNow === true;
       device.chargeNow.hidden = !supported;
@@ -1122,7 +1122,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
       device.completion.textContent = defaultsPreview?.capacity ?? presentation.completion.value;
       const sourceDetail = defaultsPreview ? 'Configured starting charge for planning a new connection. Current vehicle charge is unknown.'
         : !view.showMetrics ? 'A confirmed vehicle connection is needed before a remembered charge reading can be shown as current.'
-        : [view.soc.startsWith('≈') ? `${view.socSource}, allowing for charging losses. The battery estimate advances from the latest charge reference; Added energy covers the whole connection.` : view.socSource,
+        : [view.soc.startsWith('≈') ? `${view.socSource}, allowing for charging losses. The battery estimate advances from the latest battery level; Added energy covers the whole connection.` : view.socSource,
           view.incompleteChargeEstimate ? view.energyNote + '. This estimate cannot establish a missed target.' : '', view.readingTime].filter(Boolean).join('\n');
       metricDetail(device.chargeLabel, { label: defaultsPreview ? 'Starting charge' : 'Charge', title: defaultsPreview ? 'Configured starting charge' : 'Current charge', detail: sourceDetail, key: `${charger.id}:source` });
       metricDetail(device.targetLabel, { label: 'Target', title: 'Target charge', detail: defaultsPreview ? 'Configured target for a new connection. This planning default does not set the vehicle’s charge limit.'
@@ -1151,7 +1151,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
       device.cost.textContent = cost.value;
       device.facts.hidden = false;
       metricDetail(device.costLabel, { label: cost.scope === 'remaining' ? 'Est. remaining' : 'Est. cost',
-        title: cost.scope === 'remaining' ? 'Estimated remaining charging cost' : 'Estimated total session cost',
+        title: cost.scope === 'remaining' ? 'Estimated remaining charging cost' : 'Estimated total charging cost',
         detail: cost.detail, key: `${charger.id}:cost` });
       device.notice.hidden = notice.hidden;
       device.notice.dataset.state = notice.state;
@@ -1169,7 +1169,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
       list(device.periods, view.periodRows.map(([label, text]) => [label, text.replace(' onwards · vehicle finishes naturally', ' onwards')]));
       device.periods.hidden = !view.periodRows.length;
       list(device.explanations, view.explanations);
-      const rows = view.rows.filter(([label]) => !['Estimated cost to target', 'Delivered since charge reference'].includes(label)).map(([label, text, detail]) => {
+      const rows = view.rows.filter(([label]) => !['Estimated cost to target', 'Delivered since starting charge'].includes(label)).map(([label, text, detail]) => {
         if (label === 'Last reported Equalizer allowance') return ['Reported allowance', text.split(' · ')[0], `${text}. ${explanation['Current allocation'] ?? ''}`];
         if (label === 'Forecast charging power') return ['Forecast power', text.replace(' average during planned periods', ''), `${text}. ${explanation['Current allocation'] ?? explanation['Energy estimate'] ?? ''}`];
         if (label === 'Other scheduled charging') return ['Other charging', text.split(' · ')[0], `${text}. ${explanation['Other charging'] ?? ''}`];
@@ -1188,7 +1188,7 @@ export function createChargingPanel({ document, request, beforeRequest = () => {
       if (charger.values?.vehicleNotBefore?.available) rows.push(['Vehicle may accept from', chargingTime(charger.values.vehicleNotBefore.value, charging.timezone, calendar)]);
       if (charger.values?.vehicleCurrentA?.available) rows.push(['Vehicle current ceiling', number(charger.values.vehicleCurrentA.value, 'A')]);
       const planLabels = new Set(['Plan prices', 'Planning current', 'Forecast power', 'Other charging', 'Saving from pauses', 'Vehicle may accept from']);
-      const vehicleLabels = new Set(['Last reported charge', 'Manual charge reference', 'Configured starting charge']);
+      const vehicleLabels = new Set(['Last reported battery level', 'Manual starting charge', 'Configured starting charge']);
       const planRows = rows.filter(([label]) => planLabels.has(label));
       const vehicleRows = rows.filter(([label]) => vehicleLabels.has(label));
       const currentOrder = ['Drawing now', 'Load balancing', 'Reported allowance', 'Charger setting',

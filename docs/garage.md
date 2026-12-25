@@ -305,7 +305,7 @@ rear/front acquisition sources keep their own timestamps and coverage.
 **Saved room target** is the target retained by the heat-pump controller after a
 Normal/Away selection; it is not necessarily the saved Normal target while Away
 is selected.
-**Effective room target** includes a temporary minimum while frost protection
+**Effective room target** includes a temporary minimum while freeze protection
 demands heating; monitoring without demand adds no minimum. During normal room
 regulation with usable input, a saved 3°C target and a 5°C protection minimum
 produce a 5°C effective target until release, without changing the saved 3°C

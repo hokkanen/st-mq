@@ -100,7 +100,7 @@ try {
   assert.equal(await evaluate("document.querySelectorAll('.provider-local-connection').length"), 1,
     'The native setup action has one owner in Charging under Data & settings');
   await evaluate(`document.querySelector('${local}').open = true; true`);
-  assert.match(await evaluate(`document.querySelector('${local}').textContent`), /No unambiguous local address could be detected.*easee\.local_ocpp\.server_url.*apply configuration/);
+  assert.match(await evaluate(`document.querySelector('${local}').textContent`), /No unambiguous local address could be detected.*easee\.local_ocpp\.server_url.*apply the reviewed configuration/);
   assert.match(await evaluate(`document.querySelector('${local} .provider-local-outage').textContent`), /If the controller stops.*shutdown, restart and paired handover keep local OCPP enabled.*wait for authorization.*Restart the controller/);
   for (const [endpointSource, endpoint, label] of [
     ['detected', 'ws://192.0.2.10:9001/ocpp', 'Detected standalone address'],

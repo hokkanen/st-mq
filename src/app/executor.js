@@ -21,7 +21,7 @@ export class Executor {
     this.writes = createWriteScope({ runWrite: (operation, options) => store.runWrite(operation, options), closeTimeoutMs: closeWriteTimeoutMs });
     this.elapsedDeadlines = new Map();
     const minutes = config.dhwrPulseMinutes ?? 10;
-    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 60) throw new Error('DHWR duration must be 1–60 minutes');
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 60) throw new Error('Hot-water circulation duration must be 1–60 minutes');
     this.pulseMs = minutes * 60_000;
     this.preheatRoomBoostC = config.preheatRoomBoostC ?? 5;
     this.recoveryHoldMinutes = config.recoveryHoldMinutes ?? 60;
@@ -103,7 +103,7 @@ export class Executor {
       // Only the original committed duty can survive bookkeeping failure.
       // Transport checks still own current authority, identity and readiness.
       const result = await this.commandTransport.publishDhwr(false, { expectedTarget: binding.identity });
-      if (result?.sent !== true) throw failure('EXECUTOR_UNCONFIRMED', 'DHWR OFF delivery is unconfirmed.');
+      if (result?.sent !== true) throw failure('EXECUTOR_UNCONFIRMED', 'Stopping hot-water circulation is unconfirmed.');
       duty.result = result; duty.completedAt = this.clock();
       return result;
     })();
@@ -190,13 +190,13 @@ export class Executor {
   requireActivation() {
     if (this.closed || this.closing) throw failure('EXECUTOR_CLOSED', 'Heating control is closing.');
     if (this.cycleAuthorization && !this.cycleAuthorization())
-      throw failure('EXECUTOR_CYCLE_AUTHORITY', 'The reviewed heating cycle is no longer authorized.');
+      throw failure('EXECUTOR_CYCLE_AUTHORITY', 'The approved cycle is no longer authorized.');
   }
   execute(decision, { automationEnabled = false, now = this.clock(), manualTest = false, pause = null, authorizeCycle = null }) {
     this.requireActivation();
     if (typeof automationEnabled !== 'boolean') throw new Error('Invalid heating automation permission');
     if (manualTest) {
-      if (!['mqtt', 'providers'].includes(this.input) || !this.commandTransport) throw new Error('Real MQTT tests require live input and a configured MQTT broker.');
+      if (!['mqtt', 'providers'].includes(this.input) || !this.commandTransport) throw new Error('Manual heating override needs live input and a configured MQTT broker.');
       this.validateCommands(decision.commands);
       return this.exclusive(() => this.manual(decision.commands, now, pause, decision));
     }
@@ -282,14 +282,14 @@ export class Executor {
     this.validateCommands(commands);
     if (commands.includes('circulation') || commands.includes('reduction')) this.requireActivation();
     if (commands.includes('reduction') && now < this.state.pulseUntil)
-      throw failure('DHWR_ACTIVE', 'Reduction is waiting for the configured DHWR run to end.');
+      throw failure('DHWR_ACTIVE', 'Reduced heating is waiting for the hot-water circulation run to end.');
     const pulse = commands.includes('circulation');
     if (commands.includes('reduction')) this.target('tariff', { acquire: true });
     if (pulse) this.target('dhwr', { acquire: true });
     if ((pulse || commands.includes('reduction')) && this.state.dhwrOutstanding && now >= this.state.pulseUntil)
       await this.stopDhwr(now);
     if (pulse && typeof this.commandTransport.publishDhwr !== 'function')
-      throw failure('DHWR_UNAVAILABLE', 'MQTT switch control is required for DHWR.');
+      throw failure('DHWR_UNAVAILABLE', 'MQTT switch control is required for hot-water circulation.');
     // Lost acknowledgement/readback may still mean ON delivery. Save OFF first.
     if (pulse) {
       // Expired-run cleanup above releases the old binding; bind this new run
@@ -322,7 +322,7 @@ export class Executor {
           this.armDhwrDeadline();
           await this.persistAsync();
         }
-        if (result?.sent !== true) throw failure('EXECUTOR_UNCONFIRMED', 'DHWR switch delivery is unconfirmed.');
+        if (result?.sent !== true) throw failure('EXECUTOR_UNCONFIRMED', 'The hot-water circulation switch is unconfirmed.');
       }
       const heating = commands.filter(command => command !== 'circulation');
       if (heating.length) {
@@ -359,7 +359,7 @@ export class Executor {
       await this.persistAsync();
     }
     if (typeof this.commandTransport?.publishDhwr !== 'function')
-      throw failure('DHWR_UNAVAILABLE', 'DHWR OFF is pending until MQTT switch control is available.');
+      throw failure('DHWR_UNAVAILABLE', 'Stopping hot-water circulation is pending until MQTT switch control is available.');
     this.state.dhwrRequested = { on: false, at: now };
     try { await this.persistAsync(); }
     catch (error) {
@@ -468,12 +468,12 @@ export class Executor {
       // The same service rule applies to automatic and direct Reduced requests:
       // complete a circulation pulse already promised before reducing heating.
       return this.result(this.state.phase, false, { status: 'waiting', requestedPhase: phase,
-        reason: 'Waiting for the configured DHWR run to end.', resumeAt: this.state.pulseUntil, holdUntil: end });
+        reason: 'Waiting for the hot-water circulation run to end.', resumeAt: this.state.pulseUntil, holdUntil: end });
     }
     if (phase === 'preheat') {
       const status = this.h66?.status(this.clock());
       if (!status?.controlsReady || status.writesEnabled !== true)
-        throw failure('H66_UNAVAILABLE', 'Preheating requires fresh writable native heat-pump settings.');
+        throw failure('H66_UNAVAILABLE', 'Preheat needs fresh heat-pump settings that can be changed.');
       native = await this.h66.restore({ now: this.clock(), reason: 'manual-preheat-baseline' });
       if (native.restorationPending) throw failure('H66_RESTORATION_PENDING', 'Restore native settings before preheating.');
       try {
@@ -542,11 +542,11 @@ export class Executor {
     const roomPending = results[0].status === 'rejected' || native?.restorationPending === true;
     const floorPending = results[1].status === 'rejected' || floor?.restorationPending === true;
     const floorOutcome = !elapsed ? 'cancelled' : !floorEnabled ? 'not-configured' : floor?.outcome ?? 'unverified';
-    const message = ({ 'device-local': 'Floor lease ended locally; all four GPIO outputs reported off before the host release.',
-      fallback: 'Floor GPIO outputs were still on after the lease deadline; the host requested their release.',
-      unverified: 'Floor lease expiry could not be verified; the host requested release.',
+    const message = ({ 'device-local': 'The floor timer ended on the device; all four floor outputs reported off before release was requested.',
+      fallback: 'Floor outputs were still on after the end time; their release was requested.',
+      unverified: 'The end of the floor timer could not be verified; release was requested.',
       'not-configured': 'Preheat ended at its timed deadline; floor override was not configured.',
-      cancelled: 'Preheat ended before its lease deadline.' })[floorOutcome];
+      cancelled: 'Preheat ended before its end time.' })[floorOutcome];
     this.state.manualPreheatReport = { at: now, expiresAt: now + 86_400_000, leaseUntil: choice.expiresAt,
       floorOutcome, roomOutcome: roomPending ? 'pending' : 'restored',
       message: `${message} ${roomPending ? 'ROOM restoration is pending.' : 'The ROOM increase was restored.'}` };
@@ -725,7 +725,7 @@ export class Executor {
           const floor = this.floorOverride.status(this.clock());
           if (floor.mode === 'automatic' && (floor.owner !== owner || floor.leaseUntil !== expiresAt)) {
             const released = await this.floorOverride.release({ scope: 'heating', reason: 'preheat-window-revised', now: this.clock() });
-            if (released.restorationPending) throw failure('FLOOR_PENDING', 'The previous preheat window is awaiting GPIO OFF.');
+            if (released.restorationPending) throw failure('FLOOR_PENDING', 'The previous preheat window is waiting for the floor outputs to turn off.');
           }
           await this.floorOverride.lease({ owner, until: expiresAt, now: this.clock() });
         } else {
@@ -755,7 +755,7 @@ export class Executor {
       restoredBeforeReduction = restored;
     }
     if (now < this.state.pulseUntil) return this.result('normal', restoredBeforeReduction?.sent ?? false, { status: 'waiting',
-      requestedPhase: 'reduction', reason: 'Waiting for the configured DHWR run to end.', resumeAt: this.state.pulseUntil });
+      requestedPhase: 'reduction', reason: 'Waiting for the hot-water circulation run to end.', resumeAt: this.state.pulseUntil });
     if (actionExpired()) return this.restoreInternal({ now: this.clock(), reason: 'expired-before-native-reduction' });
     const nativeStatus = this.h66?.status(this.clock());
     let native = null;

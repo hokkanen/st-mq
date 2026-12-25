@@ -1,16 +1,6 @@
 import { isReadOnlyReplica } from './replica-status.js';
 import { ACTION_RECEIPT_MS } from './action-receipts.js';
-
-const explain = value => ({
-  'prepare-for-later-price-opportunity': 'Waiting for a later electricity-price opportunity.',
-  'flat-prices-preserve-normal-warmth': 'Normal heating; no worthwhile price difference.',
-  'waiting-for-temperature-evidence': 'Waiting for fresh temperature evidence.',
-  'unvalidated-thermal-model': 'Learning how the house holds and recovers heat.',
-  'unvalidated-heating-energy-model': 'Learning how much electricity heating uses.',
-  'missing-or-stale-observations': 'Waiting for fresh temperature readings.',
-  'thermal-state-reconciliation': 'Checking heat reserve after startup.',
-  'installed-commissioning-required': 'Installed OFF/ON recovery checks are incomplete.',
-})[value] ?? (typeof value === 'string' ? value.replaceAll('-', ' ').replace(/^./, letter => letter.toUpperCase()) : null);
+import { heatingReasonText } from '../src/domain/heating-reasons.js';
 
 export function automationView(status, feature) {
   const control = status?.automation?.[feature];
@@ -26,7 +16,7 @@ export function automationView(status, feature) {
   if (control?.activity === 'automatic') {
     const reasons = status.decision?.reasons;
     const reason = reasons?.find(value => typeof value === 'string');
-    const detail = explain(reason);
+    const detail = heatingReasonText(reason);
     if (detail) activity = `Automatic · ${detail}`;
   }
   const hold = status?.decision?.manualHold;

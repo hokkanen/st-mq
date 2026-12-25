@@ -189,7 +189,7 @@ test('a retired trial-merge preview cannot authorize source recovery', async t =
   retired.model = { status: 'unchanged', acceptedSamples: 0, unsupported: 0 };
   retired.counts = { missing: 1, duplicates: 0, conflicts: 0, skipped: 0 };
   retired.previewId = learningVersion(retired);
-  await assert.rejects(recoverHistory({ signal: f.signal, store: f.master, donorPath, preview: retired }), /Check the other instance/);
+  await assert.rejects(recoverHistory({ signal: f.signal, store: f.master, donorPath, preview: retired }), /Check the other computer/);
   assert.equal(f.master.observations().length, 0);
 });
 

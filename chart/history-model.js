@@ -65,7 +65,7 @@ export function calendarTicks(range, maxTicks = 9) {
 }
 
 export const defaultVisibility = Object.freeze({ heatOff: true, compressorHome: true, compressorGarage: true, operatingMode: true, dhwr: true, fireplace: true, spot_price: true });
-export const operationModes = Object.freeze({ 0: 'Off', 1: 'Auto', 2: 'Compressor only', 3: 'Auxiliary only', 4: 'Hot water only' });
+export const operationModes = Object.freeze({ 0: 'Off', 1: 'Auto', 2: 'Compressor only', 3: 'Electric heater only', 4: 'Hot water only' });
 export const defaultPalette = Object.freeze({
   text: '#e0ede6', muted: '#9bb4a5', border: '#334d3e', grid: '#243c30',
   property: '#e99583', ev: '#66c7bd', ev2: '#b99bdc', auxiliary: '#e0464b', alert: '#e47f79', phase1: '#dfc16c', phase2: '#66c7bd', phase3: '#cf94c7',
@@ -86,11 +86,11 @@ const seriesInfo = {
   charger2_power: ['Charger 2', 'kW · interval average from recorded native total meter energy', 'ev2', 'fill'],
   caravan_energy: ['Caravan energy', 'kWh · measured meter energy over the recorded interval', 'property', 'interval-energy'],
   caravan_power: ['Caravan power', 'kW · interval average from recorded meter energy', 'property'],
-  caravan_temperature: ['Caravan air', '°C', 'caravan'],
+  caravan_temperature: ['Caravan air temperature', '°C', 'caravan'],
   caravan_humidity: ['Caravan relative humidity', '%', 'outdoor'],
   caravan_dehumidifier_state: ['Caravan dehumidifier', 'state · reported power and fan', 'garage'],
   ev1_session_energy_check: ['Charger 1', 'kWh · finalized session electricity reading', 'ev', 'session'],
-  auxiliary_power: ['Auxiliary heat', 'kW · estimated from H66 output and configured capacity', 'auxiliary'],
+  auxiliary_power: ['Electric heater power estimate', 'kW · estimated from H66 output and configured capacity', 'auxiliary'],
   property_current_l1: ['Property L1', 'A', 'phase1'],
   property_current_l2: ['Property L2', 'A', 'phase2'],
   property_current_l3: ['Property L3', 'A', 'phase3'],
@@ -107,9 +107,9 @@ const seriesInfo = {
   ev2_current_l3: ['Charger 2 L3', 'A · equivalent interval average from estimated phase energy', 'phase3'],
   heating_integral: ['Heating integral', '°min', 'integral'],
   learning_profit: ['Space-heating benefit after recovery', '€/cycle · estimated completed-cycle mean; hot-water service excluded', 'learning', 'learning'],
-  learning_aux_profit: ['Space-heating benefit with auxiliary recovery', '€/cycle · observed space-heating auxiliary recovery cycles only', 'learning', 'learning'],
+  learning_aux_profit: ['Space-heating benefit with electric-heater recovery', '€/cycle · observed space-heating electric-heater recovery cycles only', 'learning', 'learning'],
   learning_recovery_error: ['Space-heating recovery-cost prediction error', '€/cycle · mean absolute error; lower is better', 'learning', 'learning'],
-  learning_indoor_temperature: ['Learned normal temperature', '°C · learned reference, not a thermostat command', 'learning', 'learning'],
+  learning_indoor_temperature: ['Normal reference', '°C · learned indoor average, not a thermostat command', 'learning', 'learning'],
   firewood_savings: ['Firewood electricity cost avoided', '€/day · retrospective model estimate; wood cost €0', 'firewood', 'daily'],
   firewood_electricity_avoided: ['Firewood electricity avoided', 'kWh/day · retrospective model estimate, not metered savings', 'firewood', 'daily'],
   solar_radiation: ['Solar estimate', 'W/m² · historical estimate from the forecast available at the time, not a measured solar sensor', 'solar', 'estimate'],
@@ -131,10 +131,10 @@ for (const [signal, info] of Object.entries(SIGNAL_INFO)) {
 }
 Object.assign(seriesInfo, {
   heat_pump_power: ['Heat pump', 'kW · reconstructed estimated electrical input', 'compressorSpace'],
-  controller_phase: ['Requested phase', 'state · 0 normal, 1 preheat, 2 reduction, 3 recovery', 'learning'],
+  controller_phase: ['Requested phase', 'state · 0 normal, 1 preheat, 2 reduced heating, 3 recovery', 'learning'],
   dhwr_request: ['Hot-water circulation request', 'state · requested, not confirmed flow', 'dhwr'],
-  garage_native_energy: ['Garage pump meter counter', 'kWh · native cumulative counter observation; not interval consumption', 'garagePump', 'audit'],
-  garage_energy: ['Garage pump energy', 'kWh · original recording interval; inspect the point for its measurement basis', 'garagePump', 'interval-energy'],
+  garage_native_energy: ['Garage heat-pump energy counter', 'kWh · native cumulative counter observation; not interval consumption', 'garagePump', 'audit'],
+  garage_energy: ['Garage heat-pump energy', 'kWh · original recording interval; inspect the point for its measurement basis', 'garagePump', 'interval-energy'],
 });
 for (const [signal, info] of Object.entries({ ...MODEL_INPUT_INFO, ...MODEL_COEFFICIENT_INFO }))
   seriesInfo[signal] = [info.label, `${info.unit} · ${info.detail}`, info.color, signal === 'firewood_load' ? 'event' : 'line'];
@@ -149,9 +149,14 @@ for (const [key, color] of Object.entries({
   auxiliary_3kw_hours: 'auxiliary', auxiliary_6kw_hours: 'garagePump',
   dhw_temperature: 'compressorDhw', dhw_start_setting: 'brineIn', dhw_stop_setting: 'supply',
 })) if (seriesInfo[key]) seriesInfo[key][2] = color;
+const placeNames = new Set(['outdoor_temperature', 'garage_temperature', 'garage_temperature_2']);
 // Shared signal metadata also drives state tracks, so their legend swatches and
 // scalar/explorer representations retain one colour throughout the catalogue.
-for (const [key, info] of Object.entries(SIGNAL_INFO)) if (info.color) seriesInfo[key][2] = info.color;
+for (const [key, info] of Object.entries(SIGNAL_INFO)) {
+  if (info.color) seriesInfo[key][2] = info.color;
+  // The series list owns recorded names. Places keep their short legend names.
+  if (!placeNames.has(key)) seriesInfo[key][0] = info.label;
+}
 
 const forecastSignals = new Set(['outdoor_forecast', 'solar_forecast']);
 export const chartLinePatterns = Object.freeze({
@@ -205,7 +210,7 @@ export function historyStateLabel(key, value) {
   if (/^garage_door[12]_open$/.test(key)) return value === 1 ? 'Open' : value === 0 ? 'Closed' : `Unknown (${value})`;
   if (key === 'operating_mode') return operationModes[value] ?? `Unknown mode (${value})`;
   if (['controller_phase', 'model_controller_phase'].includes(key))
-    return ['Normal', 'Preheat', 'Tariff reduction', 'Recovery'][value] ?? `Unknown phase (${value})`;
+    return ['Normal', 'Preheat', 'Reduced heating', 'Recovery'][value] ?? `Unknown phase (${value})`;
   if (key === 'dhw_routing') return value === 0 ? 'Space heating' : value === 1 ? 'Hot water' : `Unknown route (${value})`;
   if (key === 'garage_away_mode') return value === 1 ? 'Away selected' : value === 0 ? 'Normal selected' : 'Unknown';
   if (key === 'garage_native_power') return value === 1 ? 'Pump on' : value === 0 ? 'Pump off' : 'Unknown';
@@ -213,7 +218,7 @@ export function historyStateLabel(key, value) {
   if (key === 'garage_frost_available') return value === 1 ? 'Available' : value === 0 ? 'Unavailable' : 'Unknown';
   if (key === 'garage_frost_active') return value === 1 ? 'Protection override' : value === 0 ? 'No override' : 'Unknown';
   if (['compressor_active', 'garage_compressor_active', 'heating_pump_active', 'alarm_active'].includes(key)) return value === 1 ? 'Active' : value === 0 ? 'Inactive' : `Unknown (${value})`;
-  if (key === 'model_valve_override') return ['Normal GPIO output mode', 'Pooled GPIO override confirmed', 'Partial GPIO override', 'Unconfirmed GPIO override'][value] ?? 'Unknown GPIO output mode';
+  if (key === 'model_valve_override') return ['Normal floor output', 'Floor circuits opened together', 'Some floor circuits opened', 'Floor output unconfirmed'][value] ?? 'Unknown floor output';
   if (key === 'dhwr_request') return value === 1 ? 'On requested' : value === 0 ? 'Off requested' : `Unknown (${value})`;
   if (['dhwr_active', 'heat_savings_active', 'garage_native_defrost'].includes(key) || FLOOR_PREHEAT_SIGNALS.includes(key))
     return value === 1 ? 'Active' : value === 0 ? 'Inactive' : `Unknown (${value})`;
@@ -229,7 +234,7 @@ export function historyValueLabel(key, value, unit) {
 
 export function coefficientStatusLabel(status) {
   return { observed: 'Recorded normal-heating average', fitted: 'Fitted in current model', retained: 'Retained from an earlier fit',
-    'fixed-prior': 'Fixed assumption', initial: 'Initial estimate — not validated' }[status] ?? 'Coefficient status unavailable';
+    initial: 'Initial estimate — not validated' }[status] ?? 'Coefficient status unavailable';
 }
 
 export function sessionPointDetail(point = {}) {

@@ -629,7 +629,7 @@ try {
   await checkChartPopupBrowser({ evaluate, command, context, until });
   if (!chartOnly) await checkEquipmentBrowser({ evaluate, command, context, until });
   await checkChartZoomBrowser({ evaluate, command, context, until });
-  assert.match(await evaluate("document.getElementById('chart-notes').textContent"),/two chargers.*Auxiliary.*separate lines/);
+  assert.match(await evaluate("document.getElementById('chart-notes').textContent"),/two chargers.*Electric heater.*separate lines/);
   await evaluate("document.querySelector('[data-chart-key=auxiliary_power]').click(); document.querySelector('[data-chart-key=charger_power]').click(); true");
   await checkSeriesDrawn(['charger2_power'],'power');
   await evaluate("document.querySelector('[data-chart-key=auxiliary_power]').click(); document.querySelector('[data-chart-key=charger_power]').click(); true");
@@ -1220,7 +1220,7 @@ try {
   assert.equal(requestedHeating.mode, 'normal');
   assert.equal(requestedHeating.source, 'equipment-state-readback');
   assert.equal(requestedHeating.verified, true, 'A matching device report confirms the direct relay command');
-  assert.equal(await evaluate("document.getElementById('tariff-control-state').textContent"), 'Normal');
+  assert.equal(await evaluate("document.getElementById('tariff-control-state').textContent"), 'Normal heating');
   assert.equal(await evaluate("document.getElementById('tariff-control-note').textContent"), 'Device confirmed');
   acknowledgeHeating = null;
   // Normal heat is allowed during the preceding DHWR pulse; reduction would

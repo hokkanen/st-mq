@@ -354,7 +354,7 @@ try {
             label: document.getElementById('${id}-notice').textContent, noOverflow: document.documentElement.scrollWidth <= innerWidth,
             summaryUnchanged: !document.getElementById('${id}-device-summary').contains(pause) };
         })()`);
-        const expected = { 'session-pause-pending': 'Pause requested', 'session-pause-confirmed': 'Paused until unplugging', 'session-pause-unconfirmed': 'Pause unconfirmed' }[state];
+        const expected = { 'session-pause-pending': 'Pause requested', 'session-pause-confirmed': 'Paused until unplugging', 'session-pause-unconfirmed': 'Pause requested' }[state];
         assert.equal(layout.label, expected); assert(layout.pauseDisabled && layout.contained && layout.noOverflow && layout.summaryUnchanged);
         assert.equal(layout.resumeVisible, state !== 'session-pause-unconfirmed');
         if (layout.resumeVisible) assert(layout.sameHeight && layout.aligned && !layout.resumeDisabled,
@@ -585,7 +585,7 @@ try {
         const detail = await evaluate("document.getElementById('status-detail-popover').textContent");
         assert.match(detail, /Estimated remaining charging cost/);
         assert.match(detail, /total cost since plugging in is unavailable/);
-        assert.doesNotMatch(detail, /Estimated total session cost/);
+        assert.doesNotMatch(detail, /Estimated total charging cost/);
         assert.equal(await evaluate("document.getElementById('status-detail-popover').scrollWidth <= document.getElementById('status-detail-popover').clientWidth + 1"), true,
           'The remaining-cost explanation fits the compact popup');
         await keyPress('Escape', 'Escape', 27);
@@ -649,7 +649,7 @@ try {
         for (const [id, expected] of [['charger1', ['79 % · BMW CarData', 'Measured 2 Oct, 14:59']],
           ['charger2', ['100 % · TeslaMate', 'Received 2 Oct, 15:00']]]) {
           const reference = await evaluate(`(() => {
-            const label = [...document.querySelectorAll('#${id}-vehicle-readings dt')].find(node => node.textContent === 'Last reported charge');
+            const label = [...document.querySelectorAll('#${id}-vehicle-readings dt')].find(node => node.textContent === 'Last reported battery level');
             const value = label.nextElementSibling, lines = [...value.querySelectorAll('.charging-reading-line')];
             const boxes = lines.map(node => node.getBoundingClientRect()), bounds = value.getBoundingClientRect();
             return { lines: lines.map(node => node.textContent), separateLines: boxes[0].bottom <= boxes[1].top + 1,
@@ -657,7 +657,7 @@ try {
           })()`);
           assert.deepEqual(reference.lines, expected, `${width}px ${theme}: source and clock retain their distinct meanings`);
           assert.equal(reference.separateLines && reference.fits, true, 'Battery source and timestamp fit on separate lines');
-          await evaluate(`[...document.querySelectorAll('#${id}-vehicle-readings dt')].find(node => node.textContent === 'Last reported charge').querySelector('button').click()`);
+          await evaluate(`[...document.querySelectorAll('#${id}-vehicle-readings dt')].find(node => node.textContent === 'Last reported battery level').querySelector('button').click()`);
           const detail = await evaluate("document.getElementById('status-detail-popover').textContent");
           assert.match(detail, id === 'charger1' ? /Charge measured 2 Oct 2026, 14:59/ : /Charge received 2 Oct 2026, 15:00 · measurement time unavailable/);
           await keyPress('Escape', 'Escape', 27);

@@ -99,7 +99,7 @@ A sensor timeout clears external sensing and selects native 16°C in HEAT while
 preserving power.
 
 Power, mode, fan and vane edits are explicit one-shot commands with readback.
-They have no automatic replay or expiry. Independent local frost protection can
+They have no automatic replay or expiry. Independent freeze protection can
 request HEAT/ON and a higher minimum target. The sender owns the pipe estimates;
 MQTT carries its configuration-owned settings/status, while Bluetooth carries
 local protection. Installation approval and protection parameters are edited only

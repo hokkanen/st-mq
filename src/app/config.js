@@ -306,7 +306,7 @@ export function controlConfiguration(input = {}) {
   // An empty stage table uses nominal thirds of the rating.
   if (Array.isArray(result.auxStageKw) && !result.auxStageKw.length) result.auxStageKw = null;
   if (result.auxStageKw !== null && !validAuxiliaryStages(result.auxStageKw, result.auxRatedKw))
-    throw new Error('Auxiliary stage power must list three non-decreasing positive kW values within the auxiliary rating');
+    throw new Error('Auxiliary stage power must list three non-decreasing positive kW values within the electric-heater rating');
   if (result.auxStageKw) result.auxStageKw = [...result.auxStageKw];
   if (input.floor_thermal_priors !== undefined && (input.floor_thermal_priors === null || typeof input.floor_thermal_priors !== 'object' || Array.isArray(input.floor_thermal_priors))) throw new Error('Floor thermal priors must be an object');
   result.homeModel = homeModelConfiguration(input.home_model);

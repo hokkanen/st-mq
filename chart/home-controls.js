@@ -73,7 +73,7 @@ export function homePolicyValues(status = {}) {
   const money = value => `${value < 0 ? '−' : ''}€${amount(Math.abs(value) / 100)}`;
   const trialBudget = parameters.learningTrials === false ? 'Learning trials are disabled in configuration.'
     : parameters.learningTrials === true && Number.isFinite(parameters.trialBudgetCentsPerDay) && Number.isFinite(parameters.maxTrialCostCents)
-      ? `Learning trials are enabled, with ${Number.isFinite(parameters.learningTrialTargetPerDay) ? `a maximum of ${parameters.learningTrialTargetPerDay} automatic attempts per Finnish day` : 'the configured daily limit'} and an estimated extra cost allowance of ${money(parameters.maxTrialCostCents)} per trial and ${money(parameters.trialBudgetCentsPerDay)} per day. Duration follows heating demand within configured ceilings. Current inputs, comfort, completed recovery and remaining budget determine whether a trial can run. Initial exposure is a reservation that may grow within the allowance. Any unfunded exposure during an accepted cycle is tracked separately. Another automatic trial requires one continuous observed Normal hour after recovery.`
+      ? `Learning trials are enabled, with ${Number.isFinite(parameters.learningTrialTargetPerDay) ? `a maximum of ${parameters.learningTrialTargetPerDay} automatic attempts per Finnish day` : 'the configured daily limit'} and an estimated extra cost allowance of ${money(parameters.maxTrialCostCents)} per trial and ${money(parameters.trialBudgetCentsPerDay)} per day. Duration follows heating demand within configured ceilings. Current inputs, comfort, completed recovery and remaining allowance determine whether a trial can run. Initial exposure is a reservation that may grow within the allowance. Any unfunded exposure during an accepted cycle is tracked separately. Another automatic trial requires one continuous observed Normal hour after recovery.`
       : 'Learning-trial settings are unavailable.';
   const economics = status.decision?.plan?.economics;
   const benefit = status.decision?.plan?.trial === true
@@ -92,7 +92,7 @@ export function homePolicyValues(status = {}) {
     preheat: Number.isFinite(settings.preheatRoomBoostC) ? `${amount(settings.preheatRoomBoostC)} °C` : 'Unavailable',
     maximumRise: Number.isFinite(comfort.maxRiseC) ? `${amount(comfort.maxRiseC)} °C` : 'Unavailable',
     maximumDrop: Number.isFinite(comfort.maxDropC) ? `${amount(comfort.maxDropC)} °C` : 'Unavailable',
-    indoorAverage: totalWeight > 0 ? `Configured indoor average: ${weights.map(([key, weight]) => `${sensorNames[key] ?? 'Sensor'} ${amount(100 * weight / totalWeight)}%`).join(' · ')}. Missing sensors keep their weights; a bounded control estimate adds uncertainty and does not train the model.`
+    indoorAverage: totalWeight > 0 ? `Configured indoor average: ${weights.map(([key, weight]) => `${sensorNames[key] ?? 'Sensor'} ${amount(100 * weight / totalWeight)}%`).join(' · ')}. Missing sensors keep their weights; an estimate from the other rooms can replace one or two of them for control. It does not tighten the limits or train the model.`
       : 'Comfort limits use the configured indoor sensor weights. Current weights are unavailable.',
     limits: Number.isFinite(comfort.maxDropC) && Number.isFinite(comfort.maxRiseC)
       ? `−${amount(comfort.maxDropC)} / +${amount(comfort.maxRiseC)} °C` : 'Limits unavailable',
@@ -129,7 +129,7 @@ export function homeIndoorEstimate(status = {}, { formatTime = value => new Date
   const names = { indoor_temperature: 'Upstairs', downstairs_temperature: 'Downstairs', bedroom_temperature: 'Bedroom' };
   const missing = (reading.estimatedSensors ?? []).map(sensor => names[sensor] ?? 'One room');
   const rooms = missing.join(' and ') || 'One room', several = missing.length > 1;
-  const uncertainty = Number.isFinite(reading.uncertaintyC) ? ` Extra average-temperature allowance: ±${reading.uncertaintyC.toFixed(2)} °C.` : '';
+  const uncertainty = Number.isFinite(reading.uncertaintyC) ? ` Uncertainty of the average: ±${reading.uncertaintyC.toFixed(2)} °C.` : '';
   const anchor = Number.isFinite(reading.anchorAt) ? ` Last complete baseline: ${formatTime(reading.anchorAt)}.` : '';
   return { reading, usable: true, attention: true, label: `${reading.value.toFixed(1)} °C`,
     note: `Partly estimated · ${rooms}`,
@@ -147,7 +147,7 @@ export function homeReferenceSummary(status = {}) {
   const state = status.learning?.adaptive?.comfortLearning;
   if (status.settings?.comfort?.targetC != null || status.decision?.comfort?.source === 'explicit-setting') return 'Configured normal temperature';
   if (reference) return reference.provisional || reference.confidence === 'provisional-heating-demand-baseline'
-    ? 'Provisional normal temperature' : 'Learned normal temperature';
+    ? 'Provisional Normal reference' : 'Learned Normal reference';
   if (Number.isFinite(homeReferenceValue(status))) return 'Planning reference · Normal temperature still learning';
   const reasons = {
     'waiting-for-observations': 'Waiting for measured indoor temperatures',

@@ -87,7 +87,7 @@ export function floorOverrideStatus(settings = floorOverrideConfiguration(), { r
     lastResult: restorationPending ? { status: 'release-pending', reason: stateUnknown ? 'state-invalid' : 'mqtt-disconnected' } : null,
     manualResult: null, lastFailure: null, topics: settings.deviceMac ? [
       { role: 'Lease commands and fresh status requests', topic: FLOOR_MQTT_TOPICS.command, direction: 'publish' },
-      { role: 'GPIO output feedback and lease replies', topic: FLOOR_MQTT_TOPICS.state, direction: 'subscribe' },
+      { role: 'Floor output reports and timer replies', topic: FLOOR_MQTT_TOPICS.state, direction: 'subscribe' },
       { role: 'Native availability', topic: FLOOR_MQTT_TOPICS.availability, direction: 'subscribe' },
     ] : [], mqttStatus: { connected: false, subscriptionStatus: 'unavailable', lastLiveAt: null }, lastLeaseEnd: null };
 }
@@ -184,7 +184,7 @@ export function createFloorOverride({ store, settings = floorOverrideConfigurati
   const persist = async next => {
     if (stateUnknown) fail('FLOOR_PENDING', 'Floor restoration state is unreadable or unsupported.');
     if (!validSaved(next)) fail('FLOOR_STATE', 'Floor restoration state is invalid.');
-    const write = () => { if (!canControl()) fail('FLOOR_AUTHORITY', 'This instance does not own floor control.'); store.setState(KEY, next);
+    const write = () => { if (!canControl()) fail('FLOOR_AUTHORITY', 'This computer does not control the floor circuits.'); store.setState(KEY, next);
       if (next.outstanding?.phase === 'acquiring' && (!runtime?.renewing || !healthy()
         || !matchesLease(snapshot.frame, runtime.renewing) || runtime.renewing.mask !== next.outstanding.mask))
         onLearningMode({ mode: 'unknown', at: clock() });

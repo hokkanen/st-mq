@@ -233,7 +233,7 @@ test('rescue explains Heat and power On while selected 8 °C already exceeds the
     protection: { available: true, active: true, sender: { available: true,
       protection: { available: true, minTargetC: 5, reason: 'pipe-history-uncertain' } } } };
   f.panel.update({ ...f.initial, garage });
-  assert.equal(f.nodes.get('garage-protection-summary').textContent, 'Heat/On rescue');
+  assert.equal(f.nodes.get('garage-protection-summary').textContent, 'Freeze protection is heating');
   assert.equal(f.nodes.get('garage-protection-selected-target').textContent, '8 °C');
   assert.equal(f.nodes.get('garage-protection-minimum-target').textContent, '5 °C');
   assert.equal(f.nodes.get('garage-protection-effective-target').textContent, '8 °C');
@@ -253,7 +253,7 @@ test('sender minimum and reason require fresh valid evidence independently of co
     protection: { available: true, active: true, sender: { available: false,
       protection: { available: true, minTargetC: 5, reason: 'pipe-reserve-low' } } } };
   let display = garageDisplay(garage);
-  assert.equal(display.protection, 'Heat/On rescue');
+  assert.equal(display.protection, 'Freeze protection is heating');
   assert.equal(display.protectionMinimum, 'Unavailable');
   assert.match(display.protectionReason, /detailed report is unavailable/);
   assert.doesNotMatch(display.protectionDetail, /already meets/);
@@ -267,7 +267,7 @@ test('sender minimum and reason require fresh valid evidence independently of co
   assert.equal(display.protection, 'Monitoring');
   assert.match(display.protectionDetail, /No protection minimum is currently requested; the effective target is your selected 8 °C/);
   assert.doesNotMatch(display.protectionDetail, /0 °C protection minimum/);
-  assert.match(display.protectionReason, /released rescue/);
+  assert.match(display.protectionReason, /ended protective heating/);
   garage.protection.sender.protection.minTargetC = 10;
   assert.match(garageDisplay(garage).protectionDetail, /do not yet agree.*confirmation may be pending/);
   garage.targetConfirmed = false;
@@ -294,7 +294,7 @@ test('room-input faults explain native fallback even while protection rescue is 
   for (const status of ['sensor-stale', 'sensor-range']) {
     garage.adapter.control.status = status;
     const display = garageDisplay(garage);
-    assert.equal(display.protection, 'Heat/On rescue');
+    assert.equal(display.protection, 'Freeze protection is heating');
     assert.equal(display.protectionEffective, '16 °C · native fallback');
     assert.match(display.protectionDetail, /Room regulation is using the native 16 °C thermostat fallback/);
     assert.doesNotMatch(display.protectionDetail, /confirmation may be pending|already meets|raises the effective target/);
@@ -470,7 +470,7 @@ test('recorded regulation input cannot diagnose a live controller disconnection'
     adapter: { connected: null, control: { sensorTemperatureC: 6, sensorAgeMs: 1000 } } } });
   const detail = f.detailText('garage-regulation-temperature');
   assert.match(detail, /Last reported input: 6 °C/);
-  assert.match(detail, /recorded input; live controller connection and freshness are unknown/);
+  assert.match(detail, /recorded input; the live connection and freshness are unknown/);
   assert.doesNotMatch(detail, /controller is not connected/);
   assert.equal(f.nodes.get('garage-regulation-temperature').textContent, 'Unavailable');
 });

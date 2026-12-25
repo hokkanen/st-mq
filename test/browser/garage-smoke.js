@@ -396,8 +396,8 @@ try {
   await evaluate(`garageFixture.uncertain = true; garageFixture.rescue = true;
     garageFixture.normalTargetC = 8; garageFixture.targetC = 8; garageFixture.minimumC = 5; garageFixture.poll()`);
   await until(`document.getElementById('garage-pipe-front').textContent === 'Unavailable'
-    && document.getElementById('garage-protection-status').textContent === 'Heat/On rescue'`);
-  assert.equal(await evaluate(`document.getElementById('garage-protection-summary').textContent`), 'Heat/On rescue');
+    && document.getElementById('garage-protection-status').textContent === 'Freeze protection is heating'`);
+  assert.equal(await evaluate(`document.getElementById('garage-protection-summary').textContent`), 'Freeze protection is heating');
   for (const [id, target] of [['selected', '8 °C'], ['minimum', '5 °C'], ['effective', '8 °C']])
     assert.equal(await evaluate(`document.getElementById('garage-protection-${id}-target').textContent`), target);
   assert.equal(await evaluate(`document.getElementById('garage-current-room').textContent`), '8 °C');

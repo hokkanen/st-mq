@@ -58,7 +58,7 @@ test('an unavailable average names the missing member and its reporting deadline
   const [group] = dashboardProviders({ input: 'mqtt', observations: { indoor: average,
     outdoor: { value: 4, source: 'fmi', observedAt: now, stale: false } } }, options);
   assert.equal(group.display.state, 'Needs attention');
-  assert.match(group.display.detail, /Average indoor:.*Bedroom/);
+  assert.match(group.display.detail, /Indoor average:.*Bedroom/);
 });
 
 test('invalid publications explain why the last valid nonperiodic value is being held', () => {

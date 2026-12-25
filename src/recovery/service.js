@@ -46,7 +46,7 @@ export async function recoverHistory({ store, donorPath, donorJournalPath, input
   const { previewId, ...signed } = preview ?? {};
   if (preview?.status !== 'checked' || preview?.model?.status !== 'not-assessed'
     || preview.counts !== undefined
-    || typeof previewId !== 'string' || previewId !== learningVersion(signed)) throw unavailable('Check the other instance before recovering');
+    || typeof previewId !== 'string' || previewId !== learningVersion(signed)) throw unavailable('Check the other computer before recovering');
   if (!isCurrent()) throw unavailable('Recovery requires the current master');
   const operationToken = randomUUID();
   running.add(store);
@@ -77,7 +77,7 @@ export async function recoverHistory({ store, donorPath, donorJournalPath, input
 }
 
 async function workerJob(workerData, { onProgress, onReady, onYield, signal,onStorage,managedCheckpoints=false }) {
-  if (signal?.aborted) throw unavailable('Recovery was cancelled; the other instance remains protected');
+  if (signal?.aborted) throw unavailable('Recovery was cancelled; the other computer remains protected');
   return await new Promise((resolve, reject) => {
     const storageSignal=onStorage?new Int32Array(new SharedArrayBuffer(4)):null;
     const worker = new Worker(new URL(workerData.mode.startsWith('revision') ? './revision-worker.js' : './worker.js', import.meta.url), { workerData:{...workerData,managedCheckpoints,storageSignal:storageSignal?.buffer},
@@ -100,7 +100,7 @@ async function workerJob(workerData, { onProgress, onReady, onYield, signal,onSt
         else resolve(result);
       });
     };
-    const abort = () => finish(unavailable('Recovery was cancelled; the other instance remains protected'));
+    const abort = () => finish(unavailable('Recovery was cancelled; the other computer remains protected'));
     if (signal?.aborted) { abort(); return; }
     signal?.addEventListener('abort', abort, { once: true });
     worker.on('error', error => {

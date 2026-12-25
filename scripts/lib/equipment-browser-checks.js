@@ -478,7 +478,7 @@ export async function checkEquipmentBrowser({ evaluate, command, context, until,
       f.beginManual();document.getElementById('home-heat-pump-details').open=true;return true;})()`); await refresh();
     assert.equal(await evaluate("document.getElementById('home-manual-override-details').open"), false, 'Manual override starts folded');
     await evaluate("document.getElementById('home-manual-override-details').open=true;true");
-    assert.match(await evaluate("document.getElementById('heating-test-message').textContent"), /Preheat requested.*Ends at.*requests ROOM restoration at the lease deadline/);
+    assert.match(await evaluate("document.getElementById('heating-test-message').textContent"), /Preheat requested.*Ends at.*requests ROOM restoration at the end time/);
     assert.equal(await evaluate("document.getElementById('home-automation-pause').getAttribute('aria-pressed')"), 'true');
     assert.match(await evaluate("document.getElementById('override-status').textContent"), /Paused until you select Automatic/);
     assert.equal(await evaluate("document.getElementById('h66-test-message').textContent"), '', 'A manual preheat request is separate from native-setting receipts');
@@ -499,7 +499,7 @@ export async function checkEquipmentBrowser({ evaluate, command, context, until,
       f.status.h66.lastManual={register:'0203',value:25,previousValue:20,readback:25,at,confirmedAt:at,
         scope:'native-setting',status:'confirmed',confirmed:true,sent:true};
       Object.assign(f.status.h66.readings['0203'],{value:25,receivedAt:at,observedAt:at});return true;})()`); await refresh();
-    assert.match(await evaluate("document.getElementById('h66-test-message').textContent"), /requested 25.*readback 25.*device confirmed.*Remains as the pump’s setting until changed again/);
+    assert.match(await evaluate("document.getElementById('h66-test-message').textContent"), /requested 25.*reported 25.*device confirmed.*Remains as the pump’s setting until changed again/);
     assert.doesNotMatch(await evaluate("document.getElementById('h66-test-message').textContent"), /Held until|Resume now|restored/i);
     assert.equal(await evaluate("document.querySelector('#h66-manual-state .status-detail-label').textContent"), '25 °C');
     await evaluate("(() => {const f=window.equipmentUiFixture;f.now+=60000;Object.assign(f.status.h66.readings['0203'],{receivedAt:f.now,observedAt:f.now});return true;})()"); await refresh();

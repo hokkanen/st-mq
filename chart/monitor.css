@@ -770,7 +770,7 @@ details details { margin-inline-start: var(--ui-inset); }
 .control-badge strong { font-weight: 550; }
 .control-badge[data-state="paused"] { color: var(--stale); }
 .home-heading-actions { display: flex; align-items: center; justify-content: end; gap: 10px; min-width: 0; }
-.home-heading-actions .control-badge { min-width: 0; max-width: 150px; }
+.home-heading-actions .control-badge { min-width: 0; max-width: 180px; }
 .home-heading-actions .control-badge > span { flex: none; }
 .home-heading-actions .control-badge > strong { min-width: 0; }
 .home-heading-actions .control-badge .status-detail-trigger { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

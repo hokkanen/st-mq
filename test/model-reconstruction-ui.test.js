@@ -51,7 +51,7 @@ test('verification separates saved boundary, complete model, all coefficient his
   const view = reconstructionView(matched, { now, formatTime: String });
   assert.match(view.boundary, /learning entry 60.*Newer learning is outside/);
   assert.match(view.snapshot, /Slave snapshot.*2 h 0 min old.*separate from the checked learning boundary/);
-  assert.match(view.storage, /2 MB.*disposable verification.*after the worker stops/);
+  assert.match(view.storage, /2 MB.*temporary check progress.*after the worker stops/);
   assert.doesNotMatch(view.storage, /main database|%/);
   assert.match(view.verification, /Complete model: matched.*All four coefficient histories: matched.*reproducibility, not physical accuracy/);
   const mismatch = reconstructionView({ ...matched, lastVerification: { ...matched.lastVerification, state: 'mismatch', modelMatched: true, historyMatched: false } });
@@ -71,7 +71,7 @@ test('unconfirmed source applicability preserves exact comparison results withou
     streams: [{ input: 'mqtt', modelMatched: false, historyMatched: true,
       differences: { count: 1, numericCount: 1, otherCount: 0, paths: ['baselineC'], maxAbsoluteDelta: 0.125 } }] }]) {
     const view = reconstructionView({ ...matched, lastVerification: { ...result, current: null } });
-    assert.equal(view.summary, 'Verification applicability unconfirmed');
+    assert.equal(view.summary, 'It is not confirmed that the last learning check still applies');
     assert.match(view.verification, /Applicability to the selected history is unconfirmed because the transaction proof is no longer retained/);
     assert.match(view.verification, /Complete model: (?:matched|differed).*All four coefficient histories: matched/);
     assert.doesNotMatch(view.verification, /earlier source interpretation|does not verify the currently selected history/);
@@ -87,7 +87,7 @@ test('exact model mismatch diagnostics remain bounded and separate from matching
         maxRelativeDelta: 1.1102230246251565e-15, paths, truncated: true } }],
     runtime: { node: '22.23.4', v8: '12.4.254.21-node.57', arch: 'arm64', platform: 'linux' } };
   const view = reconstructionView({...matched,lastVerification:result});
-  assert.equal(view.summary,'Verification mismatch');
+  assert.equal(view.summary,'Learning check mismatch');
   assert.match(view.verification,/Complete model: differed\. All four coefficient histories: matched/);
   assert.match(view.verification,/12 model differences \(11 numeric, 1 other\).*2.22e-16 absolute, 1.11e-15 relative/);
   assert.match(view.verification,/samples\.7\.inputSegments\.0\.fireplaceKgPerHour; more omitted/);
@@ -113,7 +113,7 @@ test('rounding-consistent diagnostics use neutral minor-difference copy while ex
   assert.equal(reconstructionView({...matched,lastVerification:{...result,streams:[stream,matching]}}).summary,'Minor numerical differences');
   const historyMismatch=reconstructionView({...matched,lastVerification:{...result,historyMatched:false,
     streams:[{...stream,historyMatched:false}]}});
-  assert.equal(historyMismatch.summary,'Verification mismatch');
+  assert.equal(historyMismatch.summary,'Learning check mismatch');
   assert.match(historyMismatch.verification,/All four coefficient histories: differed.*Exact full-model comparison: mismatch/);
 });
 
@@ -125,17 +125,17 @@ test('larger, structural, unclassified and failed-source results retain mismatch
   for(const value of [differences,{...differences,roundingConsistent:true,numericCount:1,otherCount:1},
     {...differences,roundingConsistent:undefined},{...differences,roundingConsistent:true,count:0,numericCount:0}]) {
     const view=reconstructionView({...matched,lastVerification:{...result,streams:[{...stream,differences:value}]}});
-    assert.equal(view.summary,'Verification mismatch');
+    assert.equal(view.summary,'Learning check mismatch');
     assert.match(view.verification,/Complete model: differed/);
     assert.doesNotMatch(view.verification,/consistent with rounding/);
   }
   const tiny={...stream,differences:{...differences,roundingConsistent:true,maxAbsoluteDelta:1e-15,maxRelativeDelta:1e-15}};
   const mixed=reconstructionView({...matched,lastVerification:{...result,streams:[tiny,stream]}});
-  assert.equal(mixed.summary,'Verification mismatch','Every mismatched model stream must qualify');
+  assert.equal(mixed.summary,'Learning check mismatch','Every mismatched model stream must qualify');
   assert.match(mixed.verification,/Complete model: differed/);
   const failed=reconstructionView({...matched,state:'error',error:'model_reconstruction_invalid_saved_model',
     lastVerification:{...result,streams:[tiny]}});
-  assert.equal(failed.summary,'Verification needs attention');
+  assert.equal(failed.summary,'Learning check needs attention');
   assert.match(failed.status,/could not be validated/);
 });
 

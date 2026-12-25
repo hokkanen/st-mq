@@ -728,7 +728,7 @@ export function createChargingController({ adapter, initialState = null, saveSta
         observeSession(now);
         if (!sessionPauseActive()) { await persist(); return status(); }
         if (observedConnection(now) === false) { state.sessionPauseCommand = null; await persist(); return status(); }
-        if (!permitted()) { await phase('unavailable', 'This instance has no charger control authority.', 'control-revoked'); return status(); }
+        if (!permitted()) { await phase('unavailable', 'This computer does not control the charger.', 'control-revoked'); return status(); }
         if (!sessionPauseStatus().available) {
           await phase('pause-unconfirmed', sessionPauseStatus().reason, 'resume-current-limit'); return status();
         }
@@ -850,7 +850,7 @@ export function createChargingController({ adapter, initialState = null, saveSta
         return status();
       }
       state.handoverConfirmed = null;
-      if (!permitted()) { await phase('unavailable', 'This instance has no charger control authority.', 'control-revoked'); return status(); }
+      if (!permitted()) { await phase('unavailable', 'This computer does not control the charger.', 'control-revoked'); return status(); }
       if (snapshot.online !== true) { await phase('unavailable', 'Easee is offline. Automatic control will retry when it reconnects.', 'offline'); return status(); }
       if (snapshot.faulted || snapshot.mode === 5 || snapshot.reason === 56) { await phase('unavailable', 'Easee reports a charger fault. Check the charger before charging.', 'charger-fault'); return status(); }
       if (snapshot.authorizationBlocked || [7, 8].includes(snapshot.mode) || snapshot.reason === 55) {
@@ -894,7 +894,7 @@ export function createChargingController({ adapter, initialState = null, saveSta
         // instructions and all device protections continue to take precedence.
         if (ownsCurrent()) { operation = 'command-failed'; await clearCurrent(snapshot.schedule.enabled, expectedGeneration); }
         state.execution = null; state.released = true; state.provisional = false;
-        await phase('released', 'Charge Now is active for this connection. Charger and vehicle limits still apply.');
+        await phase('released', 'Charge now is active for this connection. Charger and vehicle limits still apply.');
         return status();
       }
       if (!desired.enabled) { await phase('off', 'Automatic charging is off.'); return status(); }

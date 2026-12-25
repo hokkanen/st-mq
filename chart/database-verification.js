@@ -8,27 +8,27 @@ function verificationRequestFailure(error, start = false) {
       : error?.code === 'full_verification_busy' ? 'Another database check is still running. Wait for it to finish, then retry.'
       : refused ? 'The request was rejected. Refresh the status before trying again.' : '';
   return { uncertain: start && !refused,
-    message: start ? cause ? `Verification was not started. ${cause}`
-      : 'Verification start was not confirmed. Checking status for its outcome.'
-      : `Verification status is unavailable.${cause ? ` ${cause}` : ' Waiting for the next status response.'}` };
+    message: start ? cause ? `The check was not started. ${cause}`
+      : 'The start of the check was not confirmed. Looking for its result.'
+      : `Check status is unavailable.${cause ? ` ${cause}` : ' Waiting for the next status response.'}` };
 }
 
 export function verificationFailureText(state) {
-  if (state?.state === 'interrupted') return 'Full verification was interrupted before completion. Run it again when this computer is ready; interruption alone does not show database damage.';
+  if (state?.state === 'interrupted') return 'The full database check was interrupted before completion. Run it again when this computer is ready; interruption alone does not show database damage.';
   const messages = {
-    full_verification_checkpoint_mismatch: 'The transaction checkpoint changed before verification started. Retry at a matching checkpoint; this is not evidence of damage.',
+    full_verification_checkpoint_mismatch: 'The transaction checkpoint changed before the check started. Retry at a matching checkpoint; this is not evidence of damage.',
     full_verification_content_mismatch: 'The databases contain different data at the same transaction checkpoint. Preserve both copies and investigate before replacing either one.',
     full_verification_transport_mismatch: 'The snapshot transfer did not match its expected contents. Keep the source intact and check a new export.',
-    full_verification_busy: 'The verification queue is full. Wait for pending checks to finish before trying again.',
-    full_verification_unavailable: 'Verification could not open a current database. Wait for storage to be ready, then retry.',
-    database_journal_invalid: 'Full verification could not verify the transaction journal or current records against their saved fingerprints. Preserve the database and its companion files; investigate the inconsistency or choose an intact current-format backup.',
+    full_verification_busy: 'Too many checks are waiting. Wait for pending checks to finish before trying again.',
+    full_verification_unavailable: 'The check could not open a current database. Wait for storage to be ready, then retry.',
+    database_journal_invalid: 'The full database check could not verify the transaction journal or current records against their saved fingerprints. Preserve the database and its companion files; investigate the inconsistency or choose an intact current-format backup.',
   };
   if (Object.hasOwn(messages, state?.error)) return messages[state.error];
   if (typeof state?.error === 'string' && state.error.startsWith('database_')) {
     const message = recoveryErrorMessage(state.error);
     if (message) return message;
   }
-  return 'Full verification did not complete. Its cause was not identified. Preserve the database and review storage health before retrying.';
+  return 'The full database check did not complete. Its cause was not identified. Preserve the database and review storage health before retrying.';
 }
 
 /** Manual verification is read-only, and its accepted job outlives this page. */
@@ -41,7 +41,7 @@ export function verificationActivityText(activity, formatTime = value => new Dat
       'checking-cycles': 'Checking cycle source intervals and provenance groups',
       'checking-journal': 'Checking retained transaction history and current row fingerprints',
       'checking-dependencies': 'Checking recovery source references',
-      'checking-integrity': 'Checking SQLite integrity', checking: 'Checking current content' }[active.progress?.phase] ?? 'Full verification running';
+      'checking-integrity': 'Checking SQLite integrity', checking: 'Checking current content' }[active.progress?.phase] ?? 'Full database check running';
     return `${origins[active.origin] ?? 'Operation'} · ${phase}${progress}. Started ${formatTime(active.startedAt)}.${queued ? ` ${queued} further check${queued === 1 ? '' : 's'} waiting.` : ''}`;
   }
   const last = activity?.lastRun;
@@ -61,21 +61,21 @@ export function bindDatabaseVerification({ document, request, formatTime = value
     const disabled = !admin || !state || starting || ['running', 'queued'].includes(state?.state);
     if (button.disabled !== disabled) button.disabled = disabled;
     if (!admin) {
-      setText(detail, 'Admin access is required to inspect or run database verification on this computer.');
-      setText(schedule, 'Verification schedule is not available with this access.');
+      setText(detail, 'Admin access is required to inspect or run a database check on this computer.');
+      setText(schedule, 'The check schedule is not available with this access.');
       setText(activity, '');
       return;
     }
     const result = state?.lastResult;
-    const description = !state ? notice || readFailure ? '' : 'Loading verification status…'
-      : state?.state === 'queued' ? 'Full verification is waiting for another check to finish. You can leave this page.'
-      : state?.state === 'running' ? `Full verification is running${state.progress?.processed ? ` · ${state.progress.processed.toLocaleString()} records checked` : ''}. You can leave this page.`
+    const description = !state ? notice || readFailure ? '' : 'Loading check status…'
+      : state?.state === 'queued' ? 'The full database check is waiting for another check to finish. You can leave this page.'
+      : state?.state === 'running' ? `The full database check is running${state.progress?.processed ? ` · ${state.progress.processed.toLocaleString()} records checked` : ''}. You can leave this page.`
       : state?.state === 'complete' ? `Verified ${formatTime(result.verifiedAt)} at transaction ${result.checkpoint.sequence}.${result.journal
         ? ` Checked current records, retained transactions after ${result.journal.baseSequence} and ${result.journal.archivedBranches} archived branches. Discarded transaction versions cannot be checked.` : ''} Newer transactions are outside this check.`
         : ['error', 'interrupted'].includes(state?.state) ? verificationFailureText(state)
-          : state?.state === 'unavailable' ? 'Verification status is unavailable. Reconnect to check the result.' : 'No full verification completed for this database in this application run.';
+          : state?.state === 'unavailable' ? 'Check status is unavailable. Reconnect to check the result.' : 'No full database check has completed since the application started.';
     setText(detail, [notice?.message, readFailure, description && `${readFailure ? 'Last received status: ' : ''}${description}`].filter(Boolean).join(' '));
-    setText(schedule, !state || !Number.isFinite(state.intervalMs) ? 'Verification schedule is not known.'
+    setText(schedule, !state || !Number.isFinite(state.intervalMs) ? 'The check schedule is not known.'
       : state.intervalMs > 0 ? `Scheduled every ${state.intervalMs / 3_600_000} hours${state.nextAt ? ` · next check ${formatTime(state.nextAt)}` : ''}.`
         : 'Scheduled checks are disabled. Enable them in recording configuration.');
     setText(activity, verificationActivityText(state?.activity, formatTime));

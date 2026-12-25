@@ -88,7 +88,7 @@ const operationGroups = [
 ];
 const operationLabels = {
   'backup-save': 'Save database copy', 'backup-download': 'Database download', backup: 'Database copy creation',
-  verification: 'Database verification', 'backup-catalog': 'Saved-copy listing', 'backup-inspection': 'Saved-copy inspection',
+  verification: 'Database check', 'backup-catalog': 'Saved-copy listing', 'backup-inspection': 'Saved-copy inspection',
   'learning-rebuild': 'Learning & rebuilding', 'learning-publication': 'Model publication',
   'checkpoint-cache': 'Learning checkpoint cache', recovery: 'History recovery',
   'journal-maintenance': 'Journal maintenance', replication: 'Local synchronization',
@@ -322,7 +322,7 @@ export function storagePerformanceView(health, period = 'day', { unavailable = f
   const running = count(pending.activeJobs) && pending.activeJobs > 0 ? ` · ${integer.format(pending.activeJobs)} running` : '';
   const current = history && queueKnown ? `${stale ? 'Last known: ' : ''}${queued}${running}` : live ? 'Queue activity is not available' : '';
   let notice = !health ? 'Waiting for storage health information.'
-    : health.scope === 'snapshot' ? 'Runtime writer measurements are held only in the live controller’s memory. They are not included in a recorded snapshot. Local tasks belong to this computer.'
+    : health.scope === 'snapshot' ? 'Runtime writer measurements are held only in the memory of the master computer. They are not included in a recorded snapshot. Local tasks belong to this computer.'
       : health.scope === 'history' ? 'Runtime writer health is not monitored by the history viewer. Local tasks belong to this computer.'
         : !live ? 'Storage health is unavailable for this recording scope.' : '';
   if (live && stale) notice = unavailable ? 'Refresh failed. These are the last known measurements.'
@@ -376,7 +376,7 @@ export function storagePerformanceView(health, period = 'day', { unavailable = f
   } else if (['snapshot', 'history'].includes(health?.scope)) { state = 'Not monitored here'; detail = ''; }
   const historyState = valid ? problemsObserved ? 'Problems observed' : knownOutcomes ? 'No monitored failures observed' : 'Outcomes not monitored yet' : '';
   const evidence = valid ? `${label} · ${coverageDuration(window.monitoredMs)} monitored`
-    : ['snapshot', 'history'].includes(health?.scope) ? 'Check the active live controller for its memory-only history.' : 'Waiting for monitored storage evidence.';
+    : ['snapshot', 'history'].includes(health?.scope) ? 'Check the master computer for its memory-only history.' : 'Waiting for monitored storage evidence.';
   const runtime = live ? health.recording?.runtimeTiming : null;
   const runtimeValid = runtime?.basis === 'observed-event-loop-delay' && runtime.hardRealtime === false
     && count(runtime.samples) && (runtime.samples === 0 || finite(runtime.maxObservedDelayMs) && finite(runtime.p99ObservedDelayMs));

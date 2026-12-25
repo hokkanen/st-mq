@@ -129,7 +129,7 @@ test('recorded vehicle setup describes snapshot evidence without diagnosing a li
     vehicle: { state: 'identified', id: 'bmw' } }] } };
   const before = structuredClone(state), view = chargingSetupView(state);
   for (const id of ['bmw', 'tesla']) {
-    assert.equal(view.vehicles[id].label, 'Recorded feed · live health unknown');
+    assert.equal(view.vehicles[id].label, 'Recorded snapshot');
     assert.match(view.vehicles[id].detail, /no live vehicle connection.*original clocks/);
     assert.doesNotMatch(view.vehicles[id].detail, /logger report is required|Waiting for.*live/);
     assert.match(view.vehicles[id].association, /Current connection and identity are unconfirmed/);
@@ -142,7 +142,7 @@ test('recorded vehicle setup describes snapshot evidence without diagnosing a li
   assert.match(view.vehicles.tesla.connectionContext, /saved connection was inferred.*does not confirm a current connection/);
   assert.deepEqual(state, before, 'Rendering never grants live availability or changes saved evidence');
   delete state.role; delete state.readOnly; delete state.charging.recorded;
-  assert.equal(chargingSetupView(state).vehicles.tesla.label, 'Recorded feed · live health unknown', 'Feed-local provenance is sufficient');
+  assert.equal(chargingSetupView(state).vehicles.tesla.label, 'Recorded snapshot', 'Feed-local provenance is sufficient');
 });
 
 test('setup text retains source clocks, privacy and readiness boundaries', () => {
@@ -156,7 +156,7 @@ test('setup text retains source clocks, privacy and readiness boundaries', () =>
   for (const [, descriptor] of BMW_SETUP_DESCRIPTORS) assert.ok(markup.includes(descriptor));
   assert.ok(markup.includes('vehicle.drivetrain.batteryManagement.header'));
   assert.match(markup, /data-bmw-battery-percentage/);
-  assert.match(markup, /<small>Automatic current charge<\/small>/);
+  assert.match(markup, /<small>Automatic starting charge<\/small>/);
   assert.match(markup, /Use measured battery percentage, not predicted charge\./);
   assert.doesNotMatch(markup, /Use Battery HV|retain an older reading|Keep the HV/);
   assert.doesNotMatch(markup, /vehicle\.powertrain\.electric\.battery\.stateOfCharge\.displayed/);
@@ -221,7 +221,7 @@ test('setup separates reported firmware from requirements and preserves the devi
   const recorded = chargingSetupView(state).chargers.charger1;
   assert.equal(recorded.firmware, lost.firmware);
   assert.equal(recorded.firmwareSource, lost.firmwareSource);
-  assert.equal(recorded.readiness, 'Recorded status · current readiness unknown');
+  assert.equal(recorded.readiness, 'Recorded snapshot');
   charger.device = null;
   assert.equal(chargingSetupView(state).chargers.charger1.firmware, 'Reported firmware unavailable');
   const markup = chargingSetupMarkup();

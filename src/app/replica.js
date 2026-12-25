@@ -27,7 +27,7 @@ import { matchingCheckpoint } from '../storage/journal.js';
 import { ReplicaCheckpointMismatchError, captureReplicaReadRefusalPhase } from './replica-errors.js';
 
 const INPUTS = new Set(['mqtt', 'providers', 'simulated', 'offline']);
-const unavailable = 'This slave is read-only. Make changes on the master instance.';
+const unavailable = 'This computer is read-only. Make changes on the master computer.';
 
 function publishedCheckpointAt(snapshot, input, cursor, algorithm, now) {
   if (!snapshot || !Number.isSafeInteger(cursor) || cursor <= 0) return null;

@@ -803,7 +803,7 @@ try {
   assert.equal(await evaluate("document.getElementById('recording-status').hidden"), true, 'A healthy recorded snapshot has no persistent startup strip');
   assert.equal(await evaluate("document.getElementById('recording-status-issues').hidden"), true);
   assert.equal(await evaluate("document.getElementById('recording-status-freshness').hidden"), true);
-  assert.equal(await evaluate("document.getElementById('recording-recording-state').textContent"), 'Read-only history');
+  assert.equal(await evaluate("document.getElementById('recording-recording-state').textContent"), 'Read-only copy');
   assert.match(await evaluate("document.getElementById('recording-health-scope').textContent"), /On this server.*Recorded snapshot/);
   assert.match(await evaluate("document.getElementById('recording-status-disk').textContent"), /this computer|local disk/i,
     'Snapshot storage identifies the local computer rather than the source of the recording');

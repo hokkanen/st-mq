@@ -1,4 +1,4 @@
-import { heatingReasonText } from './heating-reasons.js';
+import { heatingReasonText } from '../src/domain/heating-reasons.js';
 import { createAutomationControls } from './automation-controls.js';
 import { createReadOnlyControls, assertDashboardWrite } from './dashboard-access.js';
 import { dashboardConnectionView, observeDashboardHealth, observeDashboardStatus, retainDashboardHealth,
@@ -165,7 +165,7 @@ function lockScreen({ authenticationFailed = false } = {}) {
   $('error').hidden = true;
   if (authenticationFailed && ingress) showError(new Error(authenticationMessage(true)));
   else if (authenticationFailed && hadPassword) {
-    $('auth-error').textContent = hadStatus ? 'Your session ended. Sign in again.' : 'Password not recognised. Try again.';
+    $('auth-error').textContent = hadStatus ? 'Your session ended. Sign in again.' : 'Password not recognized. Try again.';
     $('auth-error').hidden = false;
     if (!hadStatus) $('token').setAttribute('aria-invalid', 'true');
   }
@@ -427,7 +427,7 @@ function showHeatingTestResult(result) {
   if (result.superseded) message.textContent += ' A later selection or device report has replaced this request.';
   else if (ended) message.textContent += ' This manual action has ended.';
   else if (result.command === 'preheat') message.textContent += Number.isFinite(result.expiresAt)
-    ? ` Ends at ${time(result.expiresAt)}. The controller requests ROOM restoration at the lease deadline. Normal or Reduced can end it sooner.`
+    ? ` Ends at ${time(result.expiresAt)}. The controller requests ROOM restoration at the end time. Normal or Reduced can end it sooner.`
     : ' Ends at the preheat deadline. Normal or Reduced can end it sooner.';
   else if (result.command === 'circulation') {
     const minutes = lastStatus?.dhwr?.durationMinutes;
@@ -465,16 +465,16 @@ function renderHeatingTests(s) {
   const hold = s.decision?.manualHold;
   const paused = s.automation?.home?.enabled === false;
   $('home-manual-overview').textContent = hold && (hold.until == null || hold.until > s.now)
-    ? `${heatingCommandLabel(hold.phase)} · ${selection.confirmed && selection.phase === hold.phase ? 'held' : 'requested'}` : phase ? heatingCommandLabel(phase) : 'Direct equipment controls';
+    ? `${heatingCommandLabel(hold.phase)} · ${selection.confirmed && selection.phase === hold.phase ? 'held' : 'requested'}` : phase ? heatingCommandLabel(phase) : 'Choose a mode directly';
   $('heating-test-help').textContent = isReadOnlyReplica(s) ? 'Device commands are disabled. Recorded history cannot confirm the current heating state.'
     : `${paused ? s.override?.expiresAt > s.now ? `Normal and Reduced stay until ${time(s.override.expiresAt)} or Automatic.` : 'Normal and Reduced stay until you select another mode or Automatic.'
-      : 'Normal and Reduced are reassessed on the next controller update, normally within 1 minute.'} Preheat always ends at its lease deadline. These controls use the same equipment actions as automatic heating.`;
+      : 'Normal and Reduced are reassessed on the next controller update, normally within 1 minute.'} Preheat always ends at its end time. These controls use the same equipment actions as automatic heating.`;
   $('heating-preheat-help').hidden = !s.h66?.preheatPreparation;
   $('heating-preheat-help').textContent = capability?.preheatAvailable === true ? ''
-    : capability?.preheatReason || 'Preheating needs a connected heat pump, a fresh writable ROOM setting and qualified floor-valve control when configured.';
+    : capability?.preheatReason || 'Preheat needs a connected heat pump, a fresh writable ROOM setting and qualified floor-valve control when configured.';
   $('test-preheat').title = capability?.preheatAvailable === true
     ? Number.isFinite(capability.preheatTargetC)
-      ? `Request ROOM ${decimal(capability.preheatTargetC)} °C, ${decimal(capability.preheatRoomBoostC)} °C above the saved normal setting${s.preheatValves?.enabled ? ', with the pooled floor override' : ''}. Native limits bound the increase; repeated commands do not stack it. Normal recirculation keeps its own schedule.`
+      ? `Request ROOM ${decimal(capability.preheatTargetC)} °C, ${decimal(capability.preheatRoomBoostC)} °C above the saved normal setting${s.preheatValves?.enabled ? '; the floor circuits open together' : ''}. Native limits bound the increase; repeated commands do not stack it. Hot-water circulation keeps its own schedule.`
       : 'Return tariff control to Normal, confirm the normal ROOM setting, then apply the requested Preheat increase within native limits.'
     : $('heating-preheat-help').textContent;
   const warning = homeHeatingWarning(s, time);
@@ -761,7 +761,7 @@ function renderLearning(s) {
   }]);
   renderLearningRows($('coefficient-evidence'), display.coefficientEvidenceRows);
   renderLearningRows($('home-policy-content'), display.policyRows);
-  $('savings').textContent = s.savings?.explanation ?? 'Cycle profit is a model comparison after recovery; electricity bills alone cannot isolate what normal heating would have cost.';
+  $('savings').textContent = s.savings?.explanation ?? 'Cycle benefit is a model comparison after recovery; electricity bills alone cannot isolate what normal heating would have cost.';
 }
 function updateH66Selector({ useReadback = false } = {}) {
   const register = $('h66-test-register').value, control = h66Control(lastStatus?.h66, register), mode = register === '2201';
@@ -791,7 +791,7 @@ function showH66Test(result) {
   const register = result?.register;
   $('h66-test-message').textContent = result ? [h66Registers[register]?.label ?? register,
     result.superseded ? 'Previous request' : result.confirmed ? 'Confirmed' : label(result.status ?? 'requested'), result.value != null ? `requested ${result.value}` : '',
-    result.readback != null ? `readback ${result.readback}` : '',
+    result.readback != null ? `reported ${result.readback}` : '',
     result.previousValue != null ? `previously ${result.previousValue}` : '',
     result.superseded ? `later device reading: ${result.observedValue}` : result.confirmed === true ? 'device confirmed' : result.sent ? 'awaiting device confirmation' : '', result.confirmed ? '' : result.error ?? result.reason ?? label(result.code ?? '')].filter(Boolean).join(' · ') : '';
   if (result?.sent && !failure && !result.superseded) $('h66-test-message').textContent += ' · Remains as the pump’s setting until changed again.';
@@ -942,7 +942,7 @@ function render(s) {
   }
   const manualHold = s.decision.manualHold && (s.decision.manualHold.until == null || s.decision.manualHold.until > s.now) ? s.decision.manualHold : null;
   const manualConfirmed = manualHold && heatingModeSelection(s).confirmed && heatingModeSelection(s).phase === manualHold.phase;
-  const requested = label(manualHold?.phase ?? s.observations?.actual?.requestedPhase ?? s.decision.phase ?? (s.decision.action === 'normal' ? 'Normal' : 'Reduction')).replace(/^./, value => value.toUpperCase())
+  const requested = label(manualHold?.phase ?? s.observations?.actual?.requestedPhase ?? s.decision.phase ?? (s.decision.action === 'normal' ? 'Normal' : 'Reduced heating')).replace(/^./, value => value.toUpperCase())
     + (manualHold ? manualConfirmed ? ' · held' : ' · requested' : '');
   const reviewedCycle = ['pending', 'running'].includes(s.heatingScenario?.status);
   const controlMode = replica ? 'Recorded controller decision · current control state unavailable'
@@ -958,7 +958,7 @@ function render(s) {
     : ({ normal: 'Normal heating is available', preheat: 'Building heat reserve before the reduction', reduction: 'Reducing heating during the selected interval', recovery: 'Recovering the house’s heat reserve' })[s.decision.phase ?? s.decision.action] ?? 'Heating plan';
   const heldMode = ({ normal: 'Normal heating', preheat: 'Preheat', reduction: 'Reduced heating', recovery: 'Recovery heating' })[manualHold?.phase] ?? 'Your selected heating mode';
   const decisionReasons = manualHold
-    ? `${heldMode} is ${manualConfirmed ? 'held' : 'requested'} ${manualHold.until == null ? 'until you select another mode or Automatic' : `until ${time(manualHold.until)}`}. ${manualHold.phase === 'preheat' ? 'The controller requests ROOM restoration at the original lease deadline. Normal or Reduced can end Preheat sooner.' : 'Selecting Automatic requests restoration of owned settings and reassesses the heating plan.'} Heat-pump parameter edits remain in effect.`
+    ? `${heldMode} is ${manualConfirmed ? 'held' : 'requested'} ${manualHold.until == null ? 'until you select another mode or Automatic' : `until ${time(manualHold.until)}`}. ${manualHold.phase === 'preheat' ? 'The controller requests ROOM restoration at the original end time. Normal or Reduced can end Preheat sooner.' : 'Selecting Automatic requests restoration of owned settings and reassesses the heating plan.'} Heat-pump parameter edits remain in effect.`
     : (s.decision.reasons ?? []).map(r => heatingReasonText(r).trim().replace(/\.+$/, '').replace(/^./, value => value.toUpperCase())).join('. ');
   const recoveryDetail = !manualHold && s.decision.phase === 'recovery'
     ? `${s.decision.recoveryCompressorOnly ? 'Compressor-only recovery is requested' : 'Native recovery settings apply'}${s.decision.recoveryFallbackReason ? ` · ${label(s.decision.recoveryFallbackReason)}` : ''}.` : '';
@@ -971,7 +971,7 @@ function render(s) {
   const temporary = temporaryValues(s);
   const controlPrice = priceControlState(s, { paused: Boolean(temporary.pauseUntilLocal), away: Boolean(temporary.awayUntilLocal) });
   setStatusDetail($('control-price'), { key: 'home-control-mode', label: controlPrice.label,
-    title: 'Heat control', detail: [controlPrice.label, controlMode].join('\n\n') });
+    title: 'Heating control', detail: [controlPrice.label, controlMode].join('\n\n') });
   $('control-price').parentElement.dataset.state = controlPrice.state;
   const dhwr = dhwrReadingSummary(s);
   setStatusDetail($('dhwr'), { key: 'home-circulation', label: dhwr.summaryValue,
@@ -1161,7 +1161,7 @@ async function sessionAction(action, password) {
     method: 'POST', credentials: 'same-origin', cache: 'no-store',
     headers: { 'Content-Type': 'application/json', ...(password ? { Authorization: `Bearer ${password}` } : {}) }, body: '{}',
   });
-  if (!response.ok) throw Object.assign(new Error(response.status === 401 ? 'Password not recognised. Try again.'
+  if (!response.ok) throw Object.assign(new Error(response.status === 401 ? 'Password not recognized. Try again.'
     : result?.error ?? 'The sign-in change could not be confirmed. Try again.'), { status: response.status });
   return result;
 }

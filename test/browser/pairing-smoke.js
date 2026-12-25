@@ -249,7 +249,7 @@ try {
   await evaluate(`${$('pairing-handover-verification')}.value = 'full'; ${$('pairing-handover-verification')}.dispatchEvent(new Event('change', { bubbles: true })); true`);
   assert.match(await evaluate(`${$('pairing-handover-verification-help')}.textContent`), /lengthen the interruption to control/);
   const fullHandoverMessage = await confirmAction('pairing-handover', false);
-  assert.match(fullHandoverMessage, /Full history verification.*extend the time without controller operation/);
+  assert.match(fullHandoverMessage, /full database check.*extend the time without controller operation/);
   assert.equal(actions.length, 0, 'Verification choice and cancelled handover do not start an operation');
   assert.equal(await evaluate(`${$('pairing-handover-verification')}.value`), 'full', 'Confirmation and polling preserve the selected verification');
   await evaluate(`${$('pairing-handover-verification')}.value = 'standard'; ${$('pairing-handover-verification')}.dispatchEvent(new Event('change', { bubbles: true })); true`);

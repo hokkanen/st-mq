@@ -467,10 +467,10 @@ ready-by deadline, and cheaper prices cannot grant an unapproved extra day.
 With the optional [electricity forecast](../electricity-forecast.md) enabled, a
 connected unfinished automatic session may compare its current ready-by deadline
 with one additional Helsinki calendar day. Opening the comparison is read-only;
-only the separate **Allow one more day** action grants the later deadline. The
+only the separate **Allow one extra day** action grants the later deadline. The
 request is bound to the existing equipment association, physical connection and
 request revision, with a bounded idempotent action receipt. Admin and
-family-password users may open and refresh the comparison, allow one more day
+family-password users may open and refresh the comparison, allow one extra day
 and cancel an active allowance. The same session and control checks apply to
 both roles; slaves grant neither role write authority. Ordinary
 defaults, charge progress and delivered energy retain their original owners.
@@ -585,7 +585,7 @@ planner applies the existing native date/DST guard while evaluating candidates;
 it may choose an earlier supported period and report less saving. A later approved
 deadline remains binding, but it never authorizes an unrepresentable native timer.
 
-Eligible cards calculate savings automatically on the controlling computer, using
+Eligible cards calculate savings automatically on the master computer, using
 the existing bounded joint search and CPU worker. Control calculations retain
 priority and can interrupt a comparison. Only the latest pending inputs for each
 charger are retained; the two comparisons run in turn. Concurrent browser requests
@@ -605,7 +605,7 @@ bare command revisions grant no estimate or action authority.
 
 The existing saved charger-card publication includes completed comparisons and
 their original estimate times so the read-only computer can display them without
-running searches. After a restart or role change, the controlling computer keeps
+running searches. After a restart or role change, the master computer keeps
 showing that saved comparison while its scope still matches, including when too
 little time remains to compare the earlier deadline again. Numerical admission
 models and pending work stay in RAM. An unavailable result waits for changed

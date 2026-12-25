@@ -8,21 +8,14 @@ const dateTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Helsinki',
 const dateSpan = (from, to, title) => finite(from) && finite(to)
   ? `${title}: ${dateTime.format(from)} – ${dateTime.format(to)}.` : null;
 const reasons = {
-  'no-firewood-history': 'No firewood has been recorded for this calculation.',
   'no-firewood': 'No logged firewood contributes heat during these dates.',
-  'no-journal': 'Recorded learning history is needed to estimate the heating electricity displaced by firewood.',
-  'missing-learning-history': 'Recorded learning history is needed to estimate the heating electricity displaced by firewood.',
-  'missing-prices': 'Electricity prices are missing for the relevant heating intervals.',
-  'missing-model': 'A reconstructible house model is needed before a cost estimate is available.',
-  'no-covered-intervals': 'The selected dates do not contain supported heating and price intervals.',
   'no-elapsed-time': 'The selected dates have not elapsed yet.',
-  'offline-history': 'Imported history has no corresponding manual firewood records.',
 };
 
 export const firewoodExplanations = [
   'Fireplace compares estimated heating electricity with and without the logged wood under the same house conditions. This is a retrospective model comparison, not a meter reading or a replay of historical controller choices.',
   'Heating’s timing view reprices the same electricity against each day’s average price. Charging reprices its electricity against each night’s average price or a midnight start. Heating’s model view uses saved completed-cycle assessments. These comparisons and the Fireplace estimate have different baselines and are not added together.',
-  'Wood cost is set to €0. The estimate excludes the cost of buying wood, labour and other fireplace costs. Negative electricity prices can make avoided electricity cost negative.',
+  'Wood cost is set to €0. The estimate excludes the cost of buying wood, labor and other fireplace costs. Negative electricity prices can make avoided electricity cost negative.',
 ];
 
 /** Present only the backend's selected-period estimate. Never infer savings from

@@ -380,7 +380,6 @@ const recordedDataStages = {
   allocation:'Measuring database allocation', complete:'Finishing the inventory',
   'reading-meter-history':'Reading property meter history', 'reading-recorded-energy':'Reading recorded phase energy',
   'reading-charging-sessions':'Checking completed charging sessions', 'comparing-energy':'Comparing recorded and metered energy',
-  'checking-cache':'Checking which history is already measured',
 };
 const recordedDataErrors = {
   INVENTORY_SOURCE_CHANGED:'The selected history changed during the measurement. Start a new measurement.',
@@ -586,7 +585,7 @@ export function energyAuditRow(item) {
         `Meter source: Equalizer · ${recordingSourceLabel({source:'easee',transport:latest.transport})}.`,
         ...(Number.isSafeInteger(s.readingCount)?[`${s.readingCount} cumulative meter reading${s.readingCount === 1 ? '' : 's'} recorded.`]:['The complete meter-reading count has not been measured.']),
         `Latest reading received: ${checkDate(latest.receivedAt)}. Meter times describe the source reading; receiving the same reading again does not create a new counter.`,
-      ] : ['The property import counter is supplied by the Easee Equalizer through Easee Cloud. Check its connection under Equipment.']),
+      ] : ['The property import counter is supplied by the Easee Equalizer through Easee cloud. Check its connection under Equipment.']),
       ...(previous ? [`Previous meter reading: ${checkEnergy(previous.valueKwh)} · ${checkDate(previous.sourceTime)}.`] : []),
       ...(coverage ? [
         `Latest meter period: ${checkPeriod(coverage)}.`,

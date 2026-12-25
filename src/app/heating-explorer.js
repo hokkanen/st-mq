@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { CycleRecordReader } from './cycle-record.js';
+import { heatingReasonText } from '../domain/heating-reasons.js';
 import { H66_REGISTERS } from '../domain/telemetry.js';
 import { validateExplorerOverrides, explorerOverrideChanges, applyExplorerOverrides } from '../control/heating-explorer.js';
 
@@ -138,16 +139,16 @@ export class HeatingExplorer {
   }
   availableReason({ replacePending = false } = {}) {
     const e = this.engine;
-    if (!e.canControl() || e.suspended || e.config.input === 'offline') return 'The active controller is required to apply a trial.';
+    if (!e.canControl() || e.suspended || e.config.input === 'offline') return 'The master computer is required to approve a cycle.';
     if (e.cycles.active()) return 'Wait for the current cycle and recovery to finish.';
     const trial = this.trial();
     if (ACTIVE.has(trial?.status) && !(replacePending && trial.status === 'pending'))
-      return 'A one-cycle scenario is already running. Wait for its recovery before selecting another.';
+      return 'An approved cycle is already running. Wait for its recovery before selecting another.';
     if (e.dispatchPending || e.heatingTestBusy || e.automationChangePending) return 'Wait for the current heating operation to finish.';
-    if (this.input?.blockedReason && this.input.blockedReason !== 'heating-paused') return `Current heating is held: ${this.input.blockedReason}.`;
+    if (this.input?.blockedReason && this.input.blockedReason !== 'heating-paused') return `Automatic heating is held. ${heatingReasonText(this.input.blockedReason)}`;
     const executor = e.executor.status();
     if (executor.restorationPending || executor.manualRequested || executor.manualPause)
-      return 'Finish manual heating and pending restoration before applying a trial.';
+      return 'Finish manual heating and pending restoration before approving a cycle.';
     return null;
   }
   snapshot() {
@@ -168,7 +169,7 @@ export class HeatingExplorer {
     object(payload, ['snapshotId', 'limits']);
     if (typeof payload.snapshotId !== 'string') throw failure('A snapshotId is required.', 400);
     const snapshot = this.snapshots.get(payload.snapshotId);
-    if (!snapshot || snapshot.expiresAt <= this.engine.clock()) throw failure('This snapshot expired. Refresh the plan before comparing again.', 410);
+    if (!snapshot || snapshot.expiresAt <= this.engine.clock()) throw failure('This snapshot expired. Refresh conditions before comparing again.', 410);
     const limits = Object.hasOwn(payload, 'limits') ? payload.limits : {};
     validateExplorerOverrides(limits);
     return this.calculate(snapshot, limits, true);
@@ -191,12 +192,12 @@ export class HeatingExplorer {
     const sourceChanged = snapshot.binding !== this.binding(), approvalChanged = snapshot.approvalId !== approvalId;
     const expired = snapshot.expiresAt <= this.engine.clock();
     const reason = this.availableReason({ replacePending: true })
-      ?? (approvalChanged ? 'The approved cycle changed. Update conditions and compare again.' : null)
-      ?? (sourceChanged ? 'Configuration or source evidence changed. Refresh the plan.' : null)
+      ?? (approvalChanged ? 'The approved cycle changed. Refresh conditions and compare again.' : null)
+      ?? (sourceChanged ? 'Configuration or source evidence changed. Refresh conditions.' : null)
       ?? (!preview ? 'Compare a scenario before applying it.' : null)
       ?? (!executablePlan ? 'This comparison has no executable cycle within current safety and evidence limits.' : null)
       ?? scope.reason
-      ?? (expired ? 'This preview expired. Refresh the plan.' : null);
+      ?? (expired ? 'This preview expired. Refresh conditions.' : null);
     const previewId = preview ? randomUUID() : null;
     if (preview) {
       while (this.previews.size >= 16) this.previews.delete(this.previews.keys().next().value);
@@ -214,16 +215,16 @@ export class HeatingExplorer {
     return { latestStartAt: plan.schedule.reductionEnd - 1,
       expiresAt: plan.schedule.reductionEnd + this.engine.control.recoveryTimeoutHours * 3_600_000,
       reason: firstActionAt < now - INPUT_MAX_AGE_MS
-        ? 'The proposed start is outside the approval window. Refresh the plan.' : null };
+        ? 'The proposed start is outside the approval window. Refresh conditions.' : null };
   }
   apply(payload) {
     object(payload, ['previewId']);
     const preview = this.previews.get(payload.previewId);
     const now = this.engine.clock();
-    if (!preview || preview.expiresAt <= now) throw failure('This preview expired. Refresh and simulate before applying.', 410);
-    if (preview.snapshot.binding !== this.binding()) throw failure('Configuration or source evidence changed. Refresh the plan.');
+    if (!preview || preview.expiresAt <= now) throw failure('This preview expired. Refresh conditions and compare before approving.', 410);
+    if (preview.snapshot.binding !== this.binding()) throw failure('Configuration or source evidence changed. Refresh conditions.');
     const previous = this.trial(), approvalId = ACTIVE.has(previous?.status) ? previous.id : null;
-    if (preview.approvalId !== approvalId) throw failure('The approved cycle changed. Update conditions and compare again.');
+    if (preview.approvalId !== approvalId) throw failure('The approved cycle changed. Refresh conditions and compare again.');
     const unavailable = this.availableReason({ replacePending: true });
     if (unavailable) throw failure(unavailable);
     if (!preview.allowed || !preview.plan) throw failure('This scenario cannot be applied within current safety and evidence limits.');
@@ -237,7 +238,7 @@ export class HeatingExplorer {
       snapshotAt: preview.snapshot.input.now, basis: 'admin-approved-one-cycle-scenario' };
     const reviewed = applyExplorerOverrides(preview.snapshot.input, preview.limits);
     const permission = reviewed.config.learningTrials;
-    if (typeof permission !== 'boolean') throw failure('Captured learning trial permission is unavailable. Refresh the plan.');
+    if (typeof permission !== 'boolean') throw failure('Captured learning trial permission is unavailable. Refresh conditions.');
     const plan = structuredClone({ ...preview.plan, config: { ...preview.plan.config, ...reviewed.config }, userTrial: context });
     const trial = { version: 1, ...context, status: 'pending', binding: preview.snapshot.binding,
       scopeBinding: this.scopeBinding(), plan };
@@ -287,7 +288,7 @@ export class HeatingExplorer {
     object(payload, ['approvalId']);
     if (typeof payload.approvalId !== 'string') throw failure('The approval to cancel is required.', 400);
     const trial = this.trial();
-    if (!trial || payload.approvalId !== trial.id) throw failure('The approved cycle changed. Update conditions before cancelling.');
+    if (!trial || payload.approvalId !== trial.id) throw failure('The approved cycle changed. Refresh conditions before cancelling.');
     if (trial && ACTIVE.has(trial.status)) {
       if (this.engine.cycles.active()?.plan.userTrial?.id === trial.id) this.engine.cycles.shorten(this.engine.clock(), 'admin-cancelled-scenario');
       this.finish('cancelled', 'Cancelled by admin; ordinary restoration and recovery remain active.');
@@ -304,7 +305,7 @@ export class HeatingExplorer {
       this.finish(cycle?.status === 'completed' ? 'completed' : 'interrupted', cycle?.incompleteReason ?? 'Cycle and recovery ended.');
       return null;
     }
-    const reason = now >= trial.expiresAt ? 'One-cycle scenario expired.'
+    const reason = now >= trial.expiresAt ? 'The approved cycle expired.'
       : trial.status === 'pending' && now > trial.latestStartAt ? 'The approved start window expired.' : null;
     if (reason) {
       if (active?.plan.userTrial?.id === trial.id) this.engine.cycles.shorten(now, 'scenario-scope-ended');

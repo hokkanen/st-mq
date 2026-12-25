@@ -1,8 +1,8 @@
 // Fixed meanings: these codes are recorded evidence, never today's configured
 // device names. A phase accumulator resets when a contributing device changes.
 export const VOLTAGE_INPUT_LABELS = Object.freeze({
-  1: 'Charger 1 · OCPP', 2: 'Charger 1 · Easee Cloud',
-  4: 'Equalizer · Easee Cloud', 8: 'Simulation',
+  1: 'Charger 1 · OCPP', 2: 'Charger 1 · Easee cloud',
+  4: 'Equalizer · Easee cloud', 8: 'Simulation',
 });
 export function validVoltageProvenance(value) {
   return Number.isInteger(value?.input) && Number.isInteger(value?.inputs) && value.inputs > 0 && value.inputs <= 15

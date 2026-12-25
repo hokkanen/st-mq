@@ -254,7 +254,7 @@ async function chargeNow(f) {
       controlRevision: view.controls.revision, takeoverToken: view.control.takeover.token } : {}) });
 }
 
-test('scheduled SYS startup recovery uses the real Start path and records its sustained outcome', async t => {
+test('scheduled Start recovered after a charger system stop uses the real Start path and records its sustained outcome', async t => {
   const f = await ordinaryFixture(t);
   assert.equal(starts(f).length, 1);
   f.advance(9000); f.permission(false); await f.update();

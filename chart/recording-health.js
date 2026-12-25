@@ -34,9 +34,9 @@ const backupLabels = { available: 'Copy available', 'none-known': 'No known copy
 const diskLabels = { ok: 'Space available', low: 'Low disk space', critical: 'Critically low space', unknown: 'Disk space unknown' };
 const sourceLabels = { stale: 'Out of date', unavailable: 'Unavailable', 'held-attention': 'Held reading needs attention',
   supplying: 'Supplying data', checked: 'Usable at last check', 'not-configured': 'Not configured',
-  failed: 'Source check failed', partial: 'Partial coverage', overdue: 'Check overdue', invalid: 'Reading rejected', waiting: 'Waiting for a reading', unknown: 'Unknown' };
+  failed: 'Source check failed', partial: 'Partly available', overdue: 'Check overdue', invalid: 'Reading rejected', waiting: 'Waiting for a reading', unknown: 'Unknown' };
 const sourceRoleLabels = { primary: 'Primary feed', backup: 'Backup feed' };
-const feedStates = { available: 'Available', partial: 'Limited', unavailable: 'Unavailable', unknown: 'Unknown' };
+const feedStates = { available: 'Available', partial: 'Partly available', unavailable: 'Unavailable', unknown: 'Unknown' };
 const sourceDestinations = {
   adaptive: ['recording-adaptive-details', 'Adaptive measurement details'],
   inventory: ['recording-overview-details', 'Exact measurement and recorded-data details'],
@@ -63,7 +63,7 @@ export function backupCheckFailure(check) {
     backup_copy_unavailable: 'The file changed or is no longer available. Refresh the list and check the current copy.',
     full_verification_transport_mismatch: 'The file contents did not match the expected snapshot. Keep the source intact and check a new export.',
     full_verification_checkpoint_mismatch: 'The transaction checkpoint did not match the expected snapshot. Keep the source intact and review it before use.',
-    full_verification_busy: 'The verification queue was full. Wait for pending checks to finish, then retry.',
+    full_verification_busy: 'Too many checks were waiting. Wait for them to finish, then retry.',
   };
   return messages[check?.error] ?? recoveryErrorMessage(check?.error)
     ?? 'The full check did not complete. Preserve the file and review storage health before retrying.';
@@ -88,6 +88,8 @@ export function recordingHealthView(health, recording, now = Date.now()) {
   const totalMeasured = finite(budget.totalDatabaseMeasurementHours) && budget.totalDatabaseMeasurementHours > 0
     && finite(budget.totalDatabaseProjectedAnnualBytes);
   const readOnly = ['snapshot', 'history'].includes(current.scope);
+  const recordingLabel = current.scope === 'snapshot' && recorder.state === 'read-only' ? 'Read-only copy'
+    : recordingLabels[recorder.state] ?? recordingLabels.unknown;
   const writer = dashboardWriterState({ recordingHealth: current });
   const sources = recorder.sources;
   const observed = count(sources?.observedStreams), usable = count(sources?.usableStreams);
@@ -117,14 +119,14 @@ export function recordingHealthView(health, recording, now = Date.now()) {
       capacity: hasSpace ? `${decimal(diskFraction * 100)}% free of ${storageBytes(disk.totalBytes)}` : 'Capacity is not available',
       detail: disk.detail || 'Free space on the filesystem that holds this server’s database.',
       evidence: validTime(disk.checkedAt) ? `Disk space checked ${recordingEvidenceTime(disk.checkedAt, now)}` : 'Disk space check time is not known.' },
-    recording: { label: recordingLabels[recorder.state] ?? recordingLabels.unknown,
+    recording: { label: recordingLabel,
       summaryLabel: !readOnly && writer === 'unknown' && ['ok', 'starting'].includes(recorder.state)
-        ? 'Storage status unknown' : recordingLabels[recorder.state] ?? recordingLabels.unknown,
+        ? 'Storage status unknown' : recordingLabel,
       target: !readOnly && writer === 'unknown' && ['ok', 'starting'].includes(recorder.state)
         ? 'recording-performance-details' : issueTarget('recording', recorder.state),
       tone: impact > 0 && tone(recorder.state) === 'neutral' ? 'warning' : tone(recorder.state),
       cardLabel: recorder.state === 'write-waiting' ? 'Recording delayed'
-        : recorder.state === 'write-failed' ? 'Recording interrupted' : recordingLabels[recorder.state] ?? recordingLabels.unknown,
+        : recorder.state === 'write-failed' ? 'Recording interrupted' : recordingLabel,
       detail: recorder.detail || 'Waiting for recording health information.',
       evidence: sourceEvidence ?? (validTime(recorder.lastLoopCompletedAt) ? `Last completed update · ${recordingEvidenceTime(recorder.lastLoopCompletedAt, now)}`
           : 'Completed update is not known.'),
@@ -133,7 +135,7 @@ export function recordingHealthView(health, recording, now = Date.now()) {
       coverage: readOnly ? 'Source evidence describes the recorded history; this server is not acquiring these measurements.'
         : metadataUnknown ? 'Measurement stream counts are unavailable. Needs attention counts items with known source issues; other issues may be unknown.'
         : 'Observed and usable count measurement streams recorded in this run. Needs attention counts items with measurement or provider issues; several feed issues can belong to one item. Configured measurements that have never reported are outside the observed counts. A held reading can be usable and still need attention.'
-          + (count(sources?.standbyStreams) > 0 ? ' A backup reading on standby keeps its original time; its age does not need attention while a fresh primary supplies the feed. See Backup checks in Data & settings for backup readiness.' : ''),
+          + (count(sources?.standbyStreams) > 0 ? ' An unused backup reading keeps its original time; its age does not need attention while a fresh primary supplies the feed. See Backup checks in Data & settings for backup readiness.' : ''),
       countsVisible: !readOnly,
       observed: observed === null ? 'Unknown' : decimal(observed),
       usable: usable === null ? 'Unknown' : decimal(usable),
@@ -249,7 +251,7 @@ export function createRecordingHealth({ document, request, reviewBackup, downloa
             try {
               const result = await request('/api/recording-backups/verify', { sourceId: copy.id });
               if (version !== catalogRevision) return;
-              if (!['queued', 'running', 'complete', 'error', 'changed'].includes(result?.state)) throw new Error('Verification start was not confirmed');
+              if (!['queued', 'running', 'complete', 'error', 'changed'].includes(result?.state)) throw new Error('The start of the check was not confirmed');
               copyActivities.delete(copy.id);
               verificationReceipts.set(copy.id, { status: result, afterRead: catalogReadSequence });
               draw(); scheduleCatalog();
@@ -273,7 +275,7 @@ export function createRecordingHealth({ document, request, reviewBackup, downloa
       const receipt = copyActivities.get(item.id);
       if (receipt && now() - receipt.at > 86400_000) copyActivities.delete(item.id);
       const creation = item.verification?.state === 'verified-when-created'
-        ? 'Verified during creation · verification time not recorded.' : 'No creation check is recorded.';
+        ? 'Checked during creation · time not recorded.' : 'No creation check is recorded.';
       verification.textContent = check?.state === 'complete'
         ? `Full check passed${validTime(check.finishedAt) ? ` ${recordingEvidenceTime(check.finishedAt, now())}` : ' · completion time unknown'}. This check applies to that file state in the current application run.`
         : check?.state === 'error' ? `Full check failed${validTime(check.finishedAt) ? ` · ${recordingEvidenceTime(check.finishedAt, now())}` : ''}. ${backupCheckFailure(check)} ${creation}`

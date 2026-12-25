@@ -76,7 +76,7 @@ the independent feature controls and Garage local temperature regulation.
    `controller.h66_device` to its exact MQTT prefix. Verify C60 telemetry, native
    settings and restoration before enabling automatic H66 control.
    **Home** opens **Heating control** with current settings;
-   **Home → Sensors & Equipment → Ground-source heat pump** contains parameter
+   **Home → Sensors & equipment → Ground-source heat pump** contains parameter
    controls and all readbacks. **Home → Home heat model** contains model evidence.
 
    Existing coordinates and market country enable FMI, Open-Meteo and Elering
@@ -317,7 +317,7 @@ permanent settings. See the
 roles, electricity rates and the controls that retain independent intent.
 
 Home uses Automatic/Paused and scoped manual heating; Garage uses persistent
-Normal/Away targets with independent local frost protection. Each charging
+Normal/Away targets with independent freeze protection. Each charging
 integration and Caravan Automatic power has its own permission. Opening a
 connection or selecting live input does not enable all controls.
 

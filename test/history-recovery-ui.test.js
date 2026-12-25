@@ -40,7 +40,7 @@ test('upload failures explain the known cause without leaking arbitrary exceptio
     ['recovery_upload_not_snapshot', 400, /self-contained.*Export database/],
     ['recovery_upload_not_database', 400, /not a SQLite database/],
     ['recovery_storage_full', 503, /storage space/],
-    ['recovery_upload_authority_changed', 409, /permission changed.*active recording computer/],
+    ['recovery_upload_authority_changed', 409, /permission changed.*master computer/],
     ['recovery_upload_timed_out', 409, /exceeded its time limit/],
     ['recovery_upload_interrupted', 409, /interrupted before registration/],
     [undefined, 403, /Admin access/],
@@ -185,7 +185,7 @@ test('an empty protected source hides recovery and divergent-storage warnings wh
   assert.equal($('pairing-rejoin-storage').hidden, true); assert.equal($('pairing-rejoin-storage').textContent, '');
   assert.match(text($('history-recovery-preview')), /No additional history to recover from this checked source/);
   assert.doesNotMatch(text($('history-recovery-preview')), /unmatched|skipped history|not yet been assessed/);
-  assert.match($('history-recovery-status').textContent, /verification failure/);
+  assert.match($('history-recovery-status').textContent, /failed database check/);
   const actions = createHistoryRecoveryActions({ request: async () => { throw Error('Must not request empty recovery'); }, confirm: () => { throw Error('No recovery confirmation'); } });
   actions.update(view({ preview: source, peer: { recovery: { preview: source } } }));
   assert.equal(await actions.run('recover', { sourceId: 'peer', previewId }), false);

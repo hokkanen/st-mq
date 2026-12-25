@@ -55,11 +55,11 @@ export function homePlannedChange(status = {}) {
   let next;
   if (decision.phase === 'normal') {
     if (preheatStart > now && preheatEnd > preheatStart) next = { phase: 'Preheat', at: preheatStart };
-    else if (reductionStart > now) next = { phase: 'Reduce heating', at: reductionStart };
+    else if (reductionStart > now) next = { phase: 'Reduced heating', at: reductionStart };
   } else if (decision.phase === 'preheat') {
     // A gap after preheat returns to normal until the selected reduction starts.
     if (preheatEnd > now && preheatEnd < reductionStart) next = { phase: 'Normal heating', at: preheatEnd };
-    else if (reductionStart > now) next = { phase: 'Reduce heating', at: reductionStart };
+    else if (reductionStart > now) next = { phase: 'Reduced heating', at: reductionStart };
   } else if (decision.phase === 'reduction') {
     // The active expiry follows the execution schedule, which may have shortened.
     const at = Number.isFinite(decision.expiresAt) ? decision.expiresAt : reductionEnd;

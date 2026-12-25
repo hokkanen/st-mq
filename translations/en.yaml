@@ -48,10 +48,10 @@ configuration:
           garage doors and everyday charging controls. Native heat-pump settings,
           equipment tests, configuration and database exports require admin access.
       max_drop_c:
-        name: Maximum occupied temperature drop (°C)
+        name: Maximum temperature drop at home (°C)
         description: >-
-          Largest drop of the configured indoor average below its learned normal-heating
-          reference that an occupied cycle may plan (default 0.5). Cycles use this budget only
+          Largest drop of the configured indoor average below the Normal
+          reference that a cycle at home may plan (default 0.5). Cycles use this budget only
           where the saving outweighs the temperature deviation penalty.
           Away periods have no comfort-drop limit. Away and Pause deadlines
           are dashboard controls, not configuration defaults.
@@ -62,7 +62,7 @@ configuration:
           day (default 4), including interrupted attempts. Another automatic trial
           requires one continuous observed Normal hour after recovery; recovery
           does not count. Duration follows heating demand within configured limits.
-          Equipment readiness, comfort and cost allowance still apply. Attempts
+          Equipment readiness, temperature limits and trial allowances still apply. Attempts
           and completed cycles do not establish accepted model learning.
       indoor_sensor_weights:
         name: Indoor average weights
@@ -87,7 +87,200 @@ configuration:
         description: >-
           Enable only after commissioning the floor-valve integration.
           Commissioning is installation approval; fresh device evidence and
-          active leases are still required for control.
+          active output timers are still required for control.
+      savings_strategy:
+        name: Savings strategy
+        description: >-
+          Share of the best expected saving a heating cycle must keep
+          before a gentler cycle is preferred: gentle 60%, balanced
+          80%, savings (More savings) 100%. Default savings.
+          Temperature limits stay the same.
+      max_rise_c:
+        name: Maximum temperature rise (°C)
+        description: >-
+          Largest rise of the indoor average above the Normal
+          reference that a preheat may plan (default 1).
+      max_reduction_hours:
+        name: Maximum reduction (hours)
+        description: >-
+          Longest reduced heating the planner may choose while
+          someone is at home (default 8). A limit, not a target.
+      max_away_reduction_hours:
+        name: Maximum reduction while away (hours)
+        description: >-
+          Longest reduced heating the planner may choose while Away
+          is selected (default 24). The heat pump’s own freeze
+          protection stays active.
+      max_unobserved_reduction_hours:
+        name: Reduction limit without heat-pump control (hours)
+        description: >-
+          Extra limit for a cycle planned while fresh heat-pump
+          settings are unavailable or changing them is disabled
+          (default 0.5). The shorter limit applies.
+      max_preheat_hours:
+        name: Maximum preheat (hours)
+        description: >-
+          Longest preheat before a reduction (default 2).
+      preheat_room_boost_c:
+        name: ROOM setting increase in preheat (°C)
+        description: >-
+          Increase of the heat pump’s ROOM setting during preheat,
+          1–5 °C (default 5). ROOM is a heating-demand setting, not a
+          room temperature target.
+      minimum_home_benefit_cents:
+        name: Minimum estimated saving (cents)
+        description: >-
+          Smallest careful saving estimate needed to start a cycle,
+          before the other penalties (default 5).
+      home_discomfort_cents_per_degree_squared_hour:
+        name: Temperature deviation penalty (c/°C²h)
+        description: >-
+          Extra saving required when a cycle moves the indoor average
+          away from the Normal reference (default 5). Zero removes
+          the penalty; the temperature limits still apply.
+      cycle_start_cost_cents:
+        name: Cycle start penalty (cents)
+        description: >-
+          Extra saving required to start a new cycle (default 0). A
+          planning preference, not an electricity charge.
+      cycle_hour_cost_cents:
+        name: Duration penalty (cents/hour)
+        description: >-
+          Extra saving required for each additional hour from the
+          start of preheat to the end of the reduction (default 0).
+      economic_uncertainty_floor_cents:
+        name: Minimum uncertainty deduction (cents)
+        description: >-
+          Smallest amount deducted from the estimated saving for
+          uncertainty (default 0). The larger of this and the
+          calculated deduction applies.
+      learning_trials:
+        name: Automatic learning trials
+        description: >-
+          Allow small, limited heating trials that improve the house
+          model (default on). Temperature limits, the daily trial
+          limit and the trial allowances still apply.
+      trial_budget_cents_per_day:
+        name: Daily trial allowance (cents)
+        description: >-
+          Largest estimated extra cost of all automatic trials in one
+          Finnish calendar day (default 300).
+      max_trial_cost_cents:
+        name: Trial allowance per cycle (cents)
+        description: >-
+          Largest estimated extra cost of one automatic trial
+          (default 150).
+      learning_priority_price_cents:
+        name: Learning priority price (c/kWh)
+        description: >-
+          At or below this all-in price the planner is more willing
+          to use the trial allowance (default 15). It is not a price
+          limit for trials.
+      recovery_hold_minutes:
+        name: Recovery hold (minutes)
+        description: >-
+          After reduced heating, the time that reduced hot-water
+          settings and the electric-heater restriction stay in use
+          (default 60).
+      recovery_compressor_only:
+        name: Recover without the electric heater
+        description: >-
+          Keep the electric heater off during the recovery hold so
+          the compressor recovers the heat (default on). Protection
+          against a cold indoor average can end this early.
+      recovery_comfort_margin_c:
+        name: Recovery temperature margin (°C)
+        description: >-
+          How far below the Normal reference the indoor average may fall
+          before the electric heater is allowed during recovery
+          (default 0.5).
+      recovery_timeout_hours:
+        name: Recovery assessment limit (hours)
+        description: >-
+          Longest wait for the house to return to normal before the
+          cycle is closed without a savings result (default 48).
+      dhw_price_hold:
+        name: Hot-water schedule
+        description: >-
+          Use reduced hot-water settings outside 05:45–19:45 Finnish
+          time and, within those hours, while a price at least 3
+          c/kWh lower starts within 12 hours (default on).
+      dhwr_duration_minutes:
+        name: Hot-water circulation run (minutes)
+        description: >-
+          Length of one hot-water circulation run (default 10).
+      heat_pump_compressor_kw:
+        name: Compressor power (kW)
+        description: >-
+          Nominal electrical power of the compressor, used for
+          estimates in charts (default 3).
+      auxiliary_rated_kw:
+        name: Electric heater rating (kW)
+        description: >-
+          Total rated electrical power of the heat pump’s electric
+          heater (default 9).
+      auxiliary_stage_kw:
+        name: Electric heater stages (kW)
+        description: >-
+          Optional measured electrical power of the three heater
+          stages, lowest first. Leave empty to use thirds of the
+          rating.
+      circulation_kw:
+        name: Heating circulation pumps (kW)
+        description: >-
+          Nominal electrical power of the heating circulation pumps,
+          used for estimates in charts (default 0.08).
+      dhwr_kw:
+        name: Hot-water circulation pump (kW)
+        description: >-
+          Nominal electrical power of the hot-water circulation pump
+          (default 0.025).
+      heat_pump_model_confirmed:
+        name: Heat-pump model confirmed
+        description: >-
+          Turn on only after checking that the installed pump is a
+          DHP-H 10, whose manufacturer data the heat estimate uses.
+          Off keeps the estimate marked as unconfirmed.
+      compressor_integral_a1:
+        name: Compressor start level A1 (°min)
+        description: >-
+          The heat pump’s own integral level that starts the
+          compressor (default -100). Copy it from the pump; it does
+          not change the pump.
+      compressor_hysteresis_c:
+        name: Compressor hysteresis (°C)
+        description: >-
+          The heat pump’s own supply-temperature difference that
+          starts the compressor (default 10). Copy it from the pump.
+      aux_integral_a2:
+        name: Electric heater start level A2 (°min)
+        description: >-
+          The heat pump’s own integral level that starts the electric
+          heater (default -990). Copy it from the pump.
+      aux_hysteresis_c:
+        name: Electric heater hysteresis (°C)
+        description: >-
+          The heat pump’s own supply-temperature difference that
+          starts the electric heater (default 30). Copy it from the
+          pump.
+      a2_basis:
+        name: Meaning of the A2 value
+        description: >-
+          absolute means A2 is the integral itself; offset means it
+          is counted from A1. Use the form shown by the pump (default
+          absolute).
+      home_model:
+        name: Starting values of the house model
+        description: >-
+          Coefficients the house model starts from before it has
+          learned from this home. Keep the defaults unless a reviewed
+          calibration is available. Learned values are not reset.
+      floor_thermal_priors:
+        name: Floor heat storage estimates
+        description: >-
+          Assumed heat storage of the floor slab and its exchange
+          with the rooms and the ground. Used with floor preheat.
+          Keep the defaults unless the floor structure is known.
   web:
     name: Web access
     description: >-
@@ -142,7 +335,7 @@ configuration:
     name: Garage heating and doors
     description: >-
       Configure manual Normal/Away heating, the Away target, temperature
-      freshness, local frost protection and pump/sender connections. The heat
+      freshness, freeze protection and pump/sender connections. The heat
       pump controller maintains the requested target locally; Garage has no
       automatic price scheduling. Save options, then check and apply reviewed
       configuration in Data & settings.
@@ -164,11 +357,11 @@ configuration:
           movement estimate; default 18 seconds, range 1–300. This is not a
           measured position or command confirmation.
       protection:
-        name: Local frost protection assumptions
+        name: Freeze protection assumptions
         description: >-
           Installation approval, pipe geometry, margin and heat-transfer
           assumptions applied to the sender. Approve only after review of the
-          installation. Actual sender readback determines protection status.
+          installation. The sender’s own report determines protection status.
       adapter:
         name: Heat pump MQTT connection
         description: >-
@@ -180,11 +373,17 @@ configuration:
         description: >-
           Exact sender state and command topics, with the maximum accepted age
           of its status. Repeatedly reading a cached value does not renew evidence.
+      maxSensorAgeMs:
+        name: Maximum sensor age (ms)
+        description: >-
+          Oldest accepted Garage temperature reading in milliseconds
+          (default 180000, three minutes). Older readings count as
+          unavailable.
   charging:
     name: Charging defaults, reports and vehicle feeds
     description: >-
       Shared and vehicle-specific defaults set ready-by time, starting charge,
-      target charge and usable battery capacity. Session edits stay with the
+      target charge and usable battery capacity. Session settings stay with the
       current connection. Automatic charging and charger priority are separate
       durable dashboard choices. BMW CarData and TeslaMate provide vehicle
       evidence for either charger.
@@ -199,7 +398,7 @@ configuration:
         description: >-
           readyBy is the local ready-by time; manualSoc is starting charge (%),
           minimumSoc is target charge (%) and capacityKwh is usable capacity.
-          Session edits do not replace these configuration defaults.
+          Session settings do not replace these configuration defaults.
       chargers:
         name: Charger connections
         description: >-
@@ -226,8 +425,8 @@ configuration:
         name: Enable Finnish price forecast
         description: >-
           Fetch the free, open-source Nordpool Predict FI hourly predictions
-          (MIT licence) for up to 48 hours. Used for the forward price chart and
-          optional charging flexibility, never heating or recorded costs.
+          (MIT license) for up to 48 hours. Used for the forward price chart and
+          the optional extra charging day, never heating or recorded costs.
           Predictions are kept temporarily in memory.
       effective_date:
         name: Rate effective date
@@ -237,6 +436,40 @@ configuration:
           midnight. YYYY-MM-DD starts at Finnish midnight on that date. Later
           changes must start now or in the future. To cancel a future change,
           restore current rates and clear this date.
+      margin_ct_per_kwh_ex_vat:
+        name: Supplier margin (c/kWh, excluding VAT)
+        description: >-
+          The electricity supplier’s margin added to the spot price.
+      tax_ct_per_kwh_ex_vat:
+        name: Electricity tax (c/kWh, excluding VAT)
+        description: >-
+          Electricity tax added to every kWh.
+      vat_percent:
+        name: VAT (%)
+        description: >-
+          Added once to the spot price, margin, tax and transfer.
+      transfer_tariff:
+        name: Transfer tariff
+        description: >-
+          day-night uses the day and night rates. seasonal uses the
+          winter-day rate and one rate for all other times.
+      day_transfer_ct_per_kwh_ex_vat:
+        name: Day transfer (c/kWh, excluding VAT)
+        description: >-
+          Transfer rate 07:00–22:00 with the day-night tariff.
+      night_transfer_ct_per_kwh_ex_vat:
+        name: Night transfer (c/kWh, excluding VAT)
+        description: >-
+          Transfer rate 22:00–07:00 with the day-night tariff.
+      winter_day_transfer_ct_per_kwh_ex_vat:
+        name: Winter-day transfer (c/kWh, excluding VAT)
+        description: >-
+          Transfer rate in November–March, Monday–Saturday
+          07:00–22:00, with the seasonal tariff.
+      other_transfer_ct_per_kwh_ex_vat:
+        name: Other transfer (c/kWh, excluding VAT)
+        description: >-
+          Transfer rate at all other times with the seasonal tariff.
   geoloc:
     name: Location for prices and weather
     description: >-
@@ -245,6 +478,20 @@ configuration:
       weather service needs an API key. Outdoor temperature prefers the H66
       sensor, then a fresh nearby FMI station reading, then an Open-Meteo model
       estimate. Keep precise coordinates in private installation configuration.
+    fields:
+      country_code:
+        name: Country
+        description: >-
+          Two-letter country code that selects the electricity price
+          area. Default fi.
+      latitude:
+        name: Latitude
+        description: >-
+          Decimal degrees, used for weather forecasts.
+      longitude:
+        name: Longitude
+        description: >-
+          Decimal degrees, used for weather forecasts.
   mqtt:
     name: MQTT broker and temperature sensors
     description: >-
@@ -299,6 +546,16 @@ configuration:
       Elering prices are the backup and need no API key for FI, EE, LV and LT.
       Optional domain overrides the country-derived bidding zone. Elering only
       substitutes prices from that same zone.
+    fields:
+      token:
+        name: API token
+        description: >-
+          Personal token from the ENTSO-E Transparency Platform.
+      domain:
+        name: Bidding zone
+        description: >-
+          Optional ENTSO-E zone code. Leave empty to use the zone of
+          the selected country.
   easee:
     name: Easee charger and Equalizer
     description: >-
@@ -325,6 +582,23 @@ configuration:
           configured listener port directly, normally 9001. Ingress does not
           carry OCPP. Authorization and charger safety restrictions remain
           active. Restarting this application preserves the current native connection.
+      user:
+        name: Easee username
+        description: >-
+          Account used to read the charger and Equalizer.
+      pw:
+        name: Easee password
+        description: >-
+          Password of the Easee account.
+      charger_id:
+        name: Charger ID
+        description: >-
+          Serial number of the Easee charger used as Charger 1.
+      equalizer_id:
+        name: Equalizer ID
+        description: >-
+          Serial number of the Easee Equalizer that measures the
+          property.
   teslamate:
     name: TeslaMate vehicle evidence
     description: >-
@@ -333,6 +607,31 @@ configuration:
       home geofence name. namespace is its optional TeslaMate MQTT namespace.
       maxAgeMs limits evidence freshness. This feed does not grant authority
       to start charging or assign a vehicle without fresh connection evidence.
+    fields:
+      enabled:
+        name: Use TeslaMate
+        description: >-
+          Read vehicle information that TeslaMate publishes to the
+          MQTT broker.
+      carId:
+        name: Car number
+        description: >-
+          Number of the vehicle in TeslaMate (default 1).
+      homeGeofence:
+        name: Home geofence name
+        description: >-
+          Name of the home geofence exactly as in TeslaMate (default
+          Home).
+      namespace:
+        name: MQTT namespace
+        description: >-
+          Optional namespace set in TeslaMate. Leave empty if none is
+          set.
+      maxAgeMs:
+        name: Maximum age of information (ms)
+        description: >-
+          Older vehicle information is not used (default 180000,
+          three minutes).
   tuya:
     name: Caravan dehumidifier connection
     description: >-
@@ -341,6 +640,20 @@ configuration:
       three empty to disable the connection. In a pair, enter them on both
       computers. Only the master connects. The local key changes when the
       appliance is paired again in the Tuya app.
+    fields:
+      address:
+        name: IP address
+        description: >-
+          Fixed local address of the dehumidifier.
+      device_id:
+        name: Device ID
+        description: >-
+          Device ID from the Tuya platform.
+      local_key:
+        name: Local key
+        description: >-
+          Local key from the Tuya platform. It changes when the
+          appliance is paired again.
   equipment:
     name: Equipment inventory and MQTT connections
     description: >-
@@ -357,6 +670,15 @@ configuration:
           signal/readings and MQTT paths for its actual payload. Explicit
           control flags describe wiring and capabilities. Caravan automatic
           power and its thresholds are independent dashboard choices.
+      poll_seconds:
+        name: Status check interval (seconds)
+        description: >-
+          How often device states are requested (default 30).
+      max_age_seconds:
+        name: Maximum age of a device report (seconds)
+        description: >-
+          A device without a newer report counts as unavailable
+          (default 120).
   acquisition:
     name: Provider acquisition intervals
     description: >-
@@ -366,6 +688,42 @@ configuration:
       freshness. electricity_source_max_age_seconds limits held power
       estimates; electricity_max_gap_seconds limits integration across gaps;
       electricity_telemetry_max_age_seconds limits electrical telemetry age.
+    fields:
+      easee_poll_seconds:
+        name: Easee interval (seconds)
+        description: >-
+          Time between Easee readings (default 15).
+      outdoor_poll_minutes:
+        name: Outdoor temperature interval (minutes)
+        description: >-
+          Time between outdoor weather readings (default 5).
+      weather_poll_minutes:
+        name: Forecast interval (minutes)
+        description: >-
+          Time between weather forecast updates (default 30).
+      market_poll_minutes:
+        name: Price interval (minutes)
+        description: >-
+          Time between electricity price updates (default 60).
+      market_retry_minutes:
+        name: Price retry interval (minutes)
+        description: >-
+          Time between attempts while the next day’s prices are
+          missing (default 15).
+      electricity_source_max_age_seconds:
+        name: Longest held power estimate (seconds)
+        description: >-
+          How long a power estimate stays in use without a new
+          reading (default 300).
+      electricity_max_gap_seconds:
+        name: Longest measurement gap (seconds)
+        description: >-
+          Energy is not calculated across longer gaps between
+          readings (default 60).
+      electricity_telemetry_max_age_seconds:
+        name: Maximum age of electrical readings (seconds)
+        description: >-
+          Older electrical readings are not used (default 1020).
   charts:
     name: Chart memory
     description: >-
@@ -376,8 +734,8 @@ configuration:
         name: Recent days in memory
         description: >-
           Zero disables the resident window; 1–14 keeps those recent days plus
-          today's data. Default 7. Apply configuration to change without restarting
-          the application. Older dates remain available from the database.
+          today's data. Default 7. Apply the reviewed configuration to change it
+          without restarting the application. Older dates remain available from the database.
       cache_memory_mib:
         name: Estimated chart cache budget in MiB
         description: >-
@@ -402,12 +760,18 @@ configuration:
           Restart after applying a change; existing files are not moved.
           Browser downloads save separately.
       full_verification_interval_hours:
-        name: Full verification interval in hours
+        name: Full database check interval (hours)
         description: >-
           Optional background integrity and full content check. Zero disables
-          scheduled checks. Full verification reads all database history in a
+          scheduled checks. A full database check reads all database history in a
           separate worker while recording continues. Each run checks one fixed
           transaction checkpoint; normal mirroring does not wait for it.
+      annual_budget_gb:
+        name: Yearly database growth target (GB)
+        description: >-
+          The recorder adjusts its measurement detail toward this
+          growth (default 10). It is a target, not a limit, and
+          nothing is deleted.
   pair:
     name: Paired computers with manual takeover
     description: >-
@@ -472,6 +836,46 @@ configuration:
           Set to an empty string in Home Assistant to use the bundled helper
           directly. Standalone Linux uses /run/st-mq-vip/socket. Omitting this
           field from an import does not clear an already saved Ubuntu path.
+      pair_id:
+        name: Pair name
+        description: >-
+          The same private name on both computers.
+      token:
+        name: Pairing token
+        description: >-
+          The same private secret on both computers.
+      port:
+        name: Peer port
+        description: >-
+          TCP port for the connection between the computers (default
+          1244).
+      interval_seconds:
+        name: Synchronization interval (seconds)
+        description: >-
+          Time between database synchronizations (default 60).
+      timeout_seconds:
+        name: Synchronization time limit (seconds)
+        description: >-
+          Longest time for one synchronization (default 3600).
+      stale_seconds:
+        name: Out-of-date limit (seconds)
+        description: >-
+          A snapshot older than this is shown as out of date (default
+          180).
+      vip_prefix:
+        name: Virtual IP prefix length
+        description: >-
+          Network prefix length of the shared address (default 24).
+      vip_helper:
+        name: Virtual IP helper path
+        description: >-
+          Program that sets the shared address. Keep the default in
+          Home Assistant.
+      mqtt_tls_port:
+        name: MQTT TLS port
+        description: >-
+          Optional port of the local broker’s TLS listener that the
+          shared address also serves.
   mirror:
     name: Database mirroring over SSH
     description: >-
@@ -488,3 +892,50 @@ configuration:
           Leave empty to use mirror inside the database directory, normally
           /config/st-mq/mirror in Home Assistant. stale_seconds marks old
           snapshots stale; interval_seconds and timeout_seconds apply to the master.
+      role:
+        name: Role
+        description: >-
+          master sends the database; slave receives and shows it.
+      ssh_host:
+        name: SSH host
+        description: >-
+          SSH name of the slave computer. Needed on the master.
+      ssh_config:
+        name: SSH configuration file
+        description: >-
+          Optional absolute path. Leave empty to use the normal SSH
+          configuration.
+      remote_directory:
+        name: Mirror directory on the slave
+        description: >-
+          Absolute path that matches the slave’s local mirror
+          directory. Needed on the master.
+      receiver_path:
+        name: Receiver program on the slave
+        description: >-
+          Absolute path of replica-receiver.js. Needed on the master.
+      node_path:
+        name: Node.js on the slave
+        description: >-
+          Command or absolute path (default node).
+      rsync_path:
+        name: sqlite3_rsync on the master
+        description: >-
+          Command or absolute path (default sqlite3_rsync).
+      remote_rsync_path:
+        name: sqlite3_rsync on the slave
+        description: >-
+          Command or absolute path (default sqlite3_rsync).
+      interval_seconds:
+        name: Mirroring interval (seconds)
+        description: >-
+          Time between database copies (default 60).
+      timeout_seconds:
+        name: Mirroring time limit (seconds)
+        description: >-
+          Longest time for one copy (default 3600).
+      stale_seconds:
+        name: Out-of-date limit (seconds)
+        description: >-
+          A snapshot older than this is shown as out of date (default
+          180).

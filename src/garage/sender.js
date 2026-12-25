@@ -22,7 +22,7 @@ export function garageSenderSettings(input = {}) {
 export function validateSenderProtectionSettings(input) {
   const expected = Object.keys(garageSettings().protection).sort().join(',');
   if (!object(input) || Object.keys(input).sort().join(',') !== expected)
-    throw new Error('Send the complete current frost-protection settings.');
+    throw new Error('Send the complete current freeze-protection settings.');
   return garageSettings({ protection: input }).protection;
 }
 function protectionState(value) {
@@ -98,22 +98,22 @@ export function createGarageSender({ settings: input = {}, protection = garageSe
   function expire(now) {
     if (!pending || now - pending.requestedAt < CONFIGURATION_TIMEOUT_MS) return;
     pending = null;
-    lastCommand = { ...lastCommand, status: 'uncertain', reason: 'Local frost-protection configuration readback timed out.' };
+    lastCommand = { ...lastCommand, status: 'uncertain', reason: 'The freeze-protection unit did not confirm the settings in time.' };
     onState(snapshot());
   }
   function writeReason() {
     return !enabled ? 'Garage control is disabled in configuration.'
-      : !canControl() ? 'This instance is read-only.'
-        : !publish || !settings.commandTopic ? 'The local frost-protection settings connection is unavailable.' : null;
+      : !canControl() ? 'This computer is read-only.'
+        : !publish || !settings.commandTopic ? 'The freeze-protection settings connection is unavailable.' : null;
   }
   function status(now = clock()) {
     expire(now);
     const available = fresh(now);
-    const configuration = !available ? { status: 'unknown', reason: 'Waiting for fresh local frost-protection unit status.' }
+    const configuration = !available ? { status: 'unknown', reason: 'Waiting for fresh freeze-protection unit status.' }
       : matching() ? { status: 'confirmed', reason: null }
-        : pending ? { status: 'pending', reason: 'Waiting for the local frost-protection unit to report the configured parameters.' }
+        : pending ? { status: 'pending', reason: 'Waiting for the freeze-protection unit to report the configured parameters.' }
           : { status: 'mismatch', reason: stoppedReason ?? writeReason()
-            ?? (attempts >= CONFIGURATION_ATTEMPTS ? 'The local unit has not confirmed the configured parameters. Apply configuration to retry.'
+            ?? (attempts >= CONFIGURATION_ATTEMPTS ? 'The local unit has not confirmed the configured parameters. Apply the reviewed configuration to retry.'
               : 'The local unit reports different parameters. Waiting to apply the loaded configuration.') };
     return { available, configuredSettings: structuredClone(configuredSettings), configuration: { ...configuration, attempts },
       observedAt: state?.observedAt ?? null, receivedAt: state?.receivedAt ?? null,
@@ -140,7 +140,7 @@ export function createGarageSender({ settings: input = {}, protection = garageSe
         || clock() - now >= CONFIGURATION_TIMEOUT_MS || monotonicClock() >= elapsedEnd
         || pending?.commandId !== command.commandId || state.deviceId !== deviceId
         || state.bootId !== command.bootId || state.challenge !== command.challenge || matching())
-        throw new Error('Local frost-protection configuration authority changed while waiting.');
+        throw new Error('Control of the freeze-protection settings changed while waiting.');
     };
     try { await publish(settings.commandTopic, JSON.stringify(command),
       { qos: 0, retain: false, noReplay: true, beforePublish, signal: cancellation.signal,
@@ -148,7 +148,7 @@ export function createGarageSender({ settings: input = {}, protection = garageSe
     catch {
       // A delayed publish failure cannot overwrite a newer command or readback.
       if (pending?.commandId !== command.commandId) return;
-      lastCommand = { ...lastCommand, status: 'uncertain', reason: 'Local frost-protection configuration delivery is unconfirmed.' };
+      lastCommand = { ...lastCommand, status: 'uncertain', reason: 'Delivery of the freeze-protection settings is unconfirmed.' };
       onState(snapshot());
     } finally { clearTimeout(timer); publications.delete(cancellation); cancellation.abort(); }
   }
@@ -176,7 +176,7 @@ export function createGarageSender({ settings: input = {}, protection = garageSe
       if (retiredBoots.size > 16) retiredBoots.delete(retiredBoots.values().next().value);
       if (pending) {
         pending = null;
-        lastCommand = { ...lastCommand, status: 'uncertain', reason: 'The local frost-protection unit restarted.' };
+        lastCommand = { ...lastCommand, status: 'uncertain', reason: 'The freeze-protection unit restarted.' };
       }
     }
     state = { deviceId: value.deviceId, bootId: value.bootId, sequence: value.sequence,
@@ -188,7 +188,7 @@ export function createGarageSender({ settings: input = {}, protection = garageSe
       lastCommand = { ...lastCommand, status: value.result.status, reason: value.result.reason ?? null };
       if (value.result.status !== 'applied') {
         pending = null;
-        stoppedReason = 'The local unit could not apply the configured parameters. Check its reported settings and apply configuration to retry.';
+        stoppedReason = 'The local unit could not apply the configured parameters. Check its reported settings and apply the reviewed configuration to retry.';
       }
     }
     if (!packet.retain) {

@@ -6,7 +6,7 @@ That repository owns firmware, installation, the versioned MQTT protocol and
 hardware qualification. This application owns circuit assignment, manual controls,
 pooled preheating, recording and durable restoration.
 
-**Home → Sensors & Equipment → Ground-floor circuits** shows current control
+**Home → Sensors & equipment → Ground-floor circuits** shows current control
 readiness, each circuit's reported GPIO output and individual timed controls.
 Its compact device label is **Quad switch · Sonoff**. Floor circuits precede
 hot-water circulation and tariff control in both Home and connection details.
@@ -113,7 +113,7 @@ learning and evidence. Local expiry still applies if the host disappears.
 
 ## Thermal model and control settings
 
-Preheating requests the captured normal ROOM setting plus either +2 °C or
+Preheat requests the captured normal ROOM setting plus either +2 °C or
 `controller.preheat_room_boost_c` (default **5 °C**), whichever the planner finds
 cheaper, never more than the configured increase and capped at the device's supported
 maximum. Renewals maintain that request without adding another increment. This is

@@ -132,11 +132,11 @@ test('voltage view preserves each saved phase estimate provenance through later 
     const tooltip = point => historyTooltipLabel({ dataset: { key, label: `Voltage estimate L${phase}`, unit: 'V' },
       parsed: { x: point.x, y: point.y }, raw: point });
     const before = tooltip(first), after = tooltip(later);
-    assert.match(before, /mixed sources; contributing sources: Charger 1 · OCPP, Charger 1 · Easee Cloud/);
+    assert.match(before, /mixed sources; contributing sources: Charger 1 · OCPP, Charger 1 · Easee cloud/);
     assert.match(before, /latest update from: Charger 1 · OCPP/);
     assert.doesNotMatch(before, /Equalizer/);
-    assert.match(after, /latest update from: Equalizer · Easee Cloud/);
-    assert.match(after, /Charger 1 · Easee Cloud/);
+    assert.match(after, /latest update from: Equalizer · Easee cloud/);
+    assert.match(after, /Charger 1 · Easee cloud/);
   }
 });
 

@@ -10,18 +10,18 @@ const actionNames = ['verify', 'pause', 'resume', 'cancel', 'discard'];
 const phaseLabels = { preparing: 'Preparing source history', validating: 'Validating saved progress',
   'checking-source': 'Checking the fixed source history',
   'checking-result': 'Checking final source and history',
-  replaying: 'Reconstructing the model', 'replaying-model': 'Reconstructing the model',
+  replaying: 'Reconstructing the model',
   comparing: 'Comparing the complete model and coefficient history', waiting: 'Waiting for source history' };
 const errorLabels = {
-  model_reconstruction_busy: 'A verification is active. Pause or cancel it before starting another.',
+  model_reconstruction_busy: 'A learning check is active. Pause or cancel it before starting another.',
   model_reconstruction_unavailable: 'A current learning history is unavailable. Wait for this computer to be ready.',
-  model_reconstruction_invalid: 'Temporary verification progress cannot be used. Stop the job and discard that temporary data before starting a new verification.',
+  model_reconstruction_invalid: 'Temporary check progress cannot be used. Stop the job and discard that temporary data before starting a new check.',
   model_reconstruction_storage_full: 'There is not enough disk space. Free space before resuming.',
-  model_reconstruction_source_changed: 'The source history changed and superseded this verification. Start a new check of the selected history.',
+  model_reconstruction_source_changed: 'The source history changed and superseded this check. Start a new check of the selected history.',
   model_reconstruction_source_changing: 'A source correction or history recovery is publishing. Wait for its selected history to be ready.',
   model_reconstruction_no_saved_model: 'No complete durable model checkpoint is available to compare. Wait for a successful model save, then verify again.',
   model_reconstruction_invalid_saved_model: 'The saved model checkpoint could not be validated. Preserve the learning history and investigate before trusting a comparison.',
-  model_reconstruction_mismatch: 'The reconstructed model or coefficient history differs from the saved data. Preserve the learning history and review the verification result.',
+  model_reconstruction_mismatch: 'The reconstructed model or coefficient history differs from the saved data. Preserve the learning history and review the check result.',
 };
 
 export function isModelReconstructionAction(value) {
@@ -93,32 +93,32 @@ export function reconstructionView(state, { formatTime = value => new Date(value
   const time = value => timestamp(value) ? formatTime(value) : 'Not known';
   const progress = backgroundProgress(job && { processed: job.processed, total: job.total, unit: 'entries' }, { startedAt: job?.startedAt, now });
   const active = state?.state === 'running', paused = state?.state === 'paused';
-  const summary = !state ? 'Compare the saved model with its recorded inputs' : active ? 'Verification running' : paused ? 'Verification paused'
-    : state.state === 'superseded' ? 'Verification superseded' : state.state === 'unavailable' ? 'Learning history unavailable'
-      : state.state === 'error' ? 'Verification needs attention' : result?.current === false ? 'Earlier verification result'
-        : result?.current === null ? 'Verification applicability unconfirmed'
-          : result?.state === 'matched' ? 'Last verification matched' : roundingOnly ? 'Minor numerical differences'
-            : result?.state === 'mismatch' ? 'Verification mismatch' : 'Optional full learning check';
-  const status = !state ? 'Open this section to load verification status.'
-    : active || paused ? `Saved model verification ${paused ? 'is paused' : 'is running'}. ${phaseLabels[job?.phase] ?? 'Processing learning history'}. Reconstructing the complete model and all four coefficient histories. You can leave this page.`
-      : state.state === 'superseded' ? 'A source-history change superseded this verification. Start a new check of the selected history; the earlier run cannot resume.'
+  const summary = !state ? 'Compare the saved model with its recorded inputs' : active ? 'Learning check running' : paused ? 'Learning check paused'
+    : state.state === 'superseded' ? 'Learning check superseded' : state.state === 'unavailable' ? 'Learning history unavailable'
+      : state.state === 'error' ? 'Learning check needs attention' : result?.current === false ? 'Earlier learning check result'
+        : result?.current === null ? 'It is not confirmed that the last learning check still applies'
+          : result?.state === 'matched' ? 'Last learning check matched' : roundingOnly ? 'Minor numerical differences'
+            : result?.state === 'mismatch' ? 'Learning check mismatch' : 'Optional learning check';
+  const status = !state ? 'Open this section to load the check status.'
+    : active || paused ? `Learning check ${paused ? 'is paused' : 'is running'}. ${phaseLabels[job?.phase] ?? 'Processing learning history'}. Reconstructing the complete model and all four coefficient histories. You can leave this page.`
+      : state.state === 'superseded' ? 'A source-history change superseded this check. Start a new check of the selected history; the earlier run cannot resume.'
         : state.state === 'unavailable' ? 'Learning history is not available on this computer yet.'
-          : state.state === 'error' ? errorLabels[state.error] ?? 'Verification did not complete. Its cause was not identified. Source history and the controlling model are unchanged.'
+          : state.state === 'error' ? errorLabels[state.error] ?? 'The check did not complete. Its cause was not identified. Source history and the controlling model are unchanged.'
             : result ? `${summary}. Completed ${time(result.completedAt)}.`
               : 'No completed check is recorded. Start a check when you want to compare the saved model with its recorded learning inputs.';
   const targetAt = job ? job.targetAt : result?.checkedAt, journalId = job ? job.journalId : result?.journalId;
   const boundary = timestamp(targetAt) || count(journalId)
     ? `Saved model through ${time(targetAt)} · learning entry ${count(journalId) ? journalId : 'not known'}. Newer learning is outside this check.`
-    : 'A new verification will identify one fixed durable saved-model boundary. It may lag the live model.';
+    : 'A new check will use one fixed durable saved-model boundary. It may lag the live model.';
   const snapshot = timestamp(state?.source?.snapshotAt)
     ? `${state.source.role === 'slave' ? 'Slave snapshot' : 'Local source'}: ${time(state.source.snapshotAt)} · ${state.source.snapshotAt > now ? 'ahead of browser clock' : `${duration(now - state.source.snapshotAt)} old`}. This is separate from the checked learning boundary.`
     : 'The age of this computer’s source snapshot is not known. This is separate from the checked learning boundary.';
   const storage = Number.isFinite(state?.storage?.bytes) && state.storage.bytes >= 0
-    ? `${storageBytes(state.storage.bytes)} of disposable verification progress and results on this computer. These files can be discarded after the worker stops.`
-    : 'Temporary verification size has not been measured.';
+    ? `${storageBytes(state.storage.bytes)} of temporary check progress and results on this computer. These files can be discarded after the worker stops.`
+    : 'Size of the temporary check data has not been measured.';
   const comparison = value => value === true ? 'matched' : value === false ? 'differed' : 'not established';
   const modelComparison = stream => roundingConsistent(stream) ? 'minor numerical differences consistent with rounding' : comparison(stream?.modelMatched);
-  let verification = !result ? 'No completed model verification is recorded.'
+  let verification = !result ? 'No completed learning check is recorded.'
     : `Completed ${time(result.completedAt)} at learning entry ${count(result.journalId) ? result.journalId : 'not known'}, through ${time(result.checkedAt)}. Complete model: ${modelRounding ? 'minor numerical differences consistent with rounding' : comparison(result.modelMatched)}. All four coefficient histories: ${roundingOnly ? 'matched exactly' : comparison(result.historyMatched)}. ${modelRounding ? 'Exact full-model comparison: mismatch.' : `${result.state === 'mismatch' ? 'Preserve the learning history and investigate the mismatch. ' : ''}This checks reproducibility, not physical accuracy; no source data or controlling model was repaired.`}`;
   if (result?.current === false) verification = `Result for an earlier source interpretation. ${verification} This does not verify the currently selected history.`;
   else if (result?.current === null) verification = `Applicability to the selected history is unconfirmed because the transaction proof is no longer retained. ${verification}`;

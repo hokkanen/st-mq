@@ -434,14 +434,14 @@ try {
     'Device inspection, documentation and setup navigation do not send charger commands');
   await send('Emulation.setDeviceMetricsOverride', {width:320, height:1000, deviceScaleFactor:1, mobile:false});
   const batteryHelp = '[data-bmw-battery-percentage] .status-detail-trigger';
-  assert.equal(await evaluate("document.querySelector('[data-bmw-battery-percentage]').parentElement.querySelector('small').textContent"), 'Automatic current charge');
+  assert.equal(await evaluate("document.querySelector('[data-bmw-battery-percentage]').parentElement.querySelector('small').textContent"), 'Automatic starting charge');
   await evaluate(`document.querySelector(${JSON.stringify(batteryHelp)}).scrollIntoView({block:'center'})`);
   await pause(80);
   await evaluate(`document.querySelector(${JSON.stringify(batteryHelp)}).focus({preventScroll:true})`);
   assert.equal(await evaluate(`document.activeElement === document.querySelector(${JSON.stringify(batteryHelp)})`), true, 'Battery label receives keyboard focus');
   await keyPress('Enter');
   await until("!document.getElementById('status-detail-popover').hidden");
-  assert.equal(await evaluate("document.getElementById('status-detail-heading').textContent"), 'BMW battery percentage');
+  assert.equal(await evaluate("document.getElementById('status-detail-heading').textContent"), 'BMW battery level');
   assert.match(await evaluate("document.querySelector('.status-detail-body').textContent"), /HV State Of Charge.*EV State Of Charge.*own update time.*Predicted state of charge/);
   await fits('#status-detail-popover');
   await poll();
@@ -933,7 +933,7 @@ try {
   await evaluate('chargingFixture.readOnly = true'); await poll();
   assert.equal(await evaluate("document.querySelector('[data-test-confirm]').disabled && document.querySelector('[data-test-cancel]').disabled"), true,
     'Read-only status disables guided assessment mutations');
-  assert.match(await evaluate("document.querySelector('[data-test-message]').textContent"), /live controller/);
+  assert.match(await evaluate("document.querySelector('[data-test-message]').textContent"), /master computer/);
   await keyPress('Escape'); await click('#charging-setup-bmw-test');
   await click('[data-test-new]');
   assert.equal(await evaluate("document.querySelector('[data-test-preview]').disabled && document.querySelector('[data-test-arm]').disabled"), true);

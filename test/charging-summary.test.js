@@ -198,7 +198,7 @@ test('confirmed controller-held and native pauses share activity and completion 
     { ...held.control, pending: { stage: 'dispatched' } },
     { ...held.control, phase: 'active' },
     { ...held.control, nativeExpiry: true },
-  ]) assert.equal(chargerDisplay({ ...held, control }, { now }).state, 'Pause unconfirmed');
+  ]) assert.equal(chargerDisplay({ ...held, control }, { now }).state, 'Pause requested');
 });
 
 test('manual resumption remains daily information while disconnected and OFF is explicit', () => {

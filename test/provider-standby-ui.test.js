@@ -16,7 +16,7 @@ test('standby rows distinguish last-checked availability, expected reading age, 
   assert.equal(rows[0].state, 'Usable at last check'); assert.equal(rows[0].attention, false);
   assert.match(rows[0].evidence, /09:18.*42 min/);
   assert.match(rows[0].detail, /past check does not establish availability now/);
-  assert.equal(rows[1].state, 'Partial coverage'); assert.equal(rows[1].attention, true);
+  assert.equal(rows[1].state, 'Partly available'); assert.equal(rows[1].attention, true);
   assert.match(rows[1].detail, /Solar radiation at last check: unavailable/);
   assert.equal(rows[2].state, 'Check failed'); assert(!rows[2].detail.includes('synthetic-private-body'));
   providers.outdoor.standby.nextAttemptAt = now - 2 * 60_000;
@@ -27,11 +27,11 @@ test('standby rows distinguish last-checked availability, expected reading age, 
   assert.equal(standbyCheckRows(providers, ['outdoor'], options)[0].state, 'Not checked yet', 'future clocks cannot establish success');
 });
 
-test('a provider in normal use is labelled in use, including solar supplementation, with its check evidence retained', () => {
+test('a provider in normal use is shown as Using backup, including solar supplementation, with its check evidence retained', () => {
   const providers = { outdoor: { source: 'openmeteo', standby: standby() },
     weather: { source: 'fmi', acquisition: { solarSource: 'openmeteo' }, standby: standby() } };
   for (const row of standbyCheckRows(providers, ['outdoor', 'weather'], options)) {
-    assert.equal(row.state, 'In use'); assert.equal(row.attention, false); assert.match(row.detail, /Ordinary acquisition/);
+    assert.equal(row.state, 'Using backup'); assert.equal(row.attention, false); assert.match(row.detail, /Ordinary acquisition/);
   }
 });
 
@@ -40,7 +40,7 @@ test('a selected backup retains failed and partial check outcomes instead of cla
     weather: { source: 'fmi', acquisition: { solarSource: 'openmeteo' }, standby: standby({ status: 'partial' }) },
     market: { source: 'elering', standby: standby({ source: 'elering', status: 'error' }) } };
   const rows = standbyCheckRows(providers, ['outdoor', 'weather', 'market'], options);
-  assert.deepEqual(rows.map(row => row.state), ['Check failed', 'Partial coverage', 'Check failed']);
+  assert.deepEqual(rows.map(row => row.state), ['Check failed', 'Partly available', 'Check failed']);
   assert(rows.every(row => row.attention));
   assert(rows.every(row => row.detail.includes('selected for the current feed')));
   assert(rows.every(row => !row.detail.includes('is contributing')));

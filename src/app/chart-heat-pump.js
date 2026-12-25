@@ -248,7 +248,7 @@ export function addHistoricalHeatPump({ store, range, now, input, envelope, timi
           auxiliaryAssumed: false, auxiliaryUnknown: false });
     }
   }
-  return { intervals, coveredMs, basis: 'Recorded compressor activity and auxiliary output with dated nominal power assumptions and any dated AUX stage corrections',
+  return { intervals, coveredMs, basis: 'Recorded compressor activity and electric-heater output with dated nominal power assumptions and any dated electric-heater stage corrections',
     configuration: HEAT_PUMP_CONFIG_EVENT, corrections: HEAT_PUMP_POWER_CORRECTION_EVENT, maxSourceAgeMs: AGE,
     gaps: 'Missing, stale or unverified equipment data, or missing dated power assumptions; no model fallback' };
 }

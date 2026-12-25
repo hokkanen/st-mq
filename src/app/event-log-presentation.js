@@ -7,7 +7,7 @@ const number = value => Number.isFinite(value) ? numberFormat.format(value) : nu
 const reading = (value, unit) => number(value) === null ? null : `${number(value)}${unit ? ` ${unit}` : ''}`;
 const detail = (label, value) => value === null || value === undefined ? [] : [{ label, value: String(value) }];
 const lookup = (map, value) => typeof value === 'string' && Object.hasOwn(map, value) ? map[value] : undefined;
-const phase = value => lookup({ normal: 'Normal heating', preheat: 'Preheating', reduction: 'Reduced heating', recovery: 'Recovery heating', circulation: 'Hot-water circulation' }, value) ?? 'Heating';
+const phase = value => lookup({ normal: 'Normal heating', preheat: 'Preheat', reduction: 'Reduced heating', recovery: 'Recovery heating', circulation: 'Hot-water circulation' }, value) ?? 'Heating';
 const H66_REGISTER_LABELS = { '0203': 'ROOM temperature', '0208': 'Hot-water stop temperature', '0212': 'Hot-water start temperature', '2201': 'Operating mode' };
 const register = value => lookup(H66_REGISTER_LABELS, value) ?? 'Native setting';
 const reason = value => lookup({ 'automatic-control-disabled': 'Automatic heating control was unavailable.', 'restart-with-automation-disabled': 'Restoration was checked after restart while automatic heating control was unavailable.',
@@ -24,18 +24,18 @@ const reason = value => lookup({ 'automatic-control-disabled': 'Automatic heatin
   'trial-cost-estimate-unavailable': 'The complete learning-trial cost estimate became unavailable.',
   'no-useful-space-heating-window': 'No useful space-heating trial window fit the current heating demand.',
   'trial-comfort-or-forecast-limited': 'No trial fit the current comfort and forecast limits.',
-  'trial-incremental-cost-exceeds-allowance': 'The incremental trial cost exposure exceeded its allowance.',
+  'trial-incremental-cost-exceeds-allowance': 'The extra cost of the trial exceeded its allowance.',
   'daily-learning-trial-target-reached': 'Today\u2019s automatic learning trial limit was reached.',
   'learning-trial-needs-normal-hour': 'Another automatic learning trial requires one continuous observed Normal hour after the preceding cycle.',
-  'hard-comfort-limit': 'The occupied comfort protection limit was reached.', 'indoor-comfort-limit': 'The indoor average reached its permitted comfort limit.',
+  'hard-comfort-limit': 'The indoor temperature protection limit was reached.', 'indoor-comfort-limit': 'The indoor average reached its permitted comfort limit.',
   'heat-pump-alarm': 'The heat pump reported an alarm.', 'native-mode-not-space-heating': 'The native mode did not permit space heating.',
-  'complete-cycle-in-progress': 'The complete heating cycle was still in progress.', 'preheat-readback-unavailable': 'Preheat device readback was unavailable.',
+  'complete-cycle-in-progress': 'The complete heating cycle was still in progress.', 'preheat-readback-unavailable': 'The device did not report the preheat state.',
   'control-or-forecast-coverage-lost': 'Required control or forecast coverage was lost.', 'predicted-comfort-limit': 'The continued cycle was predicted to cross a comfort limit.',
-  'trial-exposure-now-exceeds-allowance': 'The learning trial would exceed its cost allowance.', 'recovery-cost-now-favours-ending': 'The current recovery assessment favoured ending the cycle.',
+  'trial-exposure-now-exceeds-allowance': 'The learning trial would exceed its trial allowance.', 'recovery-cost-now-favours-ending': 'The current recovery assessment favored ending the cycle.',
   'accepted-cycle-scheduled': 'The accepted heating schedule remains in force.',
   'continuing-with-retained-estimates': 'The accepted schedule continues using retained estimates; unavailable feeds do not create fresh evidence.',
   'continuing-during-model-rebuild': 'The accepted schedule continued while model reconstruction was pending.',
-  'delivered-heat-upper-limit': 'Heat already delivered was predicted to exceed the upper limit after stopping preheat. Reduction was retained.',
+  'delivered-heat-upper-limit': 'Heat already delivered was predicted to exceed the upper limit after stopping preheat. Reduced heating was retained.',
   'delivered-cooling-lower-limit': 'The current thermal state required ending reduction to protect the lower comfort limit.',
   'configured-preheat-limit-reached': 'The configured cumulative preheat duration was reached; reduction was retained.',
   'configured-reduction-limit-changed': 'The permitted remaining reduction was shortened to the changed configured limit.',
@@ -45,7 +45,7 @@ const reason = value => lookup({ 'automatic-control-disabled': 'Automatic heatin
   'better-timing-found': 'Current prices and conditions support a better timing for the planned cycle.',
   'planned-cycle-withdrawn': 'Current prices and conditions no longer support the planned cycle. Normal heating continues.',
   'ending-cycle-costs-less': 'Complete comparisons over at least 15 minutes found ending treatment cheaper, including restoration and recovery.',
-  'awaiting-normal-temperature-reference': 'The normal occupied temperature reference was not established.',
+  'awaiting-normal-temperature-reference': 'The Normal reference was not established.',
   'awaiting-fireplace-response-evidence': 'The model was waiting for firewood response evidence.',
   'missing-or-incomplete-price-weather-horizon': 'The price or weather horizon was incomplete.', 'awaiting-tariff-response-evidence': 'The model was learning the heat-pump response to tariff control.',
   'normal-operation-preferred': 'Continuous normal operation was preferred.', 'continuous-normal-preferred': 'Continuous normal operation was preferred.',
@@ -64,12 +64,12 @@ const DEFINITIONS = {
   'checkpoint-rebuild': ['home', 'Learning checkpoint rebuilt', 'A replaceable learning checkpoint was reconstructed from retained inputs.'],
   'equipment-response-reset': ['home', 'Native ROOM setting changed', 'An earlier software version recorded this native ROOM change as a response-evidence boundary. Current learning keeps all learned response evidence across settings changes.'],
   'restoration-pending': ['home', 'Heating restoration was unconfirmed', 'Restoration was pending at this time. This historical event does not establish its current state.', { severity: 'warning', evidence: 'Recorded restoration obligation' }],
-  'control-execution-failed': ['home', 'Heating command was unconfirmed', 'The command or native readback could not be established. Check current restoration status.', { severity: 'error', evidence: 'Recorded command failure' }],
+  'control-execution-failed': ['home', 'Heating command was unconfirmed', 'The command or the reported state could not be established. Check current restoration status.', { severity: 'error', evidence: 'Recorded command failure' }],
   'heating-test-requested': ['home', 'Heating action requested', 'A heating action was requested.', { evidence: 'Saved request' }],
   'heating-test-sent': ['home', 'Heating action dispatched', 'A heating action was dispatched. Dispatch alone does not establish a physical outcome.', { evidence: 'Command dispatch' }],
   'heating-test-failed': ['home', 'Heating action failed', 'The requested heating action could not be confirmed.', { severity: 'error', evidence: 'Recorded command failure' }],
-  'h66-settings-confirmed': ['home', 'Heat-pump settings confirmed', 'The heat-pump controller reported the requested native settings.', { evidence: 'Device readback' }],
-  'h66-native-setting-confirmed': ['home', 'Heat-pump setting confirmed', 'The heat-pump controller reported the requested native value.', { evidence: 'Device readback' }],
+  'h66-settings-confirmed': ['home', 'Heat-pump settings confirmed', 'The heat-pump controller reported the requested native settings.', { evidence: 'Reported by the device' }],
+  'h66-native-setting-confirmed': ['home', 'Heat-pump setting confirmed', 'The heat-pump controller reported the requested native value.', { evidence: 'Reported by the device' }],
   'h66-late-write-restored': ['home', 'Delayed heat-pump write restored', 'An earlier controller write reached the heat pump after its confirmation deadline. It is not a native change; the setting returns to its native value.', { severity: 'warning', evidence: 'Native report after recorded dispatch' }],
   'h66-external-setting-preserved': ['home', 'Native heat-pump setting preserved', 'A separately observed native setting was preserved. Its actor is not established by this event.', { evidence: 'Native setting observation' }],
   'cycle-started': ['home', 'Heating cycle started', 'A planned heating cycle began. Its final outcome is assessed separately.', { evidence: 'Recorded controller cycle' }],
@@ -79,10 +79,10 @@ const DEFINITIONS = {
   'heating-stop-pending': ['home', 'Cheaper stop awaiting confirmation', 'A complete comparison found ending treatment cheaper. The cycle continues unchanged unless later comparisons, at least 15 minutes after this one, still agree.', { important: false, evidence: 'Controller comparison' }],
   'heating-stop-withdrawn': ['home', 'Cheaper stop not confirmed', 'A later comparison found continuing the cycle at least as cheap, so the cycle continues as planned.', { important: false, evidence: 'Controller comparison' }],
   'heating-plan-adjusted': ['home', 'Heating schedule adjusted', 'The controller revised the remaining schedule; the original plan and recorded execution remain separate.', { evidence: 'Controller comparison' }],
-  'heating-scenario-approved': ['home', 'One-cycle heating scenario approved', 'A bounded heating scenario was approved. Approval is separate from execution.', { evidence: 'Saved instruction' }],
-  'heating-scenario-cancelled': ['home', 'Heating scenario cancelled', 'The one-cycle scenario was cancelled.'],
-  'heating-scenario-expired': ['home', 'Heating scenario expired', 'The one-cycle scenario reached its scope deadline.'],
-  'heating-scenario-completed': ['home', 'Heating scenario ended', 'The one-cycle scenario ended.'],
+  'heating-scenario-approved': ['home', 'Heating cycle approved', 'One heating cycle was approved. Approval is separate from execution.', { evidence: 'Saved instruction' }],
+  'heating-scenario-cancelled': ['home', 'Approved cycle cancelled', 'The approved heating cycle was cancelled.'],
+  'heating-scenario-expired': ['home', 'Approved cycle expired', 'The approved heating cycle reached its end time.'],
+  'heating-scenario-completed': ['home', 'Approved cycle ended', 'The approved heating cycle ended.'],
   'garage-intent': ['garage', 'Garage heating selection recorded', 'A durable Garage heating selection was recorded. It is not a new native observation.', { important: false, evidence: 'Saved instruction' }],
   'garage-mode-changed': ['garage', 'Garage heating selection changed', 'The Garage heating selection changed.', { evidence: 'Saved instruction and command receipt' }],
   'garage-native-setting-requested': ['garage', 'Garage setting requested', 'A native Garage setting change was requested.', { evidence: 'Recorded command receipt' }],
@@ -96,7 +96,7 @@ const DEFINITIONS = {
   'history-recovery-reverted': ['system', 'Recovered history contribution excluded', 'A recovered contribution was excluded from the selected history. Original source records remain retained.'],
   'history-recovery-restored': ['system', 'Recovered history contribution restored', 'A recovered contribution returned to the selected history.'],
   'heat-pump-power-config': ['home', 'Heat-pump power assumptions recorded', 'Dated nominal power assumptions were recorded for historical interpretation.', { important: false, evidence: 'Configured assumptions' }],
-  'heat-pump-power-correction': ['home', 'Auxiliary heater power corrected', 'A dated correction replaced the AUX stage power assumed for a past interval in charts and energy totals; recorded values are unchanged.', { evidence: 'Owner correction' }],
+  'heat-pump-power-correction': ['home', 'Electric heater power corrected', 'A dated correction replaced the electric-heater stage power assumed for a past interval in charts and energy totals; recorded values are unchanged.', { evidence: 'Owner correction' }],
   'simulated-command-readback': ['home', 'Simulated command outcome', 'The simulation produced a command outcome. This is not device evidence.', { important: false, evidence: 'Simulation' }],
 };
 for (const [type, area, subject] of [
@@ -124,7 +124,7 @@ export function presentGeneral(type, payload) {
     if (typeof p.reportId === 'string' && /^[a-f0-9]{64}$/.test(p.reportId))
       out.related = { kind: 'charging-report', chargerId: 'charger2', reportId: p.reportId };
   }
-  if (type === 'decision') out = fixed('home', `${phase(p.phase)} assessed`, 'A routine controller decision was recorded. It is not independent device readback.', { important: false, evidence: 'Controller decision' });
+  if (type === 'decision') out = fixed('home', `${phase(p.phase)} assessed`, 'A routine controller decision was recorded. It is not a device report.', { important: false, evidence: 'Controller decision' });
   if (type === 'heating-phase-changed') {
     out = fixed('home', p.previousPhase === null ? `${phase(p.phase)} first recorded` : `${phase(p.phase)} requested`,
       'The controller recorded its heating phase. This is separate from native confirmation and physical heat delivery.', { evidence: 'Recorded controller phase' });
@@ -136,14 +136,14 @@ export function presentGeneral(type, payload) {
       'command-failed': 'The ROOM increase could not be confirmed; native restoration handles any written value.',
       'recovery-hold-ended': 'The recovery hold ended first.',
       'compressor-running': 'The compressor was already running.', 'native-fast-start': 'The supply shortfall already starts the compressor natively.',
-      'room-setting-maximum': 'ROOM is too close to its maximum.', 'aux-start-risk': 'The required increase could approach the AUX start threshold.',
+      'room-setting-maximum': 'ROOM is too close to its maximum.', 'aux-start-risk': 'The required increase could approach the the electric heater start threshold.',
       'native-hysteresis-unknown': 'The native start thresholds are not configured.', 'window-elapsed': 'No suitable moment occurred early in recovery.' };
     // The reader previews a type without a payload; that preview must admit the
     // important started rows, and each row is still filtered by its own outcome.
     out = p.outcome === 'started' || payload === undefined
-      ? fixed('home', 'Recovery start requested', 'ROOM was raised briefly so the compressor starts now instead of waiting for the native integral. It returns as soon as the compressor runs.', { evidence: 'Device readback' })
+      ? fixed('home', 'Recovery start requested', 'ROOM was raised briefly so the compressor starts now instead of waiting for the native integral. It returns as soon as the compressor runs.', { evidence: 'Reported by the device' })
       : p.outcome === 'ended'
-        ? fixed('home', 'Recovery start ended', reasons[p.reason] ?? 'ROOM returned to normal.', { important: false, evidence: 'Device readback' })
+        ? fixed('home', 'Recovery start ended', reasons[p.reason] ?? 'ROOM returned to normal.', { important: false, evidence: 'Reported by the device' })
         : fixed('home', 'Recovery started without a ROOM increase', reasons[p.reason] ?? 'No ROOM increase was needed or possible.', { important: false, evidence: 'Controller decision' });
     out.details.push(...detail('ROOM increase', reading(p.roomBoostC, '°C')), ...detail('Supply shortfall before', reading(p.gapC, '°C')),
       ...detail('Expected shortfall', reading(p.expectedGapC, '°C')));
@@ -152,7 +152,7 @@ export function presentGeneral(type, payload) {
     out.details.push(...detail('Earliest confirmation', new Date(p.confirmAfter).toISOString()));
   if (type === 'heating-stop-withdrawn' && validTime(p.since))
     out.details.push(...detail('Cheaper stop first found', new Date(p.since).toISOString()));
-  if (type === 'heating-plan-adjusted') for (const [label, schedule] of [['Reduction before', p.previous], ['Reduction now', p.schedule]])
+  if (type === 'heating-plan-adjusted') for (const [label, schedule] of [['Reduced heating before', p.previous], ['Reduced heating now', p.schedule]])
     if (['better-timing-found', 'planned-cycle-withdrawn', 'reduction-end-rescheduled'].includes(p.reason)
       && validTime(schedule?.reductionStart) && validTime(schedule?.reductionEnd))
       out.details.push(...detail(`${label}: start`, new Date(schedule.reductionStart).toISOString()), ...detail(`${label}: end`, new Date(schedule.reductionEnd).toISOString()));
@@ -167,13 +167,13 @@ export function presentGeneral(type, payload) {
   if (type === 'heating-automation-changed') out = fixed('home', p.enabled === true ? 'Automatic heating enabled' : p.enabled === false ? 'Automatic heating paused' : 'Heating permission recorded', 'A durable dashboard choice was recorded. Its current scope is shown on the dashboard.', { evidence: 'Saved instruction' });
   if (type === 'heating-pause-changed') { out = fixed('home', 'Heating Pause changed', 'The dashboard Pause scope was recorded.', { evidence: 'Saved instruction' }); out.details.push(...detail('Resume at', validTime(p.pause?.expiresAt) ? new Date(p.pause.expiresAt).toISOString() : p.pause?.expiresAt === null ? 'No scheduled end' : 'Not recorded')); }
   if (type === 'heating-pause-ended') out = fixed('home', 'Scheduled heating Pause ended', 'The saved Pause deadline resumed Automatic heating for the same equipment. This does not establish heat delivery.', { evidence: 'Saved instruction expiry' });
-  if (type === 'occupancy-changed') { out = fixed('home', p.occupancy?.mode === 'away' ? 'Away saved' : p.occupancy?.mode === 'occupied' ? 'Home saved' : 'Occupancy selection recorded', '', { evidence: 'Saved instruction' }); const at = typeof p.occupancy?.returnAt === 'string' ? Date.parse(p.occupancy.returnAt) : NaN; if (validTime(at)) out.details.push(...detail('Return at', new Date(at).toISOString())); }
-  if (type === 'occupancy-expired') out = fixed('home', 'Scheduled Away ended', 'The saved return time restored the occupied selection.', { evidence: 'Saved instruction expiry' });
+  if (type === 'occupancy-changed') { out = fixed('home', p.occupancy?.mode === 'away' ? 'Away saved' : p.occupancy?.mode === 'occupied' ? 'At home saved' : 'Occupancy selection recorded', '', { evidence: 'Saved instruction' }); const at = typeof p.occupancy?.returnAt === 'string' ? Date.parse(p.occupancy.returnAt) : NaN; if (validTime(at)) out.details.push(...detail('Return at', new Date(at).toISOString())); }
+  if (type === 'occupancy-expired') out = fixed('home', 'Scheduled Away ended', 'The saved return time restored the At home selection.', { evidence: 'Saved instruction expiry' });
   if (type === 'garage-mode-changed') { out.title = p.mode === 'away' ? 'Garage Away selected' : p.mode === 'normal' ? 'Garage Normal selected' : out.title; out.details.push(...detail('Requested target', reading(p.targetC, '°C'))); }
   if (type === 'garage-native-setting-requested' && typeof p.setting === 'string' && Object.hasOwn(GARAGE_NATIVE_SETTINGS, p.setting)) {
     const labels = { power: 'Power', mode: 'Operating mode', targetC: 'Temperature target', fan: 'Fan speed', vane: 'Vertical vane', wideVane: 'Horizontal vane' };
     const values = { on: 'On', off: 'Off', heat: 'Heating', cool: 'Cooling', auto: 'Automatic', dry: 'Dry', fan: 'Fan only', quiet: 'Quiet', swing: 'Swing',
-      'far-left': 'Far left', left: 'Left', center: 'Centre', right: 'Right', 'far-right': 'Far right', split: 'Split' };
+      'far-left': 'Far left', left: 'Left', center: 'Center', right: 'Right', 'far-right': 'Far right', split: 'Split' };
     const definition = GARAGE_NATIVE_SETTINGS[p.setting];
     const valid = definition.values ? definition.values.includes(p.value) : Number.isFinite(p.value) && p.value >= definition.min && p.value <= definition.max;
     out.title = `Garage · ${labels[p.setting]} requested`;
@@ -184,7 +184,7 @@ export function presentGeneral(type, payload) {
   if (type === 'heat-pump-power-correction') out.details.push(
     ...detail('From', validTime(p.from) ? new Date(p.from).toISOString() : null),
     ...detail('To', validTime(p.to) ? new Date(p.to).toISOString() : null),
-    ...detail('AUX stages', Array.isArray(p.auxStageKw) ? `${p.auxStageKw.join(' / ')} kW` : p.auxStageKw === null ? 'Nominal thirds of the rating' : null),
+    ...detail('the electric heater stages', Array.isArray(p.auxStageKw) ? `${p.auxStageKw.join(' / ')} kW` : p.auxStageKw === null ? 'Nominal thirds of the rating' : null),
     ...detail('Reason', typeof p.reason === 'string' ? p.reason : null));
   const h66Unit = ['0203', '0208', '0212'].includes(p.register) ? '°C' : '';
   if (type === 'h66-late-write-restored') out.details.push(...detail('Setting', p.register ? register(p.register) : null),
@@ -230,7 +230,7 @@ export function presentGeneral(type, payload) {
     const label = p.chargerId === 'charger1' ? 'Charger 1' : p.chargerId === 'charger2' ? 'Charger 2' : 'Charging';
     const actions = { automatic: p.enabled === true ? 'Automatic enabled' : p.enabled === false ? 'Automatic disabled' : 'Automatic preference recorded', priority: 'Shared priority changed', pause: 'Pause requested',
       'charge-now': 'Charge now requested', resume: 'Charge now ended', 'use-automatic': 'Use automatic requested',
-      'session-settings': 'Session planning values changed', 'extra-day': p.operation === 'cancel' ? 'Extra day cancelled' : p.operation === 'allow' ? 'Extra day allowed' : 'Extra-day instruction recorded' };
+      'session-settings': 'Session planning values changed', 'extra-day': p.operation === 'cancel' ? 'Extra day cancelled' : p.operation === 'allow' ? 'One extra day allowed' : 'Extra-day instruction recorded' };
     out = fixed('charging', `${label} · ${lookup(actions, p.action) ?? 'Instruction saved'}`, 'A dashboard instruction or planning choice was saved. Native confirmation and physical response remain separate.', { evidence: 'Saved instruction' });
     const scopes = { automatic: 'Equipment-bound preference; persists across unplugging and restart.', priority: 'Shared equipment-bound preference; persists across unplugging and restart.',
       pause: 'Current physical connection; until unplugging or a superseding instruction.', 'charge-now': 'Current physical connection; immediate charging requested subject to readiness and limits.',

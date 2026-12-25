@@ -122,7 +122,7 @@ try {
         reason: f.offline ? 'feedback-stale' : f.pending ? 'restoration-pending' : 'ready',
         manualReason: f.mode === 'automatic' ? 'automatic-treatment-active' : null, renewSeconds: 300, leaseSeconds: 900,
         topics: [{ role: 'Lease commands and fresh status requests', direction: 'publish', topic: 'cmnd/sonoff4chpro/LEASE' },
-          { role: 'GPIO output feedback and lease replies', direction: 'subscribe', topic: 'stat/sonoff4chpro/LEASE' },
+          { role: 'Floor output reports and timer replies', direction: 'subscribe', topic: 'stat/sonoff4chpro/LEASE' },
           { role: 'Native availability', direction: 'subscribe', topic: 'tele/sonoff4chpro/LWT' }],
         mqttStatus: { broker: 'primary', brokerConnected: !f.offline, subscriptionStatus: 'subscribed', lastLiveAt: f.reportAt },
         devices: [{ group: 'groundfloor', available: !f.offline, at: f.reportAt,
@@ -194,7 +194,7 @@ try {
   assert.equal(await evaluate(`document.querySelectorAll('${root} .floor-control-row').length`), 4);
   assert.equal(await evaluate(`document.querySelectorAll('${root} button[data-floor-action]').length`), 8);
   assert.match(await evaluate(`document.querySelector('${root}').textContent`), /15 minutes.*Living.*106 m.*Living.*62 m.*Storage.*38 m.*Storage.*80 m/s);
-  assert.match(await evaluate(`document.querySelector('${root} .floor-output-evidence').textContent`), /GPIO.*not measured/);
+  assert.match(await evaluate(`document.querySelector('${root} .floor-output-evidence').textContent`), /output.*not measured/);
   await evaluate(`floorFixture.commissioned = false; floorFixture.poll()`);
   await until(`document.getElementById('floor-preheat-state').textContent === 'Not commissioned'`);
   await assertAvailable();
@@ -251,7 +251,7 @@ try {
   assert.match(await evaluate(`document.querySelector('#equipment-connections [data-device-id="floor-override:groundfloor"]').textContent`), /stat\/sonoff4chpro\/LEASE.*cmnd\/sonoff4chpro\/LEASE/s);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('${mqtt} .equipment-topic-groups code')].map(node => node.textContent)`),
     ['stat/sonoff4chpro/LEASE', 'tele/sonoff4chpro/LWT', 'cmnd/sonoff4chpro/LEASE']);
-  assert.equal(await evaluate(`document.querySelector('${mqtt} .equipment-topic-groups').textContent.split('GPIO output feedback and lease replies').length - 1`), 1,
+  assert.equal(await evaluate(`document.querySelector('${mqtt} .equipment-topic-groups').textContent.split('Floor output reports and timer replies').length - 1`), 1,
     'The shared MQTT role is not duplicated across acquisition and controller routes');
   assert.doesNotMatch(await evaluate(`document.querySelector('${mqtt}').textContent`), /outputs report|outputs? reported|override off|override on|commissioned controller is ready|valve position|water flow|contact continuity|release pending/i,
     'MQTT diagnostics contain connectivity and routes, without a second output or operational status');
@@ -292,8 +292,8 @@ try {
   await evaluate(`floorFixture.offline = true; floorFixture.poll()`);
   await until(`document.querySelector('${on(1)}').disabled && document.getElementById('floor-preheat-state').textContent === 'Needs attention'`);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('${root} .floor-output-state')].map(n => n.textContent)`), ['Unknown', 'Unknown', 'Unknown', 'Unknown']);
-  assert.match(await evaluate(`document.querySelector('${root} [data-floor-channel="1"] .floor-channel-receipt').textContent`), /Release requested · GPIO confirmed/);
-  assert.match(await evaluate(`document.querySelector('${root} [data-floor-channel="2"] .floor-channel-receipt').textContent`), /Override requested · GPIO confirmed/);
+  assert.match(await evaluate(`document.querySelector('${root} [data-floor-channel="1"] .floor-channel-receipt').textContent`), /Release requested · output confirmed/);
+  assert.match(await evaluate(`document.querySelector('${root} [data-floor-channel="2"] .floor-channel-receipt').textContent`), /Override requested · output confirmed/);
   for (const width of [390, 1440]) {
     await send('Emulation.setDeviceMetricsOverride', { width, height: 1200, deviceScaleFactor: 1, mobile: false });
     await pause(80);
@@ -308,7 +308,7 @@ try {
     'Device state changes cannot replace installation guidance with live state');
   assert.equal(await evaluate(`document.querySelector('${mqtt} .equipment-connection-recent').textContent`), reportClock);
   await evaluate(`floorFixture.pending = false; floorFixture.mode = 'automatic'; floorFixture.mask = 15; floorFixture.poll()`);
-  await until(`document.getElementById('floor-preheat-state').textContent === 'Preheating'`);
+  await until(`document.getElementById('floor-preheat-state').textContent === 'Preheat active'`);
   assert.equal(await evaluate(`document.querySelectorAll('${root} button[data-floor-action]:not(:disabled)').length`), 0);
   assert.match(await evaluate(`document.querySelector('${root} .floor-control-scope').textContent`), /Select Normal/);
   await evaluate(`floorFixture.readOnly = true; floorFixture.poll()`);

@@ -1575,7 +1575,7 @@ commands. Synthetic cold/hot, negative-price, ROOM-response and Away-return
 cases exercise the planner's limits without contacting installed equipment.
 
 `test/home-learning-admission.test.js` verifies that estimated indoor values
-cannot become observed journal inputs, thermal fits or comfort references, and
+cannot become observed journal inputs, thermal fits or Normal references, and
 checks deterministic replay. `test/indoor-control.test.js` checks that the
 runtime heat reserve includes covered heating before a room goes missing and
 cannot advance across a source gap. These tests establish software behavior;

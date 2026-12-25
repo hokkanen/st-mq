@@ -201,7 +201,7 @@ Pause bypasses economic calculation waits and blocks identification Starts while
 preserving owed current restoration and uncertain native commands. Joint planning
 withdraws promised service for the paused request; actual load remains accounted
 for until native and physical evidence establish stopping. The UI distinguishes
-Pause requested, Paused until unplugging and Pause unconfirmed. Acknowledgement
+Pause requested, and Paused until unplugging. Acknowledgement
 alone proves neither stopping nor release. Returning to a waiting automatic plan
 must establish its restriction before removing the user hold.
 

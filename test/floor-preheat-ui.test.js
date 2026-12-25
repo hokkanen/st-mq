@@ -100,7 +100,7 @@ test('manual actions send a bounded scoped request and block duplicates while aw
   assert.match(actions.snapshot().message, /Channel 2/);
 });
 
-for (const [code, message] of [['FLOOR_UNCONFIRMED', /no confirming GPIO report/],
+for (const [code, message] of [['FLOOR_UNCONFIRMED', /no confirming output report/],
   ['FLOOR_ACTIVATION_TIMEOUT', /activation window expired.*1\.8-second/], ['FLOOR_STALE', /device, connection or control request changed/]])
 test(`manual failure messages preserve floor evidence without leaking transport errors: ${code}`, async () => {
   const actions = createEquipmentActions({ request: async () => { throw Object.assign(new Error('private-device-and-token'), { code }); } });
@@ -127,14 +127,14 @@ test('renewal failure receipts remain separate from readiness and expire without
 
 test('a confirmed manual receipt retains its historical meaning when output feedback expires', () => {
   const receipt = { at: now, enabled: true, status: 'confirmed', confirmed: true };
-  assert.match(floorReceiptText(receipt, now + 86399999), /Override requested · GPIO confirmed/);
+  assert.match(floorReceiptText(receipt, now + 86399999), /Override requested · output confirmed/);
   assert.equal(floorReceiptText(receipt, now + 86400000), '');
   assert.equal(floorReceiptText(receipt, now - 1), '');
-  assert.match(floorReceiptText({ ...receipt, enabled: false }, now), /Release requested · GPIO confirmed/);
+  assert.match(floorReceiptText({ ...receipt, enabled: false }, now), /Release requested · output confirmed/);
   const status = current();
   const channel = status.preheatValves.devices[0].channels[0]; channel.lastResult = receipt; channel.quality = ['floor-feedback-stale'];
   assert.equal(floorChannels(status)[0].stateLabel, 'Unknown');
-  assert.match(floorReceiptText(floorChannels(status)[0].lastResult, now), /GPIO confirmed/);
+  assert.match(floorReceiptText(floorChannels(status)[0].lastResult, now), /output confirmed/);
 });
 
 test('manual requests remain usable on a LAN HTTP browser without randomUUID', () => {
@@ -147,7 +147,7 @@ test('a replica preserves the recorded GPIO value while current outputs and auth
   status.preheatValves.devices[0].channels[0].output = true;
   const channel = floorChannels(status)[0];
   assert.equal(channel.stateLabel, 'Unknown'); assert.equal(channel.output, null);
-  assert.match(channel.detail, /Last recorded GPIO: on/);
+  assert.match(channel.detail, /Last recorded output: on/);
   assert.equal(floorManualAllowed(status, 1, true), false);
   status.preheatValves.restorationPending = true;
   assert.equal(floorPreheatView(status).label, 'Release pending');

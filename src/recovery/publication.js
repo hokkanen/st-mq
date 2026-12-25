@@ -19,9 +19,9 @@ export function publishRecovery(store, input, message, { operationToken, preview
   if (store.learningEpoch(input) !== message.sourceEpoch)
     throw unavailable('The selected model history changed during recovery');
   const revision = fireplaceLearningContext(store, input).fireplaceRevision;
-  if (revision !== message.fireplaceRevision) throw unavailable('Manual source history changed; check the other instance again');
+  if (revision !== message.fireplaceRevision) throw unavailable('Manual source history changed; check the other computer again');
   if (sensorRevision(store, input) !== message.sourceSensorRevision)
-    throw unavailable('Sensor correction history changed; check the other instance again');
+    throw unavailable('Sensor correction history changed; check the other computer again');
   if (journalHead(store, input) !== message.sourceHead) return null;
   const checkpoint = message.checkpoint;
   if (message.runId) {

@@ -231,7 +231,7 @@ execution. Missing preheat evidence does not prohibit a bounded preheat trial.
 Before the learned reference exists, a measured occupied Normal average can
 supply a separately labelled startup planning reference. Its scope includes the
 equipment and sensor configuration. It remains fixed during an intervention and
-does not train or replace the learned comfort reference. Configured comfort
+does not train or replace the learned Normal reference. Configured comfort
 limits apply from startup. Manual, Away and material fireplace periods cannot seed it.
 
 The normal indoor reference starts after one supported hour of occupied Normal
@@ -345,7 +345,7 @@ to the observed phase, including in the separate Normal counterfactual. Short
 water-temperature transitions after DHW cannot become an hour of asserted AUX
 demand. Conservative preheat stress checks and observed AUX remain independent.
 
-Preheating requests a **ROOM increase above the saved normal setting** of at most
+Preheat requests a **ROOM increase above the saved normal setting** of at most
 the configured increase, default **+5 °C** (`controller.preheat_room_boost_c`), and one
 pooled override across configured floor channels. The planner compares two
 increases: +2 °C and the configured maximum. The moderate step stores heat at a
@@ -546,9 +546,9 @@ idle supply estimate being 4 °C above the room reference. A recovery response
 learned from its own episodes already includes the wait and is not delayed again.
 
 A new cycle's conservative benefit must exceed the configured minimum saving,
-plus the temperature deviation, cycle start and duration penalties. The
-temperature deviation penalty defaults to 5 cents per °C²h and the other three to
-zero, independently of strategy; the temperature penalty measures extra hot/cold
+plus the temperature deviation, cycle start and duration penalties. The minimum
+saving defaults to 5 cents, the temperature deviation penalty to 5 cents per °C²h
+and the other two to zero, independently of strategy; the temperature penalty measures extra hot/cold
 °C²-hours of the weighted indoor average compared with Normal.
 These defaults are explicitly overridable through the monetary policy fields in
 [configuration](configuration.md#heating-strategies-and-limits), including zero;
@@ -997,7 +997,7 @@ intervals, preserve nulls and transitions, and do not rerun today's model on his
 ## H66 readbacks and commands
 
 In the dashboard, expand **Home** for **Heating control** and equipment details.
-Under **Sensors & Equipment**, the **Ground-source heat pump** overview contains
+Under **Sensors & equipment**, the **Ground-source heat pump** overview contains
 **Adjust heat-pump parameters**, followed by the **All heat-pump readings** fold.
 Readings are grouped into heating, ground loop, hot water, equipment states,
 settings and runtime counters. Each has a reported value and a short description;

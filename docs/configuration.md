@@ -95,7 +95,7 @@ No ordinary chart summaries or extra observations are persisted. Coefficient
 change history is recorded with committed learning in the main database and is
 not controlled by the chart RAM budget.
 
-Apply configuration through the existing settings workflow to resize, disable or
+Apply the reviewed configuration through the existing settings workflow to resize, disable or
 reenable the cache without restarting the application. Existing configuration
 application and device reconnection behavior is unchanged. Background warming
 reads short batches at the lowest storage priority; it may wait indefinitely for
@@ -425,7 +425,7 @@ Family can browse the operational dashboard and calculate read-only heating-plan
 comparisons. Family can record firewood, remove entries within 15 minutes, and
 use DHWR, Away/Pause, manual heating, Home Automatic/Paused, Garage Normal/Away,
 garage doors and everyday EV controls. These include viewing and refreshing **One extra day**
-comparisons, allowing one more day and canceling an active allowance. Every other
+comparisons, allowing one extra day and canceling an active allowance. Every other
 write, export and download requires admin. These permissions do not change
 equipment authority, restoration or freeze protection. The role is not configurable. Native pump
 parameters, equipment tests, heating-plan one-cycle approvals, pairing,
@@ -593,7 +593,7 @@ for individual timed controls, with `enabled` additionally permitting pooled
 Home preheat. Neither a configuration flag nor GPIO readback proves valve movement
 or water flow.
 
-**Home → Sensors & Equipment** provides administrator controls for each circuit.
+**Home → Sensors & equipment** provides administrator controls for each circuit.
 A manual treatment lasts at most 15 minutes; adding a circuit preserves the
 existing board deadline. Those commands never rewrite configuration or raise
 ROOM. Current readiness, output feedback and release obligations stay in Home.
@@ -680,7 +680,7 @@ For example, merge only these intentional choices into your configuration:
 }
 ```
 
-**Save for this session** cannot change these defaults. Its scope ends with the
+**Save for this connection** cannot change these defaults. Its scope ends with the
 physical connection; restart preserves only the same ongoing session. **Charge
 now** releases automatic scheduling for the current connection even with
 Automatic charging OFF. It can explicitly supersede the displayed external Stop
@@ -688,7 +688,7 @@ and supported native schedule; current ceilings, protection and device readiness
 remain binding. **Pause charging** is a durable current-connection dashboard
 instruction, not a configuration default. It clears Charge now and preserves
 Automatic until explicitly resumed or confirmed unplug ends its scope.
-Guided charging inputs are assessment-only assumptions. Battery percentage,
+Guided charging inputs are assessment-only assumptions. Battery level,
 vehicle target, capacity and schedules entered there never change these defaults,
 ordinary session overrides, production planning inputs or vehicle identification.
 Verifying a car target that differs from telemetry records an assessment-only
@@ -709,7 +709,7 @@ Garage reads the heat-pump controller’s confirmed real target separately from
 native 17°C. Normal/Away selection has no expiry. Local external-temperature
 activation needs fresh Bluetooth evidence; sensor failure has an explicit
 native 16°C fallback that preserves power. The sender’s independent frost
-rescue may select HEAT/ON. Home Heat control actions Normal, Reduction and
+rescue may select HEAT/ON. Home Heating control actions Normal, Reduced and
 Preheat retain their separate temporary behavior. The H66 assumptions
 `compressor_integral_a1`, `aux_integral_a2`, `compressor_hysteresis_c`,
 `aux_hysteresis_c` and `a2_basis` remain in configuration because the
@@ -771,7 +771,7 @@ not change saved automatic settings.
 Home's Heating strategy & comfort panel explains the effective policy and independent limits.
 Shared reduction ceilings default to 8 hours occupied and 24 hours away; explicit
 installation overrides retain their values. These are maxima, not requested
-durations. Without pump telemetry an additional default ceiling of 0.5 hours
+durations. Without fresh heat-pump settings, or when changing them is disabled, an additional default ceiling of 0.5 hours
 applies; the shorter of this ceiling and the occupied or away ceiling governs.
 Garage has no savings strategy or economic temperature changes.
 
@@ -1047,4 +1047,4 @@ changing a configuration profile does not silently overwrite fitted parameters.
 Native capability, automation permission, source freshness and restoration remain
 independent of the seed. Current observation, source-map and phase assumptions
 remain explicit. Initial thermal coefficients do not establish a learned occupied
-comfort reference or measured heat-pump COP.
+Normal reference or measured heat-pump COP.

@@ -45,7 +45,7 @@ The capabilities are independent:
 - Usable capacity is optional vehicle evidence; the configured capacity remains
   an explicit assumption when that reading is unavailable.
 - Plug state, charging state and timestamped latitude/longitude provide the
-  context and transitions needed for BMW identification. Battery percentage is
+  context and transitions needed for BMW identification. Battery level is
   not required to recognize the vehicle. Location alone does not identify which
   physical charger it is using.
 
@@ -190,7 +190,7 @@ selected planning target and unmodified raw BMW report with their separate
 original measurement times. Filtering changes neither battery percentage nor
 the target configured in the car.
 
-Edit **Target charge** in Session settings and use **Save for this session** to
+Edit **Target charge** in Session settings and use **Save for this connection** to
 plan for another target, including 100%. A saved target takes priority over the
 filter and clears the held-target indicator; it does not change the car's own
 charging limit. The hold evidence and saved session target survive a restart in

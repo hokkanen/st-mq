@@ -143,8 +143,8 @@ test('reconstructed heat-pump explanation describes recorded equipment and dated
     sources: [{ key: 'observed', durationMs: hour, share: 1, firstAt: from, lastAt: from + hour }],
   } }, payload);
   assert.equal(display.basis, 'Operation estimate');
-  assert.match(display.sources[0].explanation, /verified auxiliary output.*dated nominal compressor/);
-  assert.match(display.energyExplanation, /space heating and domestic hot water/);
+  assert.match(display.sources[0].explanation, /verified electric-heater output.*dated nominal compressor/);
+  assert.match(display.energyExplanation, /space heating and hot water/);
   assert.match(display.sources[0].dates, /Contributing intervals: 8 Sept 2026, 00:00/);
   assert.match(display.evidenceExplanation, /original interval boundaries/);
   assert.match(display.energyExplanation, /Model predictions and requested modes cannot fill missing equipment evidence/);
@@ -159,7 +159,7 @@ test('unavailable reconstructed heat-pump energy still explains the required equ
     evidence: { energyBasis: 'reconstructed-equipment', sources: [] },
   }, payload);
   assert.equal(display.available, false);
-  assert.match(display.energyExplanation, /Needs recorded compressor activity, verified auxiliary output and dated nominal powers/);
+  assert.match(display.energyExplanation, /Needs recorded compressor activity, verified electric-heater output and dated nominal powers/);
   assert.doesNotMatch(display.energyExplanation, /dedicated heat-pump power reading or a stored/);
 });
 

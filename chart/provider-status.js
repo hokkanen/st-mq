@@ -60,7 +60,7 @@ export function providerSeries(job, health = {}) {
       const { label, unit, group, role } = SIGNAL_INFO[signal];
       const detail = signal === 'tariff_reduction_setting'
         ? 'Configured temperature reduction; this setting does not confirm that tariff control is active.'
-        : signal === 'auxiliary_output' ? 'Reported heater output; rated capacity converts it to the auxiliary power estimate.'
+        : signal === 'auxiliary_output' ? 'Reported heater output; rated capacity converts it to the electric-heater power estimate.'
           : role === 'House input' ? 'Measured temperature, used by the home model when selected and usable.'
             : ['Settings', 'Hot water'].includes(group) && signal.endsWith('_setting')
               ? 'Current setting reported by the heat pump.' : `${group}; reported by the heat pump.`;
@@ -241,7 +241,7 @@ function temperatureDisplay(status, entries, options) {
   const estimate = homeIndoorEstimate(status, options);
   if (estimate) details.push(`${estimate.note}. ${estimate.detail}`);
   const averageStatus = temperatureReadingStatus(observations.indoor, options);
-  if (averageStatus.attention || !averageStatus.usable && observations.indoor?.missingMembers?.length) details.push(`Average indoor: ${averageStatus.detail}`);
+  if (averageStatus.attention || !averageStatus.usable && observations.indoor?.missingMembers?.length) details.push(`Indoor average: ${averageStatus.detail}`);
   for (const [key, health] of entries) {
     const scope = key === 'outdoor' ? 'Outdoor downloads' : 'Temperature downloads';
     const source = providerName(health.source ?? health.acquisition?.selected);
@@ -330,12 +330,12 @@ function detailedDatasets(group, status, options) {
     const unavailable = {
       'missing-market-data': ['Waiting for prices', 'No current market price intervals are available.'],
       'stale-market-data': ['Needs attention', 'The downloaded market prices are out of date.', true],
-      'incomplete-market-coverage': ['Partial coverage', 'Market prices do not cover every upcoming interval.', true],
+      'incomplete-market-coverage': ['Partly available', 'Market prices do not cover every upcoming interval.', true],
     };
     const contract = {
       'contract-not-configured': ['Not configured', 'Configure an electricity contract to calculate all-in prices.'],
       'no-contract-coverage': ['Unavailable', 'The electricity contract does not cover the available market price intervals.', true],
-      'partial-contract-coverage': ['Partial coverage', 'The electricity contract covers only some available market price intervals.', true],
+      'partial-contract-coverage': ['Partly available', 'The electricity contract covers only some available market price intervals.', true],
     };
     return group.series.map(row => {
       const allIn = row.signals.includes('all_in_price');
@@ -368,7 +368,7 @@ function detailedDatasets(group, status, options) {
       if (present?.length === 0)
         return datasetStatus(dataset, 'Unavailable', `The current weather forecast has no usable ${subject} values.`, true);
       if (present && present.length < forecast.length || status.weatherStatus === 'partial-forecast-coverage')
-        return datasetStatus(dataset, 'Partial coverage', `The ${subject} forecast does not cover every upcoming interval.`, true);
+        return datasetStatus(dataset, 'Partly available', `The ${subject} forecast does not cover every upcoming interval.`, true);
       if (group.display.attention) return dataset;
       // FMI temperatures can be complete while only solar radiation uses the backup.
       if (['fmi', 'openmeteo', 'mixed'].includes(source) && (present?.length || ['ok', 'fallback'].includes(health.status)))
@@ -670,39 +670,38 @@ const currentFlags = flags => Array.isArray(flags) ? [...new Set(flags.filter(fl
 
 const scopedCurrentFlags = flags => currentFlags(flags).filter(flag => flag !== 'stale');
 
-const localEndpointNeeded = 'No unambiguous local address could be detected. Set easee.local_ocpp.server_url to an address the charger can reach, then apply configuration. Paired installations use their shared virtual address automatically.';
+const localEndpointNeeded = 'No unambiguous local address could be detected. Set easee.local_ocpp.server_url to an address the charger can reach, then apply the reviewed configuration. Paired installations use their shared virtual address automatically.';
 const localSetupStates = Object.freeze({
   disabled: ['Not enabled', 'Local connection setup is disabled.'],
   'needs-endpoint': ['Address needed', localEndpointNeeded],
   'waiting-listener': ['Preparing connection', 'Waiting for this computer’s local charger listener before updating the charger.'],
   checking: ['Checking charger', 'Checking the charger’s local connection settings through Easee cloud.'],
-  'waiting-charger': ['Waiting for charger', 'Waiting for the charger to become available for setup.'],
   applying: ['Applying setup', 'Saving and applying the local connection settings through Easee cloud.'],
   recovering: ['Recovering connection', 'Reapplying the verified local connection settings. Local control remains enabled.'],
   connecting: ['Waiting for connection', 'The charger settings are applied. Waiting for its local connection.'],
   ready: ['Setup complete', 'The charger’s local connection settings are confirmed.'],
-  blocked: ['Setup needs attention', 'Automatic setup cannot continue. Check the saved charger configuration, then apply configuration.'],
+  blocked: ['Setup needs attention', 'Automatic setup cannot continue. Check the saved charger configuration, then apply the reviewed configuration.'],
   retrying: ['Retrying setup', 'The cloud setup request did not complete. Setup will retry automatically.'],
 });
 const localSetupReasons = Object.freeze({
   'endpoint-required': localEndpointNeeded,
-  'authorization-tags-required': 'RFID mode needs permitted authorization tags. Configure them, or select plug-and-charge for RFID-free starts, then apply configuration.',
+  'authorization-tags-required': 'RFID mode needs permitted authorization tags. Configure them, or select plug-and-charge for RFID-free starts, then apply the reviewed configuration.',
   'native-control-unavailable': 'Waiting for native scheduling and plug-in authorization to be ready before activating local OCPP. The current charging control is preserved.',
   'cloud-schedule-active': 'An existing Easee cloud schedule owns charging. It is preserved while local OCPP waits to activate.',
   'control-transition-pending': 'The controller is finishing the current charging instruction before handing control to the other connection. Wait for confirmed handover.',
-  'credentials-unavailable': 'The local connection credentials are unavailable. Check the saved configuration, then apply configuration.',
-  'listener-unavailable': 'This computer cannot accept the local charger connection. Check the configured listener and network port, then apply configuration.',
+  'credentials-unavailable': 'The local connection credentials are unavailable. Check the saved configuration, then apply the reviewed configuration.',
+  'listener-unavailable': 'This computer cannot accept the local charger connection. Check the configured listener and network port, then apply the reviewed configuration.',
   'listener-not-ready': 'The local charger connection is not ready yet. Waiting for local readiness checks to complete.',
   'transaction-state-unavailable': 'Local charging transaction storage is unavailable. Restore database storage before retrying setup.',
   'incompatible-transaction-state': 'Saved charging transaction state does not match this charger configuration. Check the installation before continuing.',
-  'authorization-unavailable': 'Local charging authorization is not ready. Check the saved authorization configuration, then apply configuration.',
+  'authorization-unavailable': 'Local charging authorization is not ready. Check the saved authorization configuration, then apply the reviewed configuration.',
   'incompatible-setup-state': 'Saved local setup does not match this charger configuration. Check the installation before continuing.',
   'firmware-required': 'The charger needs firmware 344 or later for a native local connection.',
   'wifi-required': 'Connect the charger to Wi-Fi before applying local connection settings.',
   'charger-offline': 'The charger is offline. Setup will continue when it is available.',
   'foreign-configuration': 'The charger already has a different OCPP server connection. Review it before replacing it with this installation’s local connection.',
   'missing-cloud-configuration': 'Easee no longer reports the installed connection settings. Automatic recovery cannot verify them. Local OCPP remains enabled; check the charger’s connection configuration.',
-  'cloud-authentication': 'Easee cloud access was denied. Check the saved Easee credentials, then apply configuration.',
+  'cloud-authentication': 'Easee cloud access was denied. Check the saved Easee credentials, then apply the reviewed configuration.',
   'cloud-rate-limit': 'Easee cloud has limited setup requests. Setup will retry automatically after the waiting period.',
   'cloud-unavailable': 'Easee cloud setup is unavailable. Setup will retry automatically.',
   'invalid-cloud-response': 'Easee returned an unsupported setup response. The existing charger connection has not been confirmed.',
@@ -779,9 +778,9 @@ export function easeeLocalConnectionDisplay(health, { now, formatTime } = {}) {
       ? 'Setup is automatic. OCPP handles charging authorization and schedules locally. During paired handover, the other computer must be ready to accept the charger at the shared address.'
       : 'Setup is automatic. OCPP handles charging authorization and schedules locally.'
         + (setup.endpointSource === 'detected'
-          ? ' If the charger cannot reach this address, set easee.local_ocpp.server_url and apply configuration. Apply reviewed configuration again to detect the address after a network change.'
+          ? ' If the charger cannot reach this address, set easee.local_ocpp.server_url and apply the reviewed configuration. Apply it again to detect the address after a network change.'
           : setup.endpointSource === 'configured'
-            ? ' The charger must be able to reach this address. Leave easee.local_ocpp.server_url empty and apply configuration to detect a local address automatically.' : '') };
+            ? ' The charger must be able to reach this address. Leave easee.local_ocpp.server_url empty and apply the reviewed configuration to detect a local address automatically.' : '') };
 }
 
 function easeeStreamDetail(health) {

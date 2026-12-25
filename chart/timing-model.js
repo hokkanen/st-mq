@@ -125,14 +125,14 @@ export function timingDisplay(key, result = {}, payload = {}, baseline = 'daily'
 
   const energyExplanation = available
     ? reconstructed
-      ? 'Energy for space heating and domestic hot water is reconstructed from recorded equipment operation and dated nominal powers. The Home model comparison instead uses a temperature-dependent electrical estimate for completed space-heating cycles, so its energy and cost need not match this timing view. Model predictions and requested modes cannot fill missing equipment evidence. Whole-house power is not used.'
+      ? 'Energy for space heating and hot water is reconstructed from recorded equipment operation and dated nominal powers. The Home model comparison instead uses a temperature-dependent electrical estimate for completed space-heating cycles, so its energy and cost need not match this timing view. Model predictions and requested modes cannot fill missing equipment evidence. Whole-house power is not used.'
       : recorded
         ? `${onlyMetered ? 'Energy comes from native charger meter increments over the original recorded intervals.'
           : metered ? 'Energy combines native charger meter increments and power-based estimates over their original recorded intervals.'
             : 'Energy is estimated from the original recorded electrical intervals.'}${energyBasis === 'recorded-and-legacy' ? ' Older phase-current samples also contribute estimates.' : ''}${metered ? ' Estimated phase allocation preserves the measured total. This comparison does not independently verify meter accuracy.' : ''} Cumulative meter checks do not revise this history.`
         : 'Uses the recorded sources below; estimates are not direct energy measurements.'
     : reconstructed
-      ? 'Needs recorded compressor activity, verified auxiliary output and dated nominal powers. Model predictions and requested modes cannot fill missing equipment evidence. Whole-house power is not used.'
+      ? 'Needs recorded compressor activity, verified electric-heater output and dated nominal powers. Model predictions and requested modes cannot fill missing equipment evidence. Whole-house power is not used.'
       : recorded
         ? `Needs recorded electrical intervals${energyBasis === 'recorded-and-legacy' ? ' or older phase-current samples' : ''} showing charging.`
         : 'Needs usable charger power readings or estimates showing charging.';
@@ -143,13 +143,13 @@ export function timingDisplay(key, result = {}, payload = {}, baseline = 'daily'
       ? 'Dates show the original interval boundaries.'
       : 'Dates show the first and last contributing power samples.';
   const sourceDetails = sources.map(source => ({ ...source, ...timingSources[source.key],
-    ...(reconstructed && source.key === 'observed' ? { explanation: 'Uses recorded compressor activity, verified auxiliary output and dated nominal compressor, circulation and auxiliary powers. Energy is estimated, not separately metered.' } : {}),
+    ...(reconstructed && source.key === 'observed' ? { explanation: 'Uses recorded compressor activity, verified electric-heater output and dated nominal compressor, circulation and electric-heater powers. Energy is estimated, not separately metered.' } : {}),
     ...(charger && recorded && source.key === 'measured' ? { explanation: 'Uses native charger meter increments over their recorded intervals. The three-phase sum preserves measured meter energy; individual phase allocation can be estimated. This comparison does not independently verify meter accuracy.' } : {}),
     percentage: timingPercent(source.share), dates: span(source.firstAt, source.lastAt, dateBasis) }));
   const auxiliary = result.evidence ?? {};
   const auxiliaryNotes = [];
-  if (key === 'heatPump' && auxiliary.auxiliaryAssumedMs > 0) auxiliaryNotes.push(`Auxiliary heater output was assumed during ${timingPercent(auxiliary.auxiliaryAssumedShare)} of included time. This overlaps the sources above; do not add it to their shares.`);
-  if (key === 'heatPump' && auxiliary.auxiliaryUnknownMs > 0) auxiliaryNotes.push(`The auxiliary heater’s observed or assumed basis was not recorded for ${timingPercent(auxiliary.auxiliaryUnknownShare)} of included time.`);
+  if (key === 'heatPump' && auxiliary.auxiliaryAssumedMs > 0) auxiliaryNotes.push(`Electric heater output was assumed during ${timingPercent(auxiliary.auxiliaryAssumedShare)} of included time. This overlaps the sources above; do not add it to their shares.`);
+  if (key === 'heatPump' && auxiliary.auxiliaryUnknownMs > 0) auxiliaryNotes.push(`The electric heater’s observed or assumed basis was not recorded for ${timingPercent(auxiliary.auxiliaryUnknownShare)} of included time.`);
 
   const chargingRule = charger ? `Average power at or below ${number.format((coverage.minimumPowerKw ?? 0.1) * 1000)} W counts as idle and is excluded. ` : '';
   const coverageExplanation = reconstructed

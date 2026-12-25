@@ -41,11 +41,11 @@ test('voltage source subtitles show only the latest saved contributor or unknown
   const label = voltage => recordingSourceLabel({source:'voltage-estimate',voltage});
   assert.equal(label({inputs:1,input:1}),'Easee · OCPP');
   assert.equal(label({inputs:2,input:2}),'Easee · Cloud');
-  assert.equal(label({inputs:4,input:4}),'Equalizer · Easee Cloud');
+  assert.equal(label({inputs:4,input:4}),'Equalizer · Easee cloud');
   assert.equal(label({inputs:8,input:8}),'Simulation');
   assert.equal(label({inputs:3,input:2}),'Easee · Cloud');
   assert.equal(label({inputs:3,input:1}),'Easee · OCPP');
-  assert.equal(label({inputs:5,input:4}),'Equalizer · Easee Cloud');
+  assert.equal(label({inputs:5,input:4}),'Equalizer · Easee cloud');
   assert.equal(label({inputs:5,input:1}),'Easee · OCPP');
   for(const voltage of [undefined,{}, {inputs:0,input:0},{inputs:1,input:2}]) assert.equal(label(voltage),'Source unknown');
   assert.equal(recordingSourceLabel({source:'voltage-estimate',transport:'ocpp'}),'Source unknown',

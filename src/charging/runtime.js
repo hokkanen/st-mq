@@ -2524,7 +2524,7 @@ export class ChargingRuntime {
   async previewFlexibility(id, input) {
     this.checkControlAuthority();
     if (!object(input) || Object.keys(input).sort().join(',') !== 'association,revision,sessionId')
-      throw new Error('Review one-day flexibility for the displayed charging connection.');
+      throw new Error('Review the extra day for the displayed charging connection.');
     this.checkedSession(id, input);
     await this.updatePlanForControl();
     this.checkedSession(id, input);
@@ -2558,7 +2558,7 @@ export class ChargingRuntime {
       this.checkedSession(id, input);
       if (input.action === 'allow' && !view.flexibility.eligible)
         throw new Error(chargingFlexibilityReason(view.flexibility.reason)
-          ?? 'One-day flexibility is unavailable. Review the current charger status and charging request before trying again.');
+          ?? 'An extra day is unavailable. Review the current charger status and charging request before trying again.');
       changeChargingFlexibility(item.request, input, this.clock());
       if (input.action === 'cancel') { item.plan = null; item.replan = true; }
       this.revision++;
@@ -3604,7 +3604,7 @@ export class ChargingRuntime {
   async setChargerSettings(id, input) {
     this.charger(id);
     if (!object(input) || input.scope !== 'session')
-      throw new Error('Permanent charging settings come from configuration. Use Save for this session for temporary changes.');
+      throw new Error('Permanent charging settings come from configuration. Use Save for this connection for temporary changes.');
     return this.setSessionRequest(id, input);
   }
   checkedSession(id, input) {
@@ -3714,12 +3714,12 @@ export class ChargingRuntime {
     if (!object(input) || !['association,revision,sessionId', 'association,controlRevision,revision,sessionId,takeoverToken',
       'association,controlRevision,initializeNativeTag,revision,sessionId',
       'association,controlRevision,initializeNativeTag,revision,sessionId,takeoverToken'].includes(Object.keys(input).sort().join(',')))
-      throw new Error('Charge Now requires the displayed charging connection.');
+      throw new Error('Charge now requires the displayed charging connection.');
     const { item, view } = this.checkedSession(id, input);
     if (!this.canControl() || this.closed || !['mqtt', 'providers'].includes(this.config.input)
       || !view.capabilities.scheduling || !item.controller || item.backendTransition)
-      throw new Error('Charge Now requires a supported charger and control authority.');
-    if (view.values.connected.value !== true) throw new Error('Connect a vehicle before choosing Charge Now.');
+      throw new Error('Charge now requires a supported charger and control authority.');
+    if (view.values.connected.value !== true) throw new Error('Connect a vehicle before choosing Charge now.');
     if (input.initializeNativeTag !== undefined && (input.initializeNativeTag !== true
       || input.controlRevision !== item.controls.revision || item.adapter?.ownershipNamespace !== 'ocpp'))
       throw new Error('Native automatic tag initialization requires the current Direct OCPP control revision.');

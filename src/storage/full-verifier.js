@@ -7,8 +7,8 @@ const messages = {
   full_verification_checkpoint_mismatch: 'The databases are at different transaction checkpoints. Catch up to a matching checkpoint before comparing them.',
   full_verification_content_mismatch: 'The databases contain different data at the same transaction checkpoint. Preserve both databases and investigate before replacing either copy.',
   full_verification_transport_mismatch: 'The snapshot bytes do not match the expected transfer. Preserve the files and retry from a verified source.',
-  full_verification_failed: 'Full database verification failed. Preserve the database and check its integrity before attempting repair.',
-  full_verification_busy: 'Full database verification is busy. Wait for the pending checks to complete before trying again.',
+  full_verification_failed: 'The full database check failed. Preserve the database and check its integrity before attempting repair.',
+  full_verification_busy: 'Another full database check is busy. Wait for the pending checks to complete before trying again.',
 };
 
 // All application callers share this admission queue, including maintenance,

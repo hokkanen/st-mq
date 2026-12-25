@@ -43,7 +43,7 @@ function protectionDisplay(garage) {
   const raised = active && regulating && finite(selected) && minimum !== null && minimum > selected && effective === minimum;
   const label = recorded && sender?.available === true
     ? sender.active === true ? 'Recorded protection active' : 'Recorded monitoring'
-    : fallback ? 'Fallback heating' : !available ? 'Unavailable' : rescue ? 'Heat/On rescue'
+    : fallback ? 'Fallback heating' : !available ? 'Unavailable' : rescue ? 'Freeze protection is heating'
     : temperatureFallback ? 'Fallback heating' : raised ? 'Minimum target active' : active ? 'Protection active' : 'Monitoring';
   let explanation = recorded ? 'Protection readings are from the recorded sender report. Current protection and heating operation are unknown.' : fallback
     ? 'The configured protection feed is unavailable. The controller requests Heat and power On with its native 16 °C thermostat fallback.'
@@ -60,14 +60,15 @@ function protectionDisplay(garage) {
     else explanation += ' The reported minimum and effective target do not yet agree; controller confirmation may be pending.';
   }
   explanation += ' Your saved Normal or Away target stays unchanged.';
+  const unapproved = 'The pipe model has not been approved, so the sender cannot establish pipe protection.';
   const reason = sender ? ({
-    'pipe-history-uncertain': 'Pipe temperature history is uncertain, so the sender requests conservative rescue heating. This does not mean the pipes are measured as frozen.',
-    'pipe-reserve-low': 'Air temperature or estimated pipe reserve has reached, or is forecast to reach, the protection threshold; the sender requests rescue heating.',
-    'recovery-hold': 'Conditions have improved. The sender keeps rescue active until both locations meet the recovery conditions for ten minutes.',
-    'pipe-reserve-recovered': 'Both locations have met the recovery conditions. The sender has released rescue.',
-    'pipe-reserve-available': 'The sender reports sufficient pipe reserve; no rescue is requested.',
+    'pipe-history-uncertain': 'Pipe temperature history is uncertain, so the sender requests protective heating as a precaution. This does not mean the pipes are measured as frozen.',
+    'pipe-reserve-low': 'Air temperature or estimated pipe reserve has reached, or is forecast to reach, the protection threshold; the sender requests protective heating.',
+    'recovery-hold': 'Conditions have improved. The sender keeps protective heating on until both locations meet the recovery conditions for ten minutes.',
+    'pipe-reserve-recovered': 'Both locations have met the recovery conditions. The sender has ended protective heating.',
+    'pipe-reserve-available': 'The sender reports sufficient pipe reserve; no protective heating is requested.',
     'probe-stale-or-invalid': 'A required probe is stale or invalid, so the sender cannot establish pipe protection.',
-    'policy-not-approved': 'The pipe model has not been approved, so the sender cannot establish pipe protection.',
+    'policy-not-approved': unapproved, 'owner-protection-policy-not-approved': unapproved,
   })[sender.reason] || 'The sender has not reported a protection reason.'
     : 'The sender’s detailed report is unavailable. Controller protection status is reported separately.';
   return { protection: label, protectionState: !available || active || fallback || temperatureFallback ? 'attention' : 'available',
@@ -160,7 +161,7 @@ export function renderGarage(document, status = {}) {
       + (finite(reportedTemperature) ? `Last reported input: ${number(reportedTemperature)}. ` : 'No temperature input has been reported. ')
       + (finite(reportedAge) && reportedAge >= 0 ? `Reported sensor age including time since the controller report: ${Math.floor(reportedAge / 1000)} seconds. ` : 'Sensor age is unavailable. ')
       + 'The input becomes unavailable after 180 seconds without a fresh report.'
-      + (readOnly ? ' This is a recorded input; live controller connection and freshness are unknown.'
+      + (readOnly ? ' This is a recorded input; the live connection and freshness are unknown.'
         : adapter.connected !== true ? ' The heat-pump controller is not connected.' : ''), !sensorAvailable);
   set('garage-target-confirmation', readOnly ? 'Recorded selection · live confirmation unavailable' : display.confirmation);
   set('garage-mode-normal-target', display.normalTarget);
@@ -194,7 +195,7 @@ export function renderGarage(document, status = {}) {
   const configuration = garage.protection?.configuration;
   set('garage-protection-settings-status', readOnly ? 'Recorded settings; live confirmation is unavailable.'
     : configuration?.reason || ({ confirmed: 'Configuration confirmed by the local protection unit.',
-      pending: 'Configuration sent; waiting for matching device readback.',
+      pending: 'Configuration sent; waiting for the device to confirm the same settings.',
       mismatch: 'The local protection unit reports different settings.',
       unknown: 'Waiting for fresh local protection settings.' })[configuration?.status] || 'Waiting for fresh local protection settings.');
   document.getElementById('garage-protection-settings-status')?.classList.toggle('stale', !readOnly && configuration?.status === 'mismatch');

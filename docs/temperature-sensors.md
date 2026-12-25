@@ -80,7 +80,7 @@ permissions or managed OFF leases.
 
 After 180 seconds without valid local sensor reports, the heat-pump controller
 clears external sensing and selects native 16°C in HEAT, preserving power.
-Independent frost protection can require HEAT/ON. These local decisions require
+Independent freeze protection can require HEAT/ON. These local decisions require
 their own fresh evidence; the dashboard's last probe value cannot confirm them.
 See [local regulation](garage-adapter.md#bluetooth-and-local-regulation) and
 [Garage protection](garage.md#independent-freeze-protection).
@@ -135,7 +135,7 @@ reading from the new measurement period.
 ### Availability messages and clocks
 
 The indoor-average summary shows only a small issue indicator. Detailed room
-reasons and timestamps are inside **Home → Sensors & Equipment** and source details.
+reasons and timestamps are inside **Home → Sensors & equipment** and source details.
 An expired reading shows its elapsed age and
 the applicable limit. A missed periodic report shows the last genuine report time
 when known, interval plus grace, deadline and overdue duration. This is separate
@@ -209,7 +209,7 @@ For a participating indoor sensor or the outdoor temperature, the action:
 
 - Preserves raw readings and the old measurement history.
 - Retains model validation, fitting samples, completed episodes, fitted coefficients
-  and the aggregate comfort reference. New clean observations recalibrate
+  and the aggregate Normal reference. New clean observations recalibrate
   them gradually through the existing adaptation rules; no offset is guessed.
 - Resets only the current temperature propagation state. Fitting and prediction
   never cross a sensor-change boundary, including a change between sparse samples.
@@ -225,7 +225,7 @@ For a participating indoor sensor or the outdoor temperature, the action:
 Garage and zero-weight indoor sensor changes are recorded without resetting the
 house model. A change to indoor averaging membership or weights automatically
 establishes the corresponding measurement boundary: no thermal interval crosses
-it, while learned coefficients, validation, responses and the comfort reference
+it, while learned coefficients, validation, responses and the Normal reference
 remain. The event list also appears on a
 read-only slave; changes must be managed on the controlling instance.
 
@@ -339,7 +339,7 @@ become fitted state or learning observations.
 
 The measured indoor average remains unavailable during the gap. The estimate is
 identified as **Partly estimated** with the missing rooms and baseline time. It
-cannot train thermal coefficients or the comfort reference, score observed
+cannot train thermal coefficients or the Normal reference, score observed
 prediction validation, or fill recorded temperature history. Individual room
 readings retain their original timestamps and unavailable status. Restart does not
 renew the baseline or source evidence. A temperature-only outage of up to 30 minutes does not discard an otherwise

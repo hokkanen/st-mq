@@ -141,7 +141,7 @@ document.getElementById('database-verification-schedule').textContent='The next 
   assert.doesNotMatch(rounding,/Complete model: differed|Preserve the learning history/);
   state.lastVerification.current=null;
   await evaluate('panel.refresh()');
-  assert.equal(await evaluate(`${id('summary')}.textContent`),'Verification applicability unconfirmed');
+  assert.equal(await evaluate(`${id('summary')}.textContent`),'It is not confirmed that the last learning check still applies');
   const unconfirmed=await evaluate(`${id('result')}.textContent`);
   assert.match(unconfirmed,/Applicability to the selected history is unconfirmed.*Complete model: minor numerical differences consistent with rounding.*coefficient histories: matched exactly.*Exact full-model comparison: mismatch/);
   assert.doesNotMatch(unconfirmed,/earlier source interpretation|does not verify the currently selected history/);

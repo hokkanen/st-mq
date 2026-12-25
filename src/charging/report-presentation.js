@@ -2,12 +2,12 @@
 // recording, finding lifetimes, control thresholds or device authority.
 const FINDINGS = {
   'reboot-state-reconciliation': ['Reboot-state reconciliation', 'The charger returned inconsistent startup readings after a confirmed reboot. Saved intent was retained while current native state was reconciled. This does not establish a firmware cause or physical charging success.'],
-  'sys-pause-interruption': ['SYS pause interruption', 'A system permission transition interrupted an owned pause. The controller invalidated continuous-pause proof and retained the original identification bounds.'],
-  'sys-permission-interruption': ['SYS permission interruption', 'The charger reported a system permission Stop. This records native provenance, not who caused it.'],
-  'sys-startup-recovery': ['SYS startup recovery', 'Bounded recovery followed a system permission Stop after an acknowledged Start. The events retain each attempt and its observed outcome.'],
+  'sys-pause-interruption': ['Pause interrupted by the charger system', 'A system permission transition interrupted an owned pause. The controller invalidated continuous-pause proof and retained the original identification bounds.'],
+  'sys-permission-interruption': ['Stopped by the charger system', 'The charger reported a system permission Stop. This records native provenance, not who caused it.'],
+  'sys-startup-recovery': ['Start recovered after a charger system stop', 'Bounded recovery followed a system permission Stop after an acknowledged Start. The events retain each attempt and its observed outcome.'],
   'shared-priority-mismatch': ['Shared priority mismatch', 'A joint model did not reflect the selected shared priority. The shared charging event retains the proposed and adopted assessments.'],
   'shared-allocation-inconsistent': ['Shared allocation evidence inconsistent', 'A joint allocation or reported cost bound did not agree with its recorded inputs. This checks the model, not physical delivery.'],
-  'shared-current-mismatch': ['Shared current limit not respected', 'Fresh Charger 2 current readback exceeded its active current ceiling after settling. Review the recorded shared context and charger evidence.'],
+  'shared-current-mismatch': ['Shared current limit not respected', 'Fresh Charger 2 current exceeded its active current ceiling after settling. Review the recorded shared context and charger evidence.'],
   'charging-during-hold': ['Charging during a planned pause', 'The charger continued drawing power after the pause settling period. Check the recorded plan and charger confirmation.'],
   'control-unconfirmed': ['Control remained unconfirmed', 'A command, readback or charger error remained unresolved beyond the settling period. An acknowledgement alone does not prove a physical response.'],
   'telemetry-unavailable': ['Physical evidence unavailable', 'Fresh charger readings were missing. Charging and stopping could not be assessed during this interval.'],

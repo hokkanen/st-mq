@@ -11,7 +11,7 @@ import { REDUCED_DHW_TARGETS } from '../src/domain/heating-control-state.js';
 const equation = (label, expression, legend) => ({ label, expression, legend });
 const calculation = (equations, paragraphs = [], summary = 'Calculation') => ({ summary, equations, paragraphs });
 const hydronicHeatEquation = () => equation('Heat supplied to space heating', 'H = d × Q(T_water) + A',
-  'H is thermal power (kW); d is space-heating compressor duty (0–1); Q is estimated compressor heat output; A is space-heating AUX power, approximately equal to its electrical input.');
+  'H is thermal power (kW); d is space-heating compressor duty (0–1); Q is estimated compressor heat output; A is space-heating electric-heater power, approximately equal to its electrical input.');
 const initialModelValue = (model, key) => Number.isFinite(model.initialModel?.[key])
   ? new Intl.NumberFormat('en-GB', { maximumFractionDigits: 7 }).format(model.initialModel[key]) : 'Unavailable';
 
@@ -35,7 +35,7 @@ export function coefficientCalculation(key, model = {}) {
       'a is this fixed coefficient (1/h); T_res is the modeled reserve temperature and T_in is indoor temperature. Positive X warms the room; negative X charges the reserve.')]),
     reserveTimeHours: calculation([equation('Default effective reserve capacity', 'C_seed = a × τ / g_seed',
       'τ is this fixed time scale (h); a is reserve exchange (1/h); g_seed is the configured initial hydronic response (°C/kWh thermal). C_seed is an effective capacity in kWh/K, not a measured building capacity.')],
-    [model.floor?.enabled ? 'The selected slab is allocated from the seeded reserve budget unless a separate remaining capacity is configured. Those capacities stay fixed when the response coefficient is refitted.'
+    [model.floor?.enabled ? 'The selected slab is allocated from the initial heat reserve unless a separate remaining capacity is configured. Those capacities stay fixed when the response coefficient is refitted.'
       : 'Without an explicit slab, a × τ sets the reserve-to-room capacity ratio. It controls modeled temperature memory; it does not establish usable tariff-period storage.']),
     internalCPerHour: calculation([equation('Background warming', 'I_internal = configured constant',
       `Current configured value: ${initialModelValue(model, 'internalCPerHour')} °C/h. This enters indoor warming directly, including when the heat pump is off. Zero contributes no warmth; missing evidence does not establish a physical zero.`)],
@@ -87,13 +87,13 @@ export function sourceCalculation() {
     equation('Coefficient of performance', 'COP(T_water) = Q(T_water) / P(T_water)',
       'COP relates the source’s heat output to electrical input. It is separate from the learned house response g.'),
     equation('Space-heating electricity', 'P_space = d × P(T_water) + A',
-      'd is routed compressor duty (0–1); A is space-heating AUX electrical kW. The manufacturer boundary already includes circulation pumps, so they are not added again.'),
+      'd is routed compressor duty (0–1); A is space-heating electric-heater electrical kW. The manufacturer boundary already includes circulation pumps, so they are not added again.'),
   ], [
     'Published reference points: incoming brine 0 °C; at 35 °C water, 9.40 kW heat and COP 4.24; at 45 °C water, 9.24 kW heat and COP 3.51.',
     'The map interpolates from 35–45 °C. Only 30–35 and 45–50 °C use provisional extrapolation. Automatic preheat requires known supply temperature and a projected supply within 30–50 °C.',
     'For degraded observations, missing supply uses 35 °C; out-of-range supply retains its actual value but evaluates the nearest 30/50 °C boundary with extra uncertainty. Both source points have the same brine temperature, so they cannot identify a brine correction. Missing brine stays unknown.',
-    'Example: at 40 °C supply, 50% compressor duty and 3 kW AUX produce an estimated 7.66 kW thermal. The shared response applies to that heat; compressor and AUX electrical use remain separate.',
-    `The calibrated default house response is ${DEFAULT_HOME_MODEL.hydronicCPerKwh.toFixed(4)} °C/kWh thermal. Neither this initial estimate nor the source map is a heat-meter reading. DHW routing and independently scheduled recirculation remain outside this space-heating calculation.`,
+    'Example: at 40 °C supply, 50% compressor duty and a 3 kW electric heater produce an estimated 7.66 kW thermal. The shared response applies to that heat; compressor and electric-heater electrical use remain separate.',
+    `The calibrated default house response is ${DEFAULT_HOME_MODEL.hydronicCPerKwh.toFixed(4)} °C/kWh thermal. Neither this initial estimate nor the source map is a heat-meter reading. Hot-water heating and its separately scheduled circulation remain outside this space-heating calculation.`,
   ], 'Performance map & electrical input'), reference: {
     label: 'Danfoss technical data · DHP-H 10, pages 107–108',
     href: 'https://assets.danfoss.com/documents/latest/29671/AN000086466221en-010701.pdf',
@@ -116,7 +116,7 @@ export function heatBalanceCalculation(model = {}) {
   else equations.push(equation('Building reserve', 'dT_res/dt = (g × H − X) / (a × τ)',
     'H is hydronic thermal kW. a × τ is the fixed reserve-to-room capacity ratio; all hydronic heat enters this slow reserve before reaching the room.'));
   equations.push(equation('Hot-water heat reaching rooms', 'H_DHW→rooms = 0',
-    'Tank, hot-water use and recirculation losses contribute no room heat in this model. This fixed simplification does not mean those physical losses are zero.'));
+    'Tank, hot-water use and circulation losses contribute no room heat in this model. This fixed simplification does not mean those physical losses are zero.'));
   return calculation(equations, ['The implementation advances these rates in small time steps. Reserve and slab temperatures are latent model states, not direct sensor readings. Opening circuits changes heat allocation; it does not add material capacity or reset stored energy.']);
 }
 
@@ -124,9 +124,9 @@ export function preheatCalculation() {
   return calculation([
     equation('Bounded ROOM increase', 'b ≤ min(b_configured, max(0, ROOM_max − ROOM_baseline)); ROOM_request = ROOM_baseline + b',
       'The default configured maximum increase is 5 °C. ROOM_baseline is the saved normal native setting; ROOM_max is the verified writable upper bound. When no native water ceiling bounds the forecast inside the source map, a smaller supported increase is selected. Repeated preheat commands do not accumulate increases.'),
-    equation('Forecast supply temperature', 'T_water,preheat = T_water,normal + 3 × b',
-      'Temperatures are in °C. This fixed forecast prior changes the source-map operating point and predicted demand; it is not a measured heating curve or a direct heat input.'),
-  ], ['ROOM is a heating-demand setting. Indoor-average limits remain separate, with default maximum occupied drop 0.5 °C and rise 1.0 °C. Normal DHWR scheduling continues during preheat; the ROOM and valve deadlines do not depend on the circulation pulse timer.']);
+    equation('Forecast supply temperature', 'T_water,preheat = max(T_water,normal + 3 × b, T_water,recorded)',
+      'Temperatures are in °C. T_water,recorded is the recently recorded supply temperature while the compressor was running, when available. This fixed forecast prior changes the source-map operating point and predicted demand; it is not a measured heating curve or a direct heat input.'),
+  ], ['ROOM is a heating-demand setting. Indoor-average limits remain separate, with default maximum occupied drop 0.5 °C and rise 1.0 °C. Normal hot-water circulation keeps its schedule during preheat; the ROOM and valve deadlines do not depend on the circulation pulse timer.']);
 }
 
 export function recoveryHoldCalculation() {
@@ -134,15 +134,15 @@ export function recoveryHoldCalculation() {
     equation('One recovery deadline', 't_release = t_reduction_end + hold_minutes',
       'Use consistent time units. The default hold is 60 minutes after tariff reduction ends. The deadline remains fixed while the controller refreshes its decisions.'),
     equation('Reduced hot-water settings', `start_hold = min(start_normal, ${REDUCED_DHW_TARGETS.startMaximumC} °C); stop_hold = ${REDUCED_DHW_TARGETS.stopC} °C`,
-      'These native settings remain reduced during tariff reduction and the recovery hold. The stop register may govern AUX operation only; 50 °C is not an established compressor hot-water cutoff.'),
-  ], ['During the hold, normal ROOM and tariff operation allow compressor recovery and automatic DHWR starts are suppressed. The AUX restriction applies when enabled; cold-average protection can release AUX permission early while reduced DHW settings and DHWR suppression retain their original deadline.',
-    'At the deadline, captured normal DHW and operating-mode settings are restored and normal DHWR eligibility resumes. The reduced DHW settings return outside the hot-water hours of 05:45–19:45 and while a clearly cheaper period is coming. This does not force an immediate circulation pulse or end the thermal recovery assessment. Native AUX permission applies to the heat pump as a whole; it is not a space-heating-only command.',
-    'For hot water before the deadline, pause price control: this selects Normal heating and restores the captured native DHW settings. Start a timed circulation run if needed. A setting changed directly on the heat pump is respected; app parameter edits are available after pausing. The hold is an engineering setting, not a learned recovery time.']);
+      'These native settings remain reduced during reduced heating and the recovery hold. The stop register may govern electric-heater operation only; 50 °C is not an established compressor hot-water cutoff.'),
+  ], ['During the hold, the normal ROOM setting and released tariff relay allow compressor recovery, and automatic hot-water circulation is held back. The electric-heater restriction applies when enabled; cold-average protection can release the electric heater early while the reduced hot-water settings and the circulation hold keep their original deadline.',
+    'At the deadline, the saved normal hot-water and operating-mode settings are restored and scheduled circulation resumes. The reduced hot-water settings return outside the hot-water hours of 05:45–19:45 and while a clearly cheaper period is coming. This does not force an immediate circulation pulse or end the thermal recovery assessment. The electric-heater restriction applies to the heat pump as a whole; it is not a space-heating-only command.',
+    'For hot water before the deadline, pause heating control: this selects Normal heating and restores the saved hot-water settings. Start a timed circulation run if needed. A setting changed directly on the heat pump is respected; app parameter edits are available after pausing. The hold is an engineering setting, not a learned recovery time.']);
 }
 
 export function hotWaterCalculation() {
-  return calculation([equation('DHW contribution to the house model', 'H_DHW→rooms = 0',
-    'Thermal power in kW. Compressor and AUX activity routed to hot water is excluded from space-heating input. Tank and recirculation losses receive no room-heating credit.')],
+  return calculation([equation('Hot-water contribution to the house model', 'H_DHW→rooms = 0',
+    'Thermal power in kW. Compressor and electric-heater activity routed to hot water is excluded from space-heating input. Tank and circulation losses receive no room-heating credit.')],
   ['This fixed simplification keeps the room/slab model focused on space heating. It does not assert that physical hot-water heat losses vanish. Hot-water demand, delivered service and tank recovery are not matched between the action and its reference.']);
 }
 
@@ -152,8 +152,8 @@ export function outcomeCalculation(key) {
     indoorTemperature: comfortReferenceCalculation(),
     profit: calculation([equation('Mean assessed benefit', 'benefit = Σ(C_reference − C_executed) / (100 × n)', cost)],
       ['Both sides include space-heating recovery. Executed electricity uses recorded equipment states and estimated power unless metered; the unexecuted reference remains modeled. Incomplete attempts do not enter this mean.']),
-    auxProfit: calculation([equation('Mean for AUX-recovery cycles', 'benefit_AUX = Σ(C_reference − C_executed) / (100 × n_AUX)', cost)],
-      ['The subset requires observed space-heating AUX during recovery. This is each qualifying cycle’s total space-heating benefit, not the saving attributable to AUX alone. No qualifying cycles means unavailable.']),
+    auxProfit: calculation([equation('Mean for electric-heater recovery cycles', 'benefit_AUX = Σ(C_reference − C_executed) / (100 × n_AUX)', cost)],
+      ['The subset requires observed electric-heater use for space heating during recovery. This is each qualifying cycle’s total space-heating benefit, not the saving attributable to the electric heater alone. No qualifying cycles means unavailable.']),
     recoveryError: calculation([equation('Mean absolute recovery error', 'error = Σ|C_predicted,recovery − C_executed,recovery| / (100 × n)', cost)],
       ['The prediction was saved before execution. An altered schedule or inadequate coverage cannot qualify as an unchanged advance prediction. Lower error indicates closer cost prediction; it does not establish savings.']),
   }[key];
@@ -195,24 +195,24 @@ export function economicCalculation(strategyId,config={},{known=true}={}) {
   const strategy = HEATING_STRATEGIES.find(option => option.id === strategyId);
   return calculation([
     equation('Electrical energy and cost', 'E = Σ(P_space × Δt);  C = Σ(P_space × Δt × price) + C_tail',
-      'P_space is electrical kW; Δt is hours; price is cents/kWh. E is kWh and C is cents. C_tail prices remaining thermal deficit against the normal reference at the last forecast quote, bounded below by zero. This boundary estimate is identical across compared paths; it is not a quote beyond the forecast.'),
+      'P_space is electrical kW; Δt is hours; price is cents/kWh. E is kWh and C is cents. C_tail prices the stored heat still missing compared with the Normal heating path, at the last forecast price and never below zero. All compared paths use the same price; it is not a quote beyond the forecast.'),
     equation('Conservative benefit', 'B_low = B_nominal − max(cost_floor, B_nominal − min(B_nominal, B_stress−, B_stress+))',
       `Benefits are reference cost minus action cost in cents. The same two physical stress directions are applied to both paths. Configured cost_floor = ${value('economicUncertaintyFloorCents','ct')} is a minimum uncertainty deduction; it is not added to a larger stress deduction.`),
     equation('Starting hurdle', 'hurdle = minimum_benefit + discomfort_weight × D + hour_weight × extra_hours + start_weight × start',
-      `Independent monetary policy: minimum_benefit = ${value('minimumHomeBenefitCents','ct')} and discomfort_weight = ${value('homeDiscomfortCentsPerDegreeSquaredHour','ct/(°C²·h)')}. D is the positive additional hot/cold discomfort of the configured indoor average in °C²·h, summed separately by direction. start is 1 for a new intervention against normal operation. hour_weight = ${value('cycleHourCostCents','ct/h')} and start_weight = ${value('cycleStartCostCents','ct')}. These configurable decision penalties increase the saving required to choose a cycle; they are not electricity charges.`),
+      `Independent monetary policy: minimum_benefit = ${value('minimumHomeBenefitCents','ct')} and discomfort_weight = ${value('homeDiscomfortCentsPerDegreeSquaredHour','ct/(°C²·h)')}. D is the positive additional hot/cold temperature deviation of the configured indoor average in °C²·h, summed separately by direction. start is 1 for a new intervention against normal operation. hour_weight = ${value('cycleHourCostCents','ct/h')} and start_weight = ${value('cycleStartCostCents','ct')}. These configurable decision penalties increase the saving required to choose a cycle; they are not electricity charges.`),
     equation('Admission and preference', 'admit if B_low > hurdle;  N = B_low − discomfort_weight × D − hour_weight × extra_hours − start_weight × start;  retain N ≥ best_N − (1 − retained_fraction) × |best_N|',
       `Physical limits and evidence checks must also pass. For positive benefit, this retains ${strategy ? `${strategy.retainedBenefitFraction * 100}%` : 'the strategy’s required share'} of the best eligible conservative saving net of temperature deviation and duration penalties, so a deeper deviation is chosen only where it still pays. An explicitly reviewed manual minimum below zero can admit estimated extra cost; the absolute-value rule also handles a negative best benefit. The temperature deviation penalty is compared first, then combined preheat and reduction duration. Strategy changes do not change monetary settings.`),
   ], ['During continuation a positive minimum estimated saving and the cycle start penalty are omitted. A reviewed negative minimum remains in force, permitting its explicit estimated extra cost; temperature deviation and duration penalties still count. Accepted cycles retain their original tradeoff. An economic exit must compare continuing with ending, including restoration, recovery and remaining heat debt; missing or equal comparisons retain intent. Gentle is not an off switch. Automatic permission or explicit one-cycle approval determines whether a reviewed plan is applied.',
-    'The stress directions vary heat response and loss by 15%, initial reserve/slab by 0.5 °C, duty by 0.08, source electricity by its operating-point allowance, and AUX exposure by 50%. These cases are engineering allowances, not calibrated probabilities or a guarantee of annual savings.']);
+    'The stress directions vary heat response and loss by 15%, initial reserve/slab by 0.5 °C, duty by 0.08, source electricity by its operating-point allowance, and electric-heater exposure by 50%. These cases are engineering allowances, not calibrated probabilities or a guarantee of annual savings.']);
 }
 
 export function comfortReferenceCalculation() {
   return calculation([
     equation('Configured indoor average', 'T_indoor = Σ(wᵢ × Tᵢ);  Σwᵢ = 1',
-      'Default configured room weights are Bedroom 50%, Downstairs 25% and Upstairs 25%. The one normal-temperature reference and all comfort limits use this average.'),
+      'Default configured room weights are Bedroom 50%, Downstairs 25% and Upstairs 25%. The one Normal reference and all comfort limits use this average.'),
     equation('Continuous refinement', 'T_ref ← T_ref + (1 − exp(−h / 48)) × clamp(T_indoor − T_ref, −1, 1)',
       'h is newly supported occupied Normal observation time in hours. The 48-hour smoothing timescale and 1 °C innovation bound prevent one unusual interval dominating the reference. Reused observations earn no new movement.'),
-  ], ['A provisional reference starts after one supported hour of occupied Normal heating. The reference remains labelled provisional until 24 hours are supported by verified heating. The configured comfort limits apply from startup. Missing measurements pause progress and never erase an established reference.',
+  ], ['A provisional reference starts after one supported hour of occupied Normal heating. The reference remains labeled provisional until 24 hours are supported by verified heating. The configured comfort limits apply from startup. Missing measurements pause progress and never erase an established reference.',
     'Verified space-heating demand includes normal compressor-off periods for up to six hours after activity. When native evidence is unavailable, outdoor temperature at most 12 °C and an indoor–outdoor difference of at least 8 °C support a provisional estimate. Preheat, reduction, recovery, Away and material logged fireplace influence do not train it. Two hours of normal settling follow a controller intervention. Estimated missing-room temperatures never train the reference or thermal model.']);
 }
 
@@ -221,25 +221,25 @@ export function trialBudgetCalculation() {
     equation('Initial trial reservation', 'R_start = max(0, extra_cost, stress_exposure, displaced_saving)',
       'All amounts are in cents. This is estimated complete-cycle exposure, including recovery and remaining heat debt; it is not the entire electricity bill or a measured saving.'),
     equation('Complete-cycle cost difference', 'D_s = C_actual,s,prefix − C_Normal,s,prefix + C_action,s,remaining − C_Normal,s,remaining',
-      'Costs are estimated space-heating cents. Each physical scenario carries its own observed and Normal stored-heat states through the recorded prefix. The remaining forecasts start from those different states, include recovery and price remaining heat debt once. Signed earlier gains and costs are retained; DHW and recirculation service are excluded.'),
+      'Costs are estimated space-heating cents. Each physical scenario carries its own observed and Normal stored-heat states through the recorded prefix. The remaining forecasts start from those different states, include recovery and price remaining heat debt once. Signed earlier gains and costs are retained; hot water and its circulation are excluded.'),
     equation('Complete-cycle exposure', 'X_total = max(0, max_s D_s, max_s [G_s,prefix + G_s,remaining])',
-      'G is estimated income forgone by reducing electricity use at negative prices. Its positive interval differences are retained separately so other gains cannot erase this guard. Recorded compressor-power estimates share the reference source uncertainty; already observed AUX output is not multiplied by a future duty-risk allowance.'),
+      'G is estimated income forgone by reducing electricity use at negative prices. Its positive interval differences are retained separately so other gains cannot erase this guard. Recorded compressor-power estimates share the reference source uncertainty; already observed electric-heater output is not multiplied by a future duty-risk allowance.'),
     equation('Active trial reservation', 'R_new = max(R_old, X_total)',
       'Only max(0, X_total − R_old) needs additional allowance. A falling estimate gives no refund, and a forecast returning to an earlier value does not spend the same allowance twice. Original plans and forecasts stay unchanged.'),
   ], ['Admission and additional funding require room within the per-cycle cap. Automatic trials also need sufficient unreserved daily allowance; the cycle and daily ledger update atomically. A trial spanning midnight remains funded by its Finnish start day. Unknown exposure cannot authorize a new trial; an existing trial retains its accepted schedule and last valid estimates.',
-    'An explicitly edited, reviewed one-cycle budget is separate from the automatic daily ledger. An unchanged budget, permission-only edit or priority-only edit retains automatic restrictions. The daily limit caps automatic trial attempts and does not guarantee a trial. Learning from ordinary heating continues either way.',
+    'An edited allowance for one approved cycle is separate from the automatic daily ledger. An unchanged allowance, permission-only edit or priority-only edit retains automatic restrictions. The daily limit caps automatic trial attempts and does not guarantee a trial. Learning from ordinary heating continues either way.',
     'Known exposure above the funded reservation is tracked separately and reduces later automatic allowance on its start day. A separately reviewed allowance does not consume the automatic daily ledger. An overrun alone does not establish that ending the cycle costs less; cancellation needs a complete economic comparison or an independent protection or authority reason.',
     'Price threshold, daily attempt limit, Normal-hour spacing, cost allowance and evidence readiness are separate checks. A learning trial can have lower estimated savings than an economic alternative under the existing opportunity-cost rules. These budgets are not a bill guarantee.']);
 }
 
 export function inputCalculation(key) {
   if (key === 'model_hydronic_heat') return calculation([hydronicHeatEquation()],
-    ['This estimates the heat entering the building in thermal kW. The separate Combined compressor + auxiliary response coefficient converts it into the temperature model, where stored heat delays room warming. Electrical power and cost are calculated separately.']);
+    ['This estimates the heat entering the building in thermal kW. The separate Combined compressor + electric heater response coefficient converts it into the temperature model, where stored heat delays room warming. Electrical power and cost are calculated separately.']);
   if (key === 'model_fireplace_release') return calculation([
     equation('Cumulative release from one load', 'C_raw(t) = 1 − [18 × exp(−t/18) − 2 × exp(−t/2)] / 16',
       't is elapsed time in hours. C(t) is 0 before ignition, C_raw(t) / C_raw(120) between 0 and 120 hours, and 1 thereafter.'),
     equation('Average release during an interval', 'r̄ = Σ m_i × [C(t_end − t_i) − C(t_start − t_i)] / Δt',
-      'm_i is logged fuel in kg, t_i is its ignition time and Δt is interval duration in hours. r̄ is the pooled fuel-equivalent release in kg/h; overlapping loads add together.'),
+      'm_i is logged fuel in kg, t_i is its ignition time and Δt is interval duration in hours. r̄ is the shared fuel-equivalent release in kg/h; overlapping loads add together.'),
   ], ['The fixed curve uses a 2-hour burn scale and an 18-hour release scale, normalized over a 120-hour horizon. The learned fireplace coefficient converts this release to a temperature-model input. These are logged kilograms and a delayed response, not measured delivered heat.']);
   return {
     model_indoor_temperature: calculation([equation('Configured indoor average', 'T_in = Σ(w_i × T_i) / Σw_i',
@@ -250,7 +250,7 @@ export function inputCalculation(key) {
     model_compressor_duty: calculation([equation('Routed compressor duty', 'd = space-heating compressor runtime / interval duration',
       'd ranges from 0 to 1; the chart displays 100 × d percent. Runtime and interval duration use the same units.')],
     ['Recorded compressor activity is intersected with recorded hot-water routing. Known non-space-heating activity contributes zero; missing routing while the compressor runs remains unknown.']),
-    model_auxiliary_power: calculation([equation('AUX electrical estimate', 'A = P_rated × output / 100',
+    model_auxiliary_power: calculation([equation('electric-heater electrical estimate', 'A = P_rated × output / 100',
       'P_rated is configured heater capacity in kW; output is recorded percent. Values within 2 percentage points of a third-stage boundary are snapped to 0, ⅓, ⅔ or full rated output.')],
     ['Space-heating routing selects the part used by the house model. This is an estimate from recorded output and nominal capacity; it is not a heat-meter measurement.']),
     model_room_boost: calculation([equation('Recorded ROOM increase', 'b = ROOM_requested − ROOM_baseline',
@@ -273,7 +273,7 @@ export function validationCalculation(key) {
       'h_j is episode duration. Later episodes receive equal weight; intervals within each episode are duration-weighted. Multiply by 100 for percentage points.'),
     equation('Within-episode timing error', 'MAE_interval = mean_j [Σ_i |d_predicted,i − d_observed,i| × Δt_i / h_j]',
       'Taking the absolute error before summing also exposes opposing timing errors that cancel in mean episode duty.'),
-  ], ['Training and later checks use covered closed episodes with the matching hydraulic treatment, including useful manual and interrupted treatments. Supported duration must be demonstrated by at least three training and three later episodes. Recent observations also update explicitly unchecked estimates. DHW diversion is not attributed to a space-heating treatment. The check conditions on recorded temperatures and requested mode; it does not validate a forecast made before the cycle.']);
+  ], ['Training and later checks use covered closed episodes with the matching hydraulic treatment, including useful manual and interrupted treatments. Supported duration must be demonstrated by at least three training and three later episodes. Recent observations also update explicitly unchecked estimates. Time spent heating hot water is not attributed to a space-heating treatment. The check conditions on recorded temperatures and requested mode; it does not validate a forecast made before the cycle.']);
   if (key === 'advance' || key === 'Forecast saved before the cycle') return calculation([
     equation('Frozen temperature prediction', 'MAE_T = mean_cycles [Σ_i |T_frozen,i − T_observed,i| × Δt_i / ΣΔt_i]',
       'The result is in °C. Each eligible cycle is equally weighted; its temperature error is weighted by observation duration.'),
@@ -295,29 +295,29 @@ export function circulationCalculation(model) {
   return calculation([
     equation('Nominal chart circulation electricity', 'E_circulation = P_circulation × h_compressor',
       `E_circulation is electrical kWh; P_circulation is ${Number.isFinite(power) ? power.toFixed(3) : 'Unavailable'} kW in the selected model. h_compressor is covered observed compressor runtime in hours. Historical charts use their own dated configuration, not this model's current value.`),
-  ], ['Historical Heat pump charts combine nominal compressor and circulation electricity with estimated AUX electricity. Home planning and committed learning use the manufacturer source map, which already includes circulation pumps; they add zero extra circulation power. These are separate labeled estimates, not metered electricity or quantities to add together.']);
+  ], ['Historical Heat pump charts combine nominal compressor and circulation electricity with estimated electric-heater electricity. Home planning and committed learning use the manufacturer source map, which already includes circulation pumps; they add zero extra circulation power. These are separate labeled estimates, not metered electricity or quantities to add together.']);
 }
 
 export function dhwrCalculation(model) {
   const power = model.energy?.dhwrKw;
   return calculation([
-    equation('Recirculation electricity', 'E_DHWR = P_DHWR × h_recorded',
-      `E_DHWR is electrical kWh; P_DHWR is ${Number.isFinite(power) ? power.toFixed(3) : 'Unavailable'} kW in the selected model. h_recorded is covered recirculation runtime in hours. Historical intervals use their own recorded configuration revisions.`),
-  ], ['This is a fixed configured electrical assumption, not fitted or metered power. It contributes to recorded electrical estimates only during recorded DHWR operation; it does not enter the room heat balance or establish space-heating savings. Missing power remains unavailable rather than being replaced with today’s default.']);
+    equation('Hot-water circulation electricity', 'E_DHWR = P_DHWR × h_recorded',
+      `E_DHWR is electrical kWh; P_DHWR is ${Number.isFinite(power) ? power.toFixed(3) : 'Unavailable'} kW in the selected model. h_recorded is covered circulation runtime in hours. Historical intervals use their own recorded configuration revisions.`),
+  ], ['This is a fixed configured electrical assumption, not fitted or metered power. It contributes to recorded electrical estimates only during recorded hot-water circulation; it does not enter the room heat balance or establish space-heating savings. Missing power remains unavailable rather than being replaced with today’s default.']);
 }
 
 export function calibrationCalculation(key) {
-  const weighting = 'α = 1 / min(20, n + 2), where n counts prior useful completed-episode updates, including episodes contributing other energy diagnostics. It is not just the number of AUX or metered episodes. clamp(x, lo, hi) keeps x within the stated bounds.';
-  if (['auxiliary', 'Auxiliary exposure calibration'].includes(key)) return calculation([
-    equation('Episode AUX correction', 'x_episode = clamp(x_frozen × E_AUX,executed / max(0.05, E_AUX,predicted), 0.2, 4)',
-      'E is space-heating AUX electricity in kWh. x_frozen is the exposure scale saved with the cycle; recorded AUX output and known routing are required.'),
-    equation('Updated AUX exposure scale', 'x_new = clamp(x_old + α × (x_episode − x_old), 0.2, 4)', weighting),
-    equation('Forecast AUX power', 'A_predicted = min(P_rated, max(A_normal, P_rated × risk × s) + A_repay)',
-      'A_predicted, A_normal and P_rated are electrical kW. A_normal is the recent recorded Normal AUX mean when available and heating is forecast; it is not scaled twice by recovery calibration. risk combines native threshold and shortfall readings, recovery, and preheat without native write access. s is x_new, except for assumed recovery use, where it is max(0, x_new − 1). A_repay is the withheld heat that a compressor without spare capacity cannot repay. An applicable AUX restriction sets the forecast to zero. Missing Normal AUX evidence supplies no invented baseline consumption or savings credit.'),
-  ], ['This adjusts predicted AUX exposure, not the shared response per thermal kWh. Episode electricity remains estimated from observed stages unless separately metered. Paired stress scenarios also vary AUX exposure.']);
+  const weighting = 'α = 1 / min(20, n + 2), where n counts prior useful completed-episode updates, including episodes contributing other energy diagnostics. It is not just the number of electric-heater or metered episodes. clamp(x, lo, hi) keeps x within the stated bounds.';
+  if (['auxiliary', 'Electric heater exposure calibration'].includes(key)) return calculation([
+    equation('Episode electric-heater correction', 'x_episode = clamp(x_frozen × E_AUX,executed / max(0.05, E_AUX,predicted), 0.2, 4)',
+      'E is space-heating electric-heater electricity in kWh. x_frozen is the exposure scale saved with the cycle; recorded electric-heater output and known routing are required.'),
+    equation('Updated electric-heater exposure scale', 'x_new = clamp(x_old + α × (x_episode − x_old), 0.2, 4)', weighting),
+    equation('Forecast electric-heater power', 'A_predicted = min(P_rated, max(A_normal, P_rated × risk × s) + A_repay)',
+      'A_predicted, A_normal and P_rated are electrical kW. A_normal is the recent recorded Normal electric-heater mean when available and heating is forecast; it is not scaled twice by recovery calibration. risk combines native threshold and shortfall readings, recovery, and preheat without native write access. s is x_new, except for assumed recovery use, where it is max(0, x_new − 1). A_repay is the withheld heat that a compressor without spare capacity cannot repay. An applicable electric-heater restriction sets the forecast to zero. Missing Normal electric-heater evidence supplies no invented baseline consumption or savings credit.'),
+  ], ['This adjusts predicted electric-heater exposure, not the shared response per thermal kWh. Episode electricity remains estimated from observed stages unless separately metered. Paired stress scenarios also vary electric-heater exposure.']);
   if (['recovery', 'Recovery electricity multiplier', 'Recovery diagnostic calibration'].includes(key)) return calculation([
-    equation('Recovery correction excluding AUX', 'm_episode = clamp(m_frozen × (E_executed − E_AUX,executed) / (E_predicted − E_AUX,predicted), 0.75, 4)',
-      'All energies are recovery electricity in kWh; the predicted non-AUX component must be at least 0.25 kWh. Subtracting AUX prevents attributing the same extra energy to both calibrations.'),
+    equation('Recovery correction excluding the electric heater', 'm_episode = clamp(m_frozen × (E_executed − E_AUX,executed) / (E_predicted − E_AUX,predicted), 0.75, 4)',
+      'All energies are recovery electricity in kWh; the predicted part without the electric heater must be at least 0.25 kWh. Subtracting the electric heater prevents attributing the same extra energy to both calibrations.'),
     equation('Updated recovery diagnostic', 'm_new = clamp(m_old + w × (m_episode − m_old), 0.75, 4)',
       `w is α for metered energy and min(α, 0.2) for estimates. ${weighting}`),
   ], ['The retained multiplier summarizes recovery-energy mismatch. It is a reporting diagnostic and is not applied as an extra heat gain or multiplier in the current trajectory predictor.']);
@@ -327,8 +327,8 @@ export function calibrationCalculation(key) {
     equation('Updated relative allowance', 'u_new = clamp(max(1.5e, u_old + α × (1.5e − u_old)), u_floor, 1.5)',
       `u_floor is 0.4 until six measured episodes, then 0.2. ${weighting}`),
     equation('Reported path cost uncertainty', 'U_cost = max(5, u × [Σ|C_interval| + |C_tail|] + U_unobserved_AUX)',
-      'All costs are in cents. Without H66 availability, U_unobserved_AUX adds 0.5 × predicted AUX kWh × the nonnegative forecast-boundary tariff; otherwise that term is zero.'),
-  ], ['The initial relative allowance is 0.6. Unexpected observed AUX after a near-zero AUX prediction raises it to at least 0.6. It supports reported path and cycle-assessment uncertainty; automatic economic admission uses its separate paired physical stress cases and configurable minimum uncertainty deduction, default zero. It is neither meter accuracy nor a confidence level.']);
+      'All costs are in cents. Without H66 availability, U_unobserved_AUX adds 0.5 × predicted electric-heater kWh × the nonnegative forecast-boundary tariff; otherwise that term is zero.'),
+  ], ['The initial relative allowance is 0.6. Unexpected electric-heater use after a near-zero prediction raises it to at least 0.6. It supports reported path and cycle-assessment uncertainty; automatic economic admission uses its separate paired physical stress cases and configurable minimum uncertainty deduction, default zero. It is neither meter accuracy nor a confidence level.']);
   return undefined;
 }
 

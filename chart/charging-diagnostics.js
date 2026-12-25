@@ -3,6 +3,7 @@ import { CHARGING_CONTROL_CAUSES as CONTROL_CAUSES } from './charging-status.js'
 import { isReadOnlyReplica } from './replica-status.js';
 import { projectChargingReportHistory, CHARGING_EVENT_FILTERS, chargingFindingCounts } from './charging-report-history.js';
 import { chargingSharedText, chargingSharedSummary } from './charging-shared.js';
+import { chargingTestPhases } from './charging-tests.js';
 import { setSelectPaging } from './select-picker.js';
 
 const OUTCOMES = { 'in-progress': 'Outcome not yet confirmed', 'target-confirmed': 'Target confirmed by vehicle',
@@ -15,15 +16,15 @@ const COVERAGE = { identification: 'Vehicle identification', initialRelease: 'Dr
   completion: 'Native vehicle limit reached and stopped', energy: 'Recorded energy coverage' };
 
 const EVENTS = {
-  'shelly-pause-interrupted': 'SYS transition interrupted an owned pause',
-  'shelly-sys-off': 'SYS permission Stop observed', 'shelly-sys-on': 'SYS permission Enable observed',
-  'shelly-permission-restored': 'Native permission restored', 'shelly-readback-reconciled': 'Start reconciled with SYS readback',
-  'shelly-recovery-waiting': 'SYS startup recovery scheduled', 'shelly-recovery-attempt': 'SYS startup retry attempted',
+  'shelly-pause-interrupted': 'Charger system interrupted a pause',
+  'shelly-sys-off': 'Charger system permission Stop observed', 'shelly-sys-on': 'Charger system permission Enable observed',
+  'shelly-permission-restored': 'Native permission restored', 'shelly-readback-reconciled': 'Start reconciled with the charger system’s reported state',
+  'shelly-recovery-waiting': 'Charger system startup recovery scheduled', 'shelly-recovery-attempt': 'Charger system startup retry attempted',
   'shelly-reboot-observed': 'Charger reboot observed', 'shelly-reboot-reconciliation': 'Reboot readings required reconciliation',
   'shelly-reboot-baseline': 'Charger readings verified after reboot', 'shelly-reboot-restored': 'Control reconciled after reboot',
   'shelly-reboot-blocked': 'Charger reboot recovery waiting', 'shelly-reboot-superseded': 'Recovery interrupted by another reboot',
-  'shelly-recovery-restored': 'SYS startup recovery succeeded · sustained draw observed',
-  'shelly-recovery-exhausted': 'SYS startup recovery exhausted', 'shelly-recovery-cancelled': 'SYS startup recovery cancelled',
+  'shelly-recovery-restored': 'Charger system startup recovery succeeded · sustained draw observed',
+  'shelly-recovery-exhausted': 'Charger system startup recovery exhausted', 'shelly-recovery-cancelled': 'Charger system startup recovery cancelled',
   connected: 'Connection observed', 'observation-started': 'Monitoring began during this connection',
   unplugged: 'Vehicle unplugged', 'connection-replaced': 'Connection changed', 'observation-gap': 'Observation gap',
   'physical-evidence-lost': 'Measured draw became unavailable', 'physical-evidence-restored': 'Measured draw available again',
@@ -59,7 +60,7 @@ const percent = value => Number.isFinite(value) ? `${number(value)}%` : 'Unknown
 const vehicleName = value => lookup({ bmw: 'BMW', tesla: 'Tesla' }, value) ?? 'Unidentified';
 const sourceName = value => lookup({ 'bmw-cardata': 'BMW', teslamate: 'TeslaMate', 'bmw-target-filter': 'BMW target filter',
   mqtt: 'MQTT', vehicle: 'Vehicle', simulation: 'Simulation', 'easee-equalizer': 'Equalizer', easee: 'Easee', 'easee-ocpp': 'Local OCPP', 'shelly-evse': 'Shelly EVSE' }, value) ?? null;
-const STATE_LABELS = { disabled: 'Automatic off', unknown: 'Unknown', none: 'No charging periods',
+const STATE_LABELS = { disabled: 'Automatic charging is off', unknown: 'Unknown', none: 'No charging periods',
   unavailable: 'Unavailable', release: 'Release requested', waiting: 'Waiting for a period', planned: 'Periods proposed',
   complete: 'Requested charge estimated complete', disconnected: 'Disconnected', manual: 'Manual instruction',
   observing: 'Observing only', observed: 'Observing only', released: 'Restriction released',
@@ -69,7 +70,7 @@ const SCHEDULE_LABELS = { none: 'No controller charging schedule', proposed: 'Pr
 const PLAN_CAUSES = { 'control-unsupported': 'Scheduling control is unsupported', disabled: 'Automatic charging is off',
   observing: 'Observing only', manual: 'Manual instructions have priority', released: 'Charging permission released',
   disconnected: 'Vehicle disconnected', unavailable: 'Planning reason unavailable', 'charge-now': 'Charge now requested',
-  'session-pause': 'Paused here until unplugging',
+  'session-pause': 'Paused until unplugging',
   'cheapest-feasible-periods': 'Cheapest feasible charging periods', 'cheapest-feasible-start': 'Cheapest feasible charging start',
   'minimum-already-satisfied': 'Requested charge is already satisfied', 'vehicle-start-after-deadline': 'Vehicle start is after ready-by',
   'multiple-external-load-balancers': 'Multiple external load balancers cannot be allocated together',
@@ -118,7 +119,7 @@ function controlText(value = {}, snapshot = false) {
   const permission = automatic === true ? 'Automatic charging on' : automatic === false ? 'Automatic charging off' : 'Automatic charging state unknown';
   const extra = value.chargeNow === true ? ' · Charge now on' : '';
   const pausedHere = !snapshot && value.reasonCode === 'session-pause';
-  const schedule = pausedHere ? 'Paused here until unplugging' : lookup(SCHEDULE_LABELS, value.scheduleState) ?? 'Schedule state unknown';
+  const schedule = pausedHere ? 'Paused until unplugging' : lookup(SCHEDULE_LABELS, value.scheduleState) ?? 'Schedule state unknown';
   const priority = value.manual === true && !pausedHere ? ' · Manual charger instruction has priority' : '';
   const identification = value.identificationActive === true ? ' · Identification check in progress'
     : value.identification === 'observing' ? ' · Identification awaiting matching reports' : '';
@@ -153,7 +154,7 @@ export function chargingReportFacts(report, timezone = 'Europe/Helsinki') {
     ['Vehicle', `${vehicleName(current.vehicleId)} · ${actual}`],
     ...(current.identification ? [['Identification', [lookup(EVENTS, current.identification) ?? 'Identification state unknown',
       lookup(IDENTIFICATION_CAUSES, current.identificationReason)].filter(Boolean).join(' · ')]] : []),
-    ['Battery input', inputText(current.soc)],
+    ['Battery level', inputText(current.soc)],
     ['Requested target', inputText(current.target)],
     ['Ready by', Number.isFinite(current.deadlineAt) ? time(current.deadlineAt, timezone) : 'Unavailable'],
     ['Measured draw / status', `${physical}${chargerStatus}`],
@@ -177,11 +178,11 @@ export function chargingPlanChanges(changes, timezone = 'Europe/Helsinki') {
     state: ['Planner state', value => lookup(STATE_LABELS, value) ?? 'Unknown'],
     schedule: ['Controller schedule', value => lookup(SCHEDULE_LABELS, value) ?? 'Unknown'],
     readyBy: ['Ready by', value => time(value, timezone)],
-    flexibility: ['One-day flexibility', value => !value ? 'No active allowance'
-      : `${lookup({ allow: 'One extra day approved', cancel: 'Allowance canceled', consume: 'Approved deadline is now normal' }, value.action) ?? 'Deadline permission recorded'} · ready by ${time(value.effectiveReadyByAt, timezone)}`
+    flexibility: ['One extra day', value => !value ? 'Not allowed'
+      : `${lookup({ allow: 'One extra day approved', cancel: 'Extra day cancelled', consume: 'Approved deadline is now normal' }, value.action) ?? 'Deadline permission recorded'} · ready by ${time(value.effectiveReadyByAt, timezone)}`
         + (value.action === 'allow' && Number.isFinite(value.checkpointAt) ? ` · +1 day marker until ${time(value.checkpointAt, timezone)}` : '')],
-    startingSoc: ['Starting-charge input', percent],
-    soc: ['Battery input', percent],
+    startingSoc: ['Starting charge', percent],
+    soc: ['Battery level', percent],
     target: ['Requested target', percent],
     capacity: ['Usable capacity', value => Number.isFinite(value) ? `${number(value)} kWh` : 'Unknown'],
     vehicle: ['Vehicle identification', vehicleName],
@@ -317,7 +318,7 @@ export function createChargingDiagnosticsPanel({ document, request, onOpenTest =
   const reportPath = suffix => `/api/charging/reports/${encodeURIComponent(selectedReport)}${suffix}?${query()}`;
   const controlLabels = { off: 'Automatic control inactive', waiting: 'Controller waiting', paused: 'Controller pause', active: 'Charging permission active',
     released: 'Controller restriction released', provisional: 'Provisional charging permission', identifying: 'Identification check',
-    unconfirmed: 'Charger instruction unconfirmed', 'pause-unconfirmed': 'Pause unconfirmed', uncertain: 'Charger instruction uncertain',
+    unconfirmed: 'Charger instruction unconfirmed', 'pause-unconfirmed': 'Pause requested', uncertain: 'Charger instruction uncertain',
     'ownership-uncertain': 'Instruction ownership uncertain', unavailable: 'Charger control information unavailable', yielded: 'Charger instruction has priority', manual: 'Manual charger instruction', disconnected: 'Charger disconnected' };
   const changeTitle = (changes, fallback) => changes.length === 1 ? `${changes[0].label} changed`
     : changes.length > 1 ? `${changes.length} plan & input changes` : fallback;
@@ -365,13 +366,13 @@ export function createChargingDiagnosticsPanel({ document, request, onOpenTest =
           details.push(`${side === 'before' ? 'Before' : 'After'} · ${lookup({ start_charging: 'Start permission', current_limit: 'Current setting', work_state: 'Native state' }, role)}: ${field.value}${role === 'current_limit' ? ' A' : ''} · ${updated} · Received ${evidenceTime(field.receivedAt, timezone)}`);
         }
       }
-      if (proof.intent) details.push(`Recorded choice: ${proof.intent.pause ? 'Pause' : proof.intent.chargeNow ? 'Charge now' : proof.intent.automatic ? 'Automatic' : 'Automatic off'}`);
+      if (proof.intent) details.push(`Recorded choice: ${proof.intent.pause ? 'Pause' : proof.intent.chargeNow ? 'Charge now' : proof.intent.automatic ? 'Automatic charging' : 'Automatic charging is off'}`);
       if (proof.continuityRetained) details.push('Saved session retained across the reboot gap under the approved continuity policy.');
-      if (proof.outcome) details.push(`Reconciled control: ${lookup({ waiting: 'Waiting', paused: 'Paused', active: 'Active', released: 'Released', provisional: 'Provisional', manual: 'Independent instruction retained', off: 'Automatic off' }, proof.outcome)}. Physical draw is separate.`);
-      if (proof.reason) details.push(lookup({ checking: 'Checking boot evidence', 'readback-required': 'Waiting for complete stable readback',
-        'control-changed': 'Control changed during verification', 'native-restriction': 'Native restriction or unsupported state',
+      if (proof.outcome) details.push(`Reconciled control: ${lookup({ waiting: 'Waiting', paused: 'Paused', active: 'Active', released: 'Released', provisional: 'Provisional', manual: 'Independent instruction retained', off: 'Automatic charging is off' }, proof.outcome)}. Physical draw is separate.`);
+      if (proof.reason) details.push(lookup({ checking: 'Checking boot evidence', 'readback-required': 'Waiting for complete, stable charger reports',
+        'control-changed': 'Control changed during the check', 'native-restriction': 'Native restriction or unsupported state',
         'independent-instruction': 'Independent instruction requires ordinary reconciliation', 'session-changed': 'Physical connection changed',
-        'clock-unconfirmed': 'Clock evidence is unconfirmed', 'reboot-unconfirmed': 'Another boot requires verification', reconciled: 'Current readings reconciled' }, proof.reason) ?? 'Recovery evidence unconfirmed');
+        'clock-unconfirmed': 'Clock evidence is unconfirmed', 'reboot-unconfirmed': 'Another restart needs a check', reconciled: 'Current readings reconciled' }, proof.reason) ?? 'Recovery evidence unconfirmed');
     }
     if (row.origin) details.push(lookup({ 'charge-now': 'Charge now', scheduled: 'Scheduled charging' }, row.origin) ?? 'Instruction origin not recognized');
     if (Number.isInteger(row.attempt)) details.push(`Retry ${row.attempt} of 3`);
@@ -469,7 +470,7 @@ export function createChargingDiagnosticsPanel({ document, request, onOpenTest =
     p.assumptions.hidden = !view.assumptions; p.warnings.hidden = !view.warnings;
     p.periods.hidden = plan.scheduleState === 'none';
     setText(p.state, `Planner state: ${lookup(STATE_LABELS, plan.state) ?? 'Unknown'} · Planning inputs ${plan.inputStatus ?? 'unknown'}`);
-    setText(p.clocks, [['soc', 'Charge input'], ['target', 'Target'], ['capacity', 'Capacity']].map(([key, label]) => {
+    setText(p.clocks, [['soc', 'Battery level'], ['target', 'Target charge'], ['capacity', 'Capacity']].map(([key, label]) => {
       const input = plan.inputs?.[key];
       return `${label}: measured ${time(input?.measuredAt, timezone, true)} · received ${time(input?.receivedAt, timezone, true)}`;
     }).join('\n'));
@@ -512,7 +513,7 @@ export function createChargingDiagnosticsPanel({ document, request, onOpenTest =
     setText(context, report ? `${report.recorded ? 'Recorded master report · ' : ''}${report.previousEquipment ? 'Previous charger equipment · ' : ''}${report.vehicleId ? vehicleName(report.vehicleId) : 'Vehicle unconfirmed'} · ${report.endedAt === null ? report.recorded ? 'Connected at snapshot' : 'Connected' : `Ended ${time(report.endedAt, timezone)}`} · Last assessed ${time(report.evaluatedAt, timezone)}` : '');
     const run = status?.charging?.physicalTests?.runs?.find(row => row.chargerId === selectedCharger && report && row.report?.id === report.id);
     guided.hidden = !run; guidedVehicle = run?.vehicleId ?? null; guidedRunId = run?.id ?? null;
-    setText(guidedNote, run ? `${run.program === 'vehicle-schedule' ? 'Vehicle schedule test' : 'Immediate charging test'} · ${run.phase.replaceAll('-', ' ')}` : '');
+    setText(guidedNote, run ? `${run.program === 'vehicle-schedule' ? 'Vehicle waits for its schedule' : 'Normal charging test'} · ${chargingTestPhases[run.phase] ?? run.phase.replaceAll('-', ' ')}` : '');
     const scope = `${selectedCharger}:${selectedReport}`;
     if (renderedScope !== scope) { dialog.scrollTop = 0; renderedScope = scope; } else dialog.scrollTop = scroll;
     const factRows = chargingReportFacts(report, timezone).flatMap(([label, value]) => [{ key: `${label}:label`, tag: 'dt', text: label }, { key: `${label}:value`, tag: 'dd', text: value }]);
@@ -634,7 +635,7 @@ export function createChargingDiagnosticsPanel({ document, request, onOpenTest =
       for (const page of reportPages) page.reports = page.reports.flatMap(row => row.id !== selectedReport ? [row]
         : response.deleted || collection.value === 'saved' && !response.saved ? [] : [response]);
       remoteReports = reportPages.flatMap(page => page.reports);
-      receipts.set(scope, { at: Date.now(), text: response.deleted ? 'Session report and its events deleted.' : action === 'save' ? 'Report saved permanently in this database, including future events for this session.' : 'Report removed from saved. Ordinary retention applies.', failed: false });
+      receipts.set(scope, { at: Date.now(), text: response.deleted ? 'Session report and its events deleted.' : action === 'save' ? 'Report saved permanently in this database, including future events for this connection.' : 'Report removed from saved. Ordinary retention applies.', failed: false });
       try { await afterMutation(); }
       catch { error = 'The report change was saved, but dashboard status could not be refreshed.'; }
     } catch (failure) { if (epoch === selectionEpoch && scope === `${selectedCharger}:${selectedReport}`) receipts.set(scope, { at: Date.now(), text: failure.message, failed: true }); }

@@ -130,7 +130,7 @@ try {
   }
   await evaluate("document.querySelectorAll('#providers .provider-fold').forEach(node => node.open = ['market','main-temperatures'].includes(node.closest('[data-provider]').dataset.provider))");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.provider-standby-state')].map(node => node.textContent)"),
-    ['Check failed', 'Usable at last check', 'Partial coverage']);
+    ['Check failed', 'Usable at last check', 'Partly available']);
   assert.equal(await evaluate("document.querySelector('[data-provider=market] .provider-category-state').textContent"), 'Available');
   assert.match(await evaluate("document.querySelector('[data-provider=market] .provider-category-meta').textContent"), /Backup check needs attention/);
   await evaluate(`document.getElementById('recording-details').open = true;
@@ -166,7 +166,7 @@ try {
   await evaluate("globalThis.standbySmokeMode = 'selected-failure'; globalThis.refreshStandbySmoke()");
   for (let i = 0; i < 200 && !await evaluate("document.querySelector('[data-check=outdoor] .provider-standby-state').textContent === 'Check failed'"); i++) await pause(25);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.provider-standby-state')].map(node => node.textContent)"),
-    ['Check failed', 'Check failed', 'Partial coverage'], 'A remembered selected backup does not conceal its failed or partial latest check');
+    ['Check failed', 'Check failed', 'Partly available'], 'A remembered selected backup does not conceal its failed or partial latest check');
   assert.equal(await evaluate("document.querySelectorAll('.provider-standby-list > li[data-state=attention]').length"), 3);
   await evaluate("document.querySelector('[data-check=outdoor] .status-detail-trigger').click()");
   assert.match(await evaluate("document.getElementById('status-detail-popover').textContent"), /selected for the current feed/);

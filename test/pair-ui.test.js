@@ -142,7 +142,7 @@ test('shared-checkpoint rejoin discloses retained journal changes without claimi
   for (const discardUnrecovered of [true, false]) {
     const message = pairConfirmation('rejoin', { incremental: true, discardUnrecovered });
     assert.match(pairConfirmation('rejoin', { incremental: true, discardUnrecovered, verifyWithFullSnapshot: true }),
-      /Full history verification is selected.*matching checkpoint.*may take longer/);
+      /A full database check is selected.*matching checkpoint.*may take longer/);
     assert.match(message, /inactive journal branch/); assert.match(message, /no automatic expiry/);
     assert.doesNotMatch(message, /full database-sized copy|previous database is retained/);
   }
@@ -342,7 +342,7 @@ test('a standalone authority loser remains readable and its chart stops at autho
   const display = replicaDisplay(status);
   assert.equal(display.available, true);
   assert.equal(display.snapshotAt, stoppedAt);
-  assert.match(display.summary, /controller is stopped/);
+  assert.match(display.summary, /control is stopped/);
   assert.doesNotMatch(display.summary, /first verified|automatically/);
   assert.equal(display.verifiedAt, null, 'an earlier outgoing backup cannot verify the local stopped controller database');
 });
@@ -831,7 +831,7 @@ test('checked empty protected history offers plain resume, preserves verificatio
   assert.equal(await actions.run('rejoin', { verifyWithFullSnapshot: true }), true);
   assert.deepEqual(sent, [{ nodeId, action: 'rejoin', requestId: id, confirmed: true, previewId, verifyWithFullSnapshot: true }]);
   assert.match(warnings[0], /No additional history needs recovery.*Verify the other computer.*transaction checkpoint is confirmed/);
-  assert.match(warnings[0], /Full history verification is selected/);
+  assert.match(warnings[0], /A full database check is selected/);
   assert.doesNotMatch(warnings[0], /skip|discard|unmatched|divergent|retained|must be complete/i);
   const { document, $ } = fixture(); createPairPanel({ document, request: async () => {}, now: () => now }).update(view);
   assert.equal($('pairing-history-recovery').textContent, 'Review history');
@@ -839,7 +839,7 @@ test('checked empty protected history offers plain resume, preserves verificatio
   assert.equal($('pairing-rejoin').disabled, false);
   assert.equal($('pairing-rejoin').dataset.tone, 'neutral');
   assert.equal($('pairing-rejoin-help').textContent, 'Verify the other computer and bring it up to date with this master.');
-  assert.match($('pairing-sync').textContent, /paused after a verification failure/);
+  assert.match($('pairing-sync').textContent, /paused after a failed database check/);
   assert.match($('pairing-recovery').textContent, /No additional history to recover/);
   assert.doesNotMatch($('pairing-recovery').textContent, /not yet been assessed/);
 });

@@ -118,7 +118,7 @@ The Home card's **Planned actions** row shows the next scheduled action and its
 time: preheat, reduced heating, recovery, the end of manual preheat, or an
 automatic resume. Manual preheat and automatic resume have independent deadlines;
 the earlier action appears first. With no scheduled action it reads **No actions
-scheduled**, including during an indefinite pause. The **Heat control** badge shows
+scheduled**, including during an indefinite pause. The **Heating control** badge shows
 the current Automatic / Paused choice. Heating can continue while paused.
 Recovery does not promise a completion time; the row reads **Next action after
 recovery**. Missing timing remains explicitly unavailable. Simulation uses
@@ -177,7 +177,7 @@ Savings strategy changes only the share of the best eligible conservative saving
 after temperature deviation and duration penalties, to retain; the monetary fields remain independent. Reduction limit without pump
 telemetry ends the upper Advanced settings region. A separate **Learning trials**
 box follows, with **Enable learning trials** in its heading. Its two body inputs
-are **One-cycle experiment budget** and **Learning priority price threshold**;
+are **One-cycle trial allowance** and **Learning priority price threshold**;
 both remain visible but disabled when trials are unchecked. Exploration follows
 the selected plan directly. A suggestion’s **Use in scenario** action fills the
 draft and focuses the first changed field for review; **Compare scenario** runs
@@ -204,13 +204,13 @@ Closing and reopening the window retains the capture and draft until Refresh.
 | --- | --- | --- |
 | Maximum reduction | `controller.max_reduction_hours` | 0.25–46 hours |
 | Maximum reduction while away | `controller.max_away_reduction_hours` | 0.25–46 hours |
-| Reduction limit without pump telemetry | `controller.max_unobserved_reduction_hours` | 0.25–46 hours; an additional ceiling within the ordinary reduction limit when a cycle is planned; an accepted cycle keeps its schedule if telemetry is lost later |
+| Reduction limit without heat-pump control | `controller.max_unobserved_reduction_hours` | 0.25–46 hours; an additional ceiling within the ordinary reduction limit when a cycle is planned; an accepted cycle keeps its schedule if telemetry is lost later |
 | Allowed average temperature drop | `controller.max_drop_c` | 0–35 °C |
 | Allowed average temperature rise | `controller.max_rise_c` | 0.25–35 °C |
 | Maximum preheat | `controller.max_preheat_hours` | 0.25–24 hours |
 | Maximum ROOM setting increase | `controller.preheat_room_boost_c` | Whole degrees, 1–5 °C, within native ROOM headroom; the planner also compares +2 °C |
 | Enable learning trials | `controller.learning_trials` | Boolean; reviewed cycle only, independent of saved permission |
-| One-cycle experiment budget | `controller.max_trial_cost_cents` | Nonnegative cents; separate from the automatic daily experiment budget |
+| One-cycle trial allowance | `controller.max_trial_cost_cents` | Nonnegative cents; separate from the automatic daily trial allowance |
 | Minimum estimated saving | `controller.minimum_home_benefit_cents` | Cents; a negative value explicitly permits estimated extra cost |
 | Temperature deviation penalty | `controller.home_discomfort_cents_per_degree_squared_hour` | Nonnegative cents per °C²-hour |
 | Cycle start penalty | `controller.cycle_start_cost_cents` | Nonnegative cents |
@@ -321,10 +321,10 @@ without renewing permission or discarding restoration duties.
 Admin-selected temperature limits are explicit temporary preferences. A
 reviewed drop greater than 2°C overrides that ordinary occupied guard for this
 cycle. Provisional model/reference quality and previous demonstrated durations
-add no hidden policy cap. An explicit experiment budget can enable learning
+add no hidden policy cap. An edited trial allowance can enable learning
 for this cycle even when automatic experiments are disabled or their daily
 budget is exhausted; its accepted exposure is separate from that automatic
-budget. Zero experiment budget permits only trials with no modeled extra cost or
+budget. A zero trial allowance permits only trials with no modeled extra cost or
 displaced saving; the separate automatic experiment switch still disables
 automatic trials. A negative minimum estimated saving permits a deliberately
 paid economic cycle, separately from the learning budget.

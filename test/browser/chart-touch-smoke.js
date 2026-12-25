@@ -75,7 +75,7 @@ try {
   await evaluate("document.getElementById('chart-fullscreen').click()");
   await until("document.querySelector('.history-panel').dataset.fullscreen === 'true'");
   const touch = (type, points) => send('Input.dispatchTouchEvent', { type, touchPoints: points.map((point, index) => ({ ...point, id: index + 1 })) });
-  const painted = () => evaluate('window.popupText.some(line => /^(Property|Charger [12]|Average indoor|Outdoor|All-in price|Spot price):/.test(line))');
+  const painted = () => evaluate('window.popupText.some(line => /^(Property|Charger [12]|Indoor average|Outdoor|All-in price|Spot price):/.test(line))');
   const clear = async () => {
     await evaluate("document.getElementById('history').dispatchEvent(new MouseEvent('mouseout',{bubbles:true}));window.popupText=[]");
     await pause(80);

@@ -9,15 +9,15 @@ const time = at => Number.isFinite(at) ? clock.format(at) : 'unknown';
 const reasons = {
   'not-configured': 'Configure the exact Sonoff device identity before using floor control.',
   'uncommissioned': 'Complete the installation checks and record commissioning before operating these outputs.',
-  'disabled': 'Automatic floor preheating is disabled in configuration. Commissioned manual overrides remain separate.',
+  'disabled': 'Automatic floor preheat is disabled in configuration. Commissioned manual overrides remain separate.',
   'mqtt-disconnected': 'The Sonoff connection is unavailable. Reported outputs remain unknown until fresh feedback arrives.',
   'awaiting-readback': 'Waiting for fresh Sonoff output feedback.',
   'feedback-stale': 'Sonoff feedback is no longer current. Output state and control readiness are unknown.',
-  'automatic-treatment-active': 'A pooled preheat owns these outputs. Select Normal in Home heat control to end it before starting an individual override.',
+  'automatic-treatment-active': 'Automatic preheat controls these outputs. Select Normal in Home heating control to end it before starting an individual override.',
   'external-treatment-active': 'Another controller owns the reported override. Its release must be confirmed before an individual override can start.',
   'restoration-pending': 'A previous override still needs fresh OFF feedback. A replacement override cannot start.',
   'state-invalid': 'The saved floor state could not be verified. Release must be resolved before another override.',
-  'authority-unavailable': 'Floor controls are available on the active master.',
+  'authority-unavailable': 'Floor controls are available on the master computer.',
   'hardware-fault': 'The device reported an output fault. Release must be confirmed before another override.',
 };
 
@@ -35,8 +35,8 @@ export function floorChannels(status = {}) {
       && Number.isFinite(at) && at <= (status?.now ?? Date.now()) && !(channel?.quality?.length) ? channel.output : null;
     return { ...circuit, output, at, manualSelected: channel?.manualSelected === true,
       stateLabel: output === true ? 'Override on' : output === false ? 'Override off' : 'Unknown',
-      detail: typeof recordedOutput === 'boolean' ? `Last recorded GPIO: ${recordedOutput ? 'on' : 'off'} · ${reportedClock.format(at)}`
-        : Number.isFinite(at) ? `${usable ? 'GPIO reported' : 'Last report'} ${reportedClock.format(at)}` : 'No usable output report',
+      detail: typeof recordedOutput === 'boolean' ? `Last recorded output: ${recordedOutput ? 'on' : 'off'} · ${reportedClock.format(at)}`
+        : Number.isFinite(at) ? `${usable ? 'Output reported' : 'Last report'} ${reportedClock.format(at)}` : 'No usable output report',
       usable, recorded, recordedOutput, lastResult: channel?.lastResult };
   });
 }
@@ -46,13 +46,13 @@ export function floorPreheatView(status = {}) {
   const channels = floorChannels(status), live = channels.every(channel => channel.usable);
   const commissioning = floor?.commissioned === true ? 'Recorded in configuration' : floor?.commissioned === false ? 'Not commissioned' : 'Unknown';
   const renewal = Number.isFinite(floor?.renewSeconds) && Number.isFinite(floor?.leaseSeconds)
-    ? `Automatic leases renew every ${floor.renewSeconds / 60} minutes and expire locally within ${floor.leaseSeconds / 60} minutes, or at the original preheat deadline. Manual overrides share one fixed deadline and do not extend it when another circuit is added.`
+    ? `Automatic output timers renew every ${floor.renewSeconds / 60} minutes and end by themselves within ${floor.leaseSeconds / 60} minutes, or at the original preheat deadline. Manual overrides share one fixed deadline and do not extend it when another circuit is added.`
     : 'Every override needs a fixed device-local deadline. A new report must confirm release after expiry or connection loss.';
   const view = (label, state, detail) => ({ label, state, detail, commissioning, renewal, channels,
-    connection: isReadOnlyReplica(status) ? 'Recorded feedback only' : device?.available && live ? 'Live GPIO feedback' : floor?.connected === false ? 'Disconnected' : 'Awaiting live feedback',
+    connection: isReadOnlyReplica(status) ? 'Recorded feedback only' : device?.available && live ? 'Live output reports' : floor?.connected === false ? 'Disconnected' : 'Awaiting live feedback',
     automatic: floor?.enabled === true ? 'Enabled in configuration' : floor?.enabled === false ? 'Disabled in configuration' : 'Unknown',
     deadline: Number.isFinite(floor?.manualUntil) ? `Manual override deadline · ${reportedClock.format(floor.manualUntil)}`
-      : Number.isFinite(floor?.leaseUntil) ? `Preheat override deadline · ${reportedClock.format(floor.leaseUntil)}` : 'No confirmed active lease',
+      : Number.isFinite(floor?.leaseUntil) ? `Preheat override ends · ${reportedClock.format(floor.leaseUntil)}` : 'No confirmed active override',
     firmware: device?.firmwareBuild || 'Not reported',
     reported: Number.isFinite(device?.at) ? reportedClock.format(device.at) : 'No report received',
   });
@@ -62,7 +62,7 @@ export function floorPreheatView(status = {}) {
     const known = channels.filter(channel => channel.recordedOutput !== null);
     return known.length ? view('Recorded snapshot', 'pending',
       `${known.filter(channel => channel.recordedOutput).length} of ${known.length} recorded outputs on. Live feedback and controls are available on the master.`)
-      : view('Not recorded', 'pending', 'No floor outputs are recorded in this snapshot. Live feedback and controls are available on the master.');
+      : view('Not recorded', 'pending', 'No floor outputs are recorded in this snapshot. Live feedback and controls are available on the master computer.');
   }
   if (floor?.integrationSupported !== true)
     return view('Status unavailable', 'pending', 'Floor control status is unavailable. Output state and control readiness are unknown.');
@@ -73,11 +73,11 @@ export function floorPreheatView(status = {}) {
     return view('Manual override', 'available', `${count} of 4 outputs reported on.`);
   }
   if (floor.mode === 'automatic' && floor.active === true && live && channels.every(channel => channel.output === true))
-    return view('Preheating', 'available', 'All four outputs report the pooled preheat override. The device lease and the original preheat deadline bound this request.');
+    return view('Preheat active', 'available', 'All four floor circuits are open together for preheat. They close at the preheat end time, or earlier if the device timer runs out.');
   if (!live || channels.some(channel => channel.output === true) || floor.manualAvailable !== true && floor.available !== true)
     return view('Needs attention', 'attention', reasons[floor.manualReason] ?? reasons[floor.reason] ?? 'Fresh device feedback and control authority are required. Check the Sonoff connection and installation status.');
-  if (!floor.enabled) return view('Manual control ready', 'available', 'Individual timed overrides are available in Home. Automatic floor preheating is disabled in configuration.');
-  return view('Ready', 'available', 'All four outputs report override off. The commissioned controller is ready for a timed manual override or pooled automatic preheating.');
+  if (!floor.enabled) return view('Manual control ready', 'available', 'Individual timed overrides are available in Home. Automatic floor preheat is disabled in configuration.');
+  return view('Ready', 'available', 'All four outputs report override off. The commissioned controller is ready for a timed manual override or automatic preheat of all circuits.');
 }
 
 export function floorManualAllowed(status, channelId, enabled, busy = false) {
@@ -125,8 +125,8 @@ export function floorRequestId(crypto = globalThis.crypto) {
 export function floorReceiptText(receipt, now) {
   if (!actionReceiptRecent(receipt?.at, now) || typeof receipt?.enabled !== 'boolean') return '';
   const action = receipt.enabled ? 'Override' : 'Release';
-  const outcome = receipt.confirmed === true ? 'GPIO confirmed' : receipt.status === 'pending'
-    ? 'awaiting GPIO feedback' : 'unconfirmed; check output';
+  const outcome = receipt.confirmed === true ? 'output confirmed' : receipt.status === 'pending'
+    ? 'awaiting the output report' : 'unconfirmed; check output';
   return `${action} requested · ${outcome} · ${time(receipt.at)}`;
 }
 
@@ -143,19 +143,19 @@ export function createFloorControls({ document, onAction, blocked = () => false 
   const deadline = field('p', 'floor-preheat-deadline', 'floor-control-deadline');
   const scope = make('p', '', 'floor-control-scope'); scope.id = 'floor-control-scope';
   const list = make('div', '', 'floor-control-circuits');
-  const evidence = make('p', 'Reported states are GPIO output feedback. Contact continuity, valve movement, water flow and actual thermostat operation are not measured.', 'muted floor-output-evidence');
+  const evidence = make('p', 'Reported states are the controller’s floor outputs. Contact continuity, valve movement, water flow and actual thermostat operation are not measured.', 'muted floor-output-evidence');
   const access = make('p', 'Admin access is required to operate floor overrides.', 'family-access-note');
   const result = make('p', '', 'equipment-control-result'); result.setAttribute('role', 'status'); result.setAttribute('aria-live', 'polite');
   const explanation = make('details', '', 'equipment-fold'); explanation.id = 'floor-operation-details';
   explanation.append(make('summary', 'Overrides & release'),
-    make('p', 'Automatic preheating requests all four circuits together. Individual overrides leave the heat-pump ROOM setting unchanged and cannot run during pooled preheating.', 'muted'),
-    make('p', 'Override off means the device reports its output released. The installed wiring must allow ordinary thermostat heating in that state; GPIO feedback cannot verify physical restoration.', 'muted'),
+    make('p', 'Automatic preheat opens all four circuits together. Individual overrides leave the heat-pump ROOM setting unchanged and cannot run during automatic preheat.', 'muted'),
+    make('p', 'Override off means the device reports its output released. The installed wiring must allow ordinary thermostat heating in that state; the output report cannot verify physical restoration.', 'muted'),
     field('p', 'floor-preheat-renewal', 'muted'),
     make('p', 'Device-local expiry bounds the override if the host is lost. Fresh OFF feedback is still required to confirm release. Restoring a preheat ROOM increase also requires the controller and its heat-pump connection.', 'muted'));
   const deviceDetails = make('details', '', 'equipment-fold'); deviceDetails.id = 'floor-device-details';
   const facts = make('dl', '', 'equipment-readings floor-device-facts');
   for (const [id, label] of [['connection', 'Device feedback'], ['commissioning-status', 'Commissioning'],
-    ['automatic', 'Automatic preheating'], ['firmware', 'Reported firmware'], ['reported', 'Latest output report']])
+    ['automatic', 'Automatic preheat'], ['firmware', 'Reported firmware'], ['reported', 'Latest output report']])
     facts.append(make('dt', label), field('dd', `floor-preheat-${id}`));
   deviceDetails.append(make('summary', 'Device details'), facts);
   for (const circuit of FLOOR_PREHEAT_CIRCUITS) {
@@ -198,7 +198,7 @@ export function createFloorControls({ document, onAction, blocked = () => false 
       row.reading.textContent = typeof channel.recordedOutput === 'boolean' ? channel.recordedOutput ? 'Override on' : 'Override off'
         : channel.stateLabel; row.reading.dataset.state = channel.usable ? 'available' : 'pending';
       row.detail.textContent = Number.isFinite(channel.at) ? `${typeof channel.recordedOutput === 'boolean'
-        ? 'Recorded' : channel.usable ? 'GPIO' : 'Last report'} · ${time(channel.at)}` : 'No report';
+        ? 'Recorded' : channel.usable ? 'Output' : 'Last report'} · ${time(channel.at)}` : 'No report';
       row.detail.setAttribute('aria-label', channel.detail);
       row.detail.setAttribute('title', channel.detail);
       if (Number.isFinite(channel.at)) row.detail.setAttribute('datetime', new Date(channel.at).toISOString());

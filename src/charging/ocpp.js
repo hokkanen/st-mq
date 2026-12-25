@@ -1161,9 +1161,9 @@ export function createOcppChargingController({ adapter, initialState = null, sav
       }
       if (chargeNowActive() && !identification) {
         const restriction = state.pending?.instruction ?? state.owned;
-        if (restriction && !await clearInstruction(restriction, current, signal)) return display('unconfirmed', 'Charge Now is waiting for the native profile release.');
+        if (restriction && !await clearInstruction(restriction, current, signal)) return display('unconfirmed', 'Charge now is waiting for the native profile release.');
         await commit({ execution: null, released: true, provisional: false });
-        return display('released', 'Charge Now is active for this connection. Charger and vehicle limits still apply.');
+        return display('released', 'Charge now is active for this connection. Charger and vehicle limits still apply.');
       }
       const previousInstruction = state.pending?.instruction ?? state.owned;
       if (previousInstruction && !instructionActive(previousInstruction, clock())) {

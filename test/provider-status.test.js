@@ -383,7 +383,7 @@ test('last known indoor values show room warnings and timestamps without blockin
     bedroom: temperature('mqtt-temperature', 21, held), outdoor: temperature('husdata-h66', 4) } };
   const [grouped] = dashboardProviders(status, options);
   assert.equal(grouped.display.state, 'Needs attention');
-  assert.match(grouped.display.detail, /Average indoor: Needs attention.*Using last known readings: Bedroom observed 10:00.*over 2 hours old.*sensor disconnected/);
+  assert.match(grouped.display.detail, /Indoor average: Needs attention.*Using last known readings: Bedroom observed 10:00.*over 2 hours old.*sensor disconnected/);
   assert.match(grouped.series[2].detail, /Using last known reading from 10:00.*sensor disconnected/);
   const summary = temperatureReadingStatus(indoor, options);
   assert.equal(summary.usable, true);
@@ -975,7 +975,7 @@ test('expanded market datasets distinguish contract readiness from successful ma
   for (const [priceStatus, state, tone] of [
     ['contract-not-configured', 'Not configured', 'pending'],
     ['no-contract-coverage', 'Unavailable', 'attention'],
-    ['partial-contract-coverage', 'Partial coverage', 'attention'],
+    ['partial-contract-coverage', 'Partly available', 'attention'],
   ]) {
     const [group] = dashboardProviders({ priceStatus, providers: { market: { status: 'ok', source: 'entsoe' } } }, options);
     assert.equal(group.display.state, 'Available');
@@ -1021,7 +1021,7 @@ test('missing radiation cannot inherit available temperature status and zero rad
   status.forecast.push({ start: now + 3_600_000, end: now + 7_200_000, outdoorC: 13, solarRadiationWm2: null, source: 'fmi' });
   [group] = dashboardProviders(status, options);
   assert.equal(group.datasets[0].state, 'Available');
-  assert.equal(group.datasets[1].state, 'Partial coverage');
+  assert.equal(group.datasets[1].state, 'Partly available');
 });
 
 test('expanded forecast rows do not label expired or failed data available', () => {
@@ -1203,7 +1203,7 @@ test('standalone endpoint ambiguity directs configuration without exposing priva
   const display = easeeLocalConnectionDisplay({ localOcpp: { configured: false, setup } }, options);
   assert.equal(display.setup.label, 'Address needed');
   assert.match(display.setup.detail, /No unambiguous local address could be detected/);
-  assert.match(display.setup.detail, /easee\.local_ocpp\.server_url to an address the charger can reach.*apply configuration/);
+  assert.match(display.setup.detail, /easee\.local_ocpp\.server_url to an address the charger can reach.*apply the reviewed configuration/);
   assert.match(display.setup.detail, /Paired installations use their shared virtual address automatically/);
   assert.equal(display.endpoint, 'Address unavailable');
   assert.doesNotMatch(JSON.stringify(display), /synthetic-private/);
@@ -1228,8 +1228,8 @@ test('live local endpoint display distinguishes automatic detection, explicit se
     assert.equal(display.setup.label, 'Waiting for connection');
     assert.equal(display.readings.label, 'Waiting for connection', 'Detecting an address does not confirm charger reachability');
     if (source === 'detected') {
-      assert.match(display.detail, /cannot reach this address.*easee\.local_ocpp\.server_url.*apply configuration/);
-      assert.match(display.detail, /Apply reviewed configuration again to detect the address after a network change/);
+      assert.match(display.detail, /cannot reach this address.*easee\.local_ocpp\.server_url.*apply the reviewed configuration/);
+      assert.match(display.detail, /Apply it again to detect the address after a network change/);
     } else if (source === 'configured') {
       assert.match(display.detail, /Leave easee\.local_ocpp\.server_url empty.*detect a local address automatically/);
     } else assert.match(display.detail, /shared address/);

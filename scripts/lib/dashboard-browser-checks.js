@@ -8,7 +8,7 @@ export async function checkDashboardDisclosures({ evaluate, keyPress, until }) {
   [['home-control', 'providers-controls'], ['garage-control']],
   'Desktop columns pair Home with Data & settings, with Garage on the right');
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('#home-control .control-badge > span, #garage-control .control-badge > span')]
-    .map(node => node.textContent.trim())`), ['Heat control', 'Mode']);
+    .map(node => node.textContent.trim())`), ['Heating control', 'Mode']);
   assert.equal(await evaluate(`document.getElementById('charging-devices').closest('#garage-control') !== null
     && document.getElementById('charging-devices').closest('details') === null
     && document.querySelectorAll('#garage-equipment-details [id^=charger]').length === 0`), true,

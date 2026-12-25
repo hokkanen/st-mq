@@ -222,7 +222,7 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
   const publishNow = (topic, payload, options, broker = 'primary') => new Promise((resolve, reject) => {
     const channel = channels.get(broker);
     if (!channel?.connected || stopped) { reject(new Error('MQTT unavailable')); return; }
-    if (!canControl()) { reject(new Error('This instance no longer owns device control')); return; }
+    if (!canControl()) { reject(new Error('This computer no longer controls devices')); return; }
     const { client, pendingPublications } = channel;
     const { noReplay = false, beforePublish, beforeWrite, preparePublish, signal, recordingContext, recordingDeadlineExpired,
       recordingKind, recordingAttempt, onFirstWrite, onRecordingBlocked,
@@ -400,7 +400,7 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
     onLearningMode: change => engine.recordFloorLearningMode?.(change) });
   if (floorOverride.topics.length) topicGroups.push({ id: 'sonoff-floor', label: 'Home floor valves · SONOFF', source: 'SONOFF', broker: 'primary', topics: [
     { role: 'Lease commands and fresh status requests', topic: FLOOR_MQTT_TOPICS.command, direction: 'publish' },
-    { role: 'GPIO output feedback and lease replies', topic: FLOOR_MQTT_TOPICS.state, direction: 'subscribe' },
+    { role: 'Floor output reports and timer replies', topic: FLOOR_MQTT_TOPICS.state, direction: 'subscribe' },
     { role: 'Native availability', topic: FLOOR_MQTT_TOPICS.availability, direction: 'subscribe' },
   ] });
   engine.floorOverride = floorOverride;
@@ -444,8 +444,8 @@ export async function startMqtt({ engine, store, config, connect = mqtt.connect,
     onObservation: observation => write(() => engine.ingest(observation)) }) : null;
   if (garageSender) {
     engine.garage?.setSender?.(garageSender);
-    if (garageSender.topics.length) topicGroups.push({ id: 'garage-sender', label: 'Garage local frost protection', source: 'MQTT',
-      topics: [...garageSender.topics.map(topic => ({ role: 'Sender status and protection readback', topic, direction: 'subscribe' })),
+    if (garageSender.topics.length) topicGroups.push({ id: 'garage-sender', label: 'Garage freeze protection', source: 'MQTT',
+      topics: [...garageSender.topics.map(topic => ({ role: 'Sender status and protection reports', topic, direction: 'subscribe' })),
         ...(config.garage.sender.commandTopic ? [{ role: 'Configured protection parameters', topic: config.garage.sender.commandTopic, direction: 'publish' }] : [])] });
   }
   const requestSnapshot = async () => {

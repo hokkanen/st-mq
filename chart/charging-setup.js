@@ -7,7 +7,7 @@ const numeric = value => Number.isFinite(value) ? Number(value.toFixed(1)) : nul
 const labels = { bmw: 'BMW', tesla: 'Tesla' };
 
 export const BMW_SETUP_DESCRIPTORS = Object.freeze([
-  ['Battery percentage', 'vehicle.drivetrain.batteryManagement.header', 'Automatic current charge'],
+  ['Battery level', 'vehicle.drivetrain.batteryManagement.header', 'Automatic starting charge'],
   ['Vehicle charge limit', 'vehicle.powertrain.electric.battery.stateOfCharge.target', 'Automatic target and vehicle ceiling'],
   ['Usable capacity', 'vehicle.drivetrain.batteryManagement.maxEnergy', 'Optional; configured capacity is the fallback'],
   ['Plug state', 'vehicle.body.chargingPort.status', 'Identification context'],
@@ -17,8 +17,8 @@ export const BMW_SETUP_DESCRIPTORS = Object.freeze([
 ]);
 
 const fieldRows = vehicle => (vehicle === 'bmw'
-  ? [['soc', 'Battery percentage'], ['minimumSoc', 'Vehicle charge limit'], ['capacityKwh', 'Usable capacity'], ['atHome', 'Home location'], ['pluggedIn', 'Plug state'], ['charging', 'Charging state']]
-  : [['soc', 'Battery percentage'], ['minimumSoc', 'Vehicle charge limit'], ['atHome', 'Home geofence'], ['pluggedIn', 'Plug state'], ['charging', 'Charging state'], ['powerKw', 'Charging power'], ['requestedCurrentA', 'Requested current'], ['maxCurrentA', 'Maximum requested current'], ['vehicleNotBefore', 'Next vehicle start']]);
+  ? [['soc', 'Battery level'], ['minimumSoc', 'Vehicle charge limit'], ['capacityKwh', 'Usable capacity'], ['atHome', 'Home location'], ['pluggedIn', 'Plug state'], ['charging', 'Charging state']]
+  : [['soc', 'Battery level'], ['minimumSoc', 'Vehicle charge limit'], ['atHome', 'Home geofence'], ['pluggedIn', 'Plug state'], ['charging', 'Charging state'], ['powerKw', 'Charging power'], ['requestedCurrentA', 'Requested current'], ['maxCurrentA', 'Maximum requested current'], ['vehicleNotBefore', 'Next vehicle start']]);
 
 const DOCS = 'https://github.com/hokkanen/st-mq/blob/main/docs/';
 const docLink = (path, label) => `<a href="${DOCS}${path}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`;
@@ -58,9 +58,9 @@ export function chargingSetupMarkup() {
         <summary><span>BMW · CarData</span><small id="charging-setup-bmw-state" class="equipment-device-status">Waiting for feed</small></summary>
         <p id="charging-setup-bmw-health">Waiting for vehicle feed status.</p>
         <p id="charging-setup-bmw-association">No vehicle association confirmed.</p>
-        <p>Enable the CarData sensors below in Home Assistant for the same vehicle and map them into the BMW publisher. Battery percentage and target each enable their own automatic input. Plug, charging and timestamped location reports support identification. Missing battery fields can use session settings; receiving a battery value alone does not identify a charger.</p>
+        <p>Enable the CarData sensors below in Home Assistant for the same vehicle and map them into the BMW publisher. Battery level and target each enable their own automatic input. Plug, charging and timestamped location reports support identification. Missing battery fields can use session settings; receiving a battery value alone does not identify a charger.</p>
         <details class="equipment-fold"><summary>CarData feeds to enable</summary>
-          <dl class="charging-setup-descriptors">${BMW_SETUP_DESCRIPTORS.map(([label, descriptor, purpose]) => `<div><dt${label === 'Battery percentage' ? ' data-bmw-battery-percentage' : ''}>${label}</dt><dd><code>${descriptor}</code><small>${purpose}</small></dd></div>`).join('')}</dl>
+          <dl class="charging-setup-descriptors">${BMW_SETUP_DESCRIPTORS.map(([label, descriptor, purpose]) => `<div><dt${label === 'Battery level' ? ' data-bmw-battery-percentage' : ''}>${label}</dt><dd><code>${descriptor}</code><small>${purpose}</small></dd></div>`).join('')}</dl>
           <p>Use measured battery percentage, not predicted charge. Enable the separate latitude and longitude sensors: a restored device tracker cannot supply their original BMW timestamps. Their clocks must be within 60 seconds of each other.</p>
           <p>Map the publisher to the actual charging property using the private home reference or Home Assistant’s home zone. Publish the derived home/not-home fact and original field timestamps; keep coordinates and vehicle identifiers private. Repeated MQTT publication must preserve measurement times.</p>
         </details>
@@ -115,7 +115,7 @@ function readingText(field, key) {
 
 function feedState(feed, vehicle, recorded) {
   if (!feed) return { label: 'Not configured', state: 'pending', detail: 'Configure this vehicle feed to receive automatic battery and identification evidence.' };
-  if (recorded) return { label: 'Recorded feed · live health unknown', state: 'pending',
+  if (recorded) return { label: 'Recorded snapshot', state: 'pending',
     detail: 'This read-only view shows saved vehicle evidence from the master. It has no live vehicle connection; field times below retain their original clocks. Check the master for current feed health.' };
   const reception = feed.reception ?? {};
   const connected = reception.brokerConnected ?? reception.connected;
@@ -145,10 +145,10 @@ function chargerSetup(charger, status, id) {
   const unavailable = !charger || readOnly || commissioning?.profileSupported === false || charger.control?.phase === 'unavailable'
     || charger.telemetry?.providerConnected === false || snapshot?.controlReady === false;
   const readiness = !charger ? 'Status unavailable' : commissioning?.profileSupported === false ? 'Charger profile unsupported'
-    : readOnly ? 'Recorded status · current readiness unknown'
+    : readOnly ? 'Recorded snapshot'
       : unavailable || commissioning?.controlReady === false ? 'Control unavailable'
         : shelly ? commissioning?.controlReady === true ? 'Start/stop available' : 'Readiness unavailable'
-          : charger.capabilities?.scheduling === true ? 'Scheduling supported' : 'Monitoring only';
+          : charger.capabilities?.scheduling === true ? 'Automatic charging supported' : 'Monitoring only';
   const current = !charger ? 'Unavailable' : !shelly ? 'Native Equalizer'
     : charger.configuration?.limiterEnabled === false ? 'Disabled in configuration'
       : unavailable ? 'Readiness unavailable'
@@ -213,7 +213,7 @@ export function initializeChargingSetup(document, { onStartTest } = {}) {
   const container = document.getElementById('charging-setup-content');
   if (container) container.innerHTML = chargingSetupMarkup();
   setStatusDetail(container?.querySelector?.('[data-bmw-battery-percentage]'), {
-    label: 'Battery percentage', title: 'BMW battery percentage', key: 'bmw-battery-percentage',
+    label: 'Battery level', title: 'BMW battery level', key: 'bmw-battery-percentage',
     detail: 'Battery HV State Of Charge is the measured percentage used for charging. Battery EV State Of Charge is a separate vehicle reading; each has its own update time. Predicted state of charge is a calculated estimate.',
   });
   for (const link of container?.querySelectorAll?.('[data-charging-setup-link]') ?? []) link.addEventListener('click', event => {

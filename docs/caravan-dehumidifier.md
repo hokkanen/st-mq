@@ -1,7 +1,7 @@
 # Caravan dehumidifier
 
 The **electriQ DESD8LW** appears below air and energy readings in
-**Garage → Sensors & More equipment → Caravan**. ST-MQ connects to it directly on
+**Garage → Sensors & equipment → Caravan**. ST-MQ connects to it directly on
 the local network and carries its readings and commands over the
 [MQTT messages below](#mqtt-contract). No Home Assistant integration or cloud
 service takes part in operation. [Connecting the appliance](#connecting-the-appliance)
@@ -78,7 +78,7 @@ a different appliance and invalidates its earlier saved policy and location test
 Home Assistant's own local Tuya integration must not use this appliance at the
 same time, because it accepts one local connection.
 
-Only the controlling computer connects. A handover closes its connection before
+Only the master computer connects. A handover closes its connection before
 the receiving computer opens one, so a slave shows replicated readings and never
 contacts the appliance. ST-MQ asks for a complete reply every 30 seconds and
 accepts the appliance's own change reports in between. A connection counts as

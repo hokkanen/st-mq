@@ -146,8 +146,8 @@ export function createChartNavigation({ canvas, getChart, onSettle, onMove }) {
     const button = $('chart-fullscreen');
     button.dataset.chartView = String(active);
     button.setAttribute('aria-expanded', String(active));
-    button.setAttribute('aria-label', active ? 'Exit chart view' : 'Open chart view');
-    button.title = active ? 'Exit chart view' : 'Open chart view';
+    button.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Open fullscreen');
+    button.title = active ? 'Exit fullscreen' : 'Open fullscreen';
   }
   function enter(event) {
     if (fullscreen) return leave();

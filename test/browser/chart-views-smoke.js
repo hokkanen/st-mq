@@ -701,22 +701,22 @@ try {
     await evaluate("document.getElementById('recording-details').open=true; document.getElementById('recording-adaptive-details').open=true; true");
     await until("[...document.querySelectorAll('tr[data-signal=\"voltage_estimate_l1\"]')].some(row=>row.textContent.includes('Smoothed estimate'))");
     const recordingRows = await evaluate(`(() => Object.fromEntries([1,2,3].map(phase => {
-      const source = ['Charger 1 · OCPP','Charger 1 · Easee Cloud','Equalizer · Easee Cloud'][phase-1];
+      const source = ['Charger 1 · OCPP','Charger 1 · Easee cloud','Equalizer · Easee cloud'][phase-1];
       const row = [...document.querySelectorAll('tr[data-signal="voltage_estimate_l' + phase + '"]')].find(row=>row.textContent.includes(source));
       row.querySelector('details').open = true;
       return [phase, row.textContent];
     })))()`);
     assert.match(recordingRows[1], /Voltage estimate L1.*Easee · OCPP.*Smoothed estimate.*30 minutes of valid coverage/);
     assert.match(recordingRows[1], /Charger 1 · OCPP/);
-    assert.match(recordingRows[2], /Smoothed estimate.*Charger 1 · Easee Cloud/);
-    assert.match(recordingRows[3], /Estimate held · input unavailable.*25 minutes of valid coverage.*Equalizer · Easee Cloud/);
+    assert.match(recordingRows[2], /Smoothed estimate.*Charger 1 · Easee cloud/);
+    assert.match(recordingRows[3], /Estimate held · input unavailable.*25 minutes of valid coverage.*Equalizer · Easee cloud/);
     for (const text of Object.values(recordingRows)) assert.doesNotMatch(text, /failed its source quality checks|No age cutoff applies/);
     const voltageSource = 'tr[data-signal="voltage_estimate_l1"] th small .status-detail-trigger';
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(voltageSource)}).textContent`), 'Easee · OCPP');
     await evaluate(`document.querySelector(${JSON.stringify(voltageSource)}).click(); true`);
     const sourcePopup = await evaluate("document.querySelector('#status-detail-popover:not([hidden])').textContent");
     assert.match(sourcePopup, /latest contributing source.*Earlier sources can still contribute/s);
-    assert.match(sourcePopup, /Contributing sources: Charger 1 · OCPP; Charger 1 · Easee Cloud/);
+    assert.match(sourcePopup, /Contributing sources: Charger 1 · OCPP; Charger 1 · Easee cloud/);
     assert.match(sourcePopup, /volts \(V\)/);
     await pressKey('Escape');
     assert(await evaluate("document.getElementById('status-detail-popover').hidden"));
@@ -998,7 +998,7 @@ try {
   })()`), true, 'Requested and reported circulation share the same visual hierarchy');
   await choose('view', 'home_power');
   assert.match(await evaluate("[...document.querySelectorAll('[data-activity-key=compressorHome] .activity-description .activity-key-item')].map(item=>item.textContent).join(' ')"),
-    /Space heating.*Hot water.*Stopped.*Routing unknown.*Unknown/, 'The Home compressor row explains all colours, hatching and blank intervals');
+    /Space heating.*Hot water.*Stopped.*Routing unknown.*Unknown/, 'The Compressor · Home row explains all colours, hatching and blank intervals');
   for (const [value, color] of [[1, '--chart-compressor-space'], [2, '--chart-compressor-dhw']]) {
     assert.equal(await evaluate(`(() => {
       const segment=document.querySelector('[data-activity-key=compressorHome] [data-value="${value}"]');
@@ -1157,7 +1157,7 @@ try {
   assert.match(await evaluate("document.querySelector('[data-activity-key=garage_away_mode]').textContent"), /Garage temperature selection/);
   await toggle('garage_native_indoor_temperature');
   assert.equal(await shown('garage_native_indoor_temperature'), true);
-  assert.match(await evaluate("document.getElementById('chart-notes').textContent"), /native readback.*not an independent protection probe/);
+  assert.match(await evaluate("document.getElementById('chart-notes').textContent"), /reported value after.*not an independent protection probe/);
   await evaluate("document.querySelector('.history-panel').scrollIntoView({block:'start'}); true");
   await capture('garage-dark');
   await choose('view', 'garage_control');
@@ -1318,7 +1318,7 @@ try {
     await capture(`mobile-${width}-activity-explanation-dark`);
     await evaluate("document.querySelector('#operating-modes .activity-summary').click(); true"); await settle();
     const point = await evaluate("(() => { const r = document.getElementById('history').getBoundingClientRect(); return {x:r.left+r.width*.48,y:r.top+r.height*.45}; })()");
-    const paintedPopup = 'window.chartLabels.some(line => /^(Property|Charger [12]|Average indoor|Outdoor|All-in price|Spot price):/.test(line))';
+    const paintedPopup = 'window.chartLabels.some(line => /^(Property|Charger [12]|Indoor average|Outdoor|All-in price|Spot price):/.test(line))';
     const popupPainted = () => evaluate(paintedPopup);
     await evaluate("document.getElementById('history').dispatchEvent(new MouseEvent('mouseout',{bubbles:true})); window.chartLabels=[]; true");
     await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...point, id: 1 }] }); await settle();

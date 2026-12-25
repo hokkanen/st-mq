@@ -49,7 +49,7 @@ test('completed-model reconciliation qualifies both costs and preserves selected
   ]);
   assert.match(display.reconciliationExplanation, /included completed cycles/);
   assert.match(heatingExplanations.join(' '), /temperature-dependent electrical estimate.*dated nominal equipment powers/);
-  assert.match(heatingExplanations.join(' '), /Domestic hot water is excluded.*average euros per assessed cycle/);
+  assert.match(heatingExplanations.join(' '), /Hot water is excluded.*average euros per assessed cycle/);
   const unsupported = heatingDisplay({ ...result, status: 'unavailable', valueEuro: null,
     referenceCostEuro: 5, actualSpaceHeatingCostEuro: 2.5 }, payload);
   assert.deepEqual(unsupported.reconciliation, []);

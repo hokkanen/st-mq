@@ -78,8 +78,8 @@ test('corrected AUX power is rebuilt from H66 output readings, including stage c
     'the heat-pump line agrees with the auxiliary line while the compressor is off');
   assert.equal(valueAt(aux, start + 20 * MINUTE), 6, 'the second correction starts at its boundary, mid-stage');
   assert.equal(valueAt(aux, start + 40 * MINUTE), 3, 'the recorded estimate applies again where the correction ends');
-  assert.ok(chart.meta.warnings.some(text => /dated AUX stage correction \(3\/3\/6 kW\): Second AUX element/.test(text)));
-  assert.ok(chart.meta.warnings.some(text => /dated AUX stage correction \(nominal thirds of the rating\): Element reconnected/.test(text)));
+  assert.ok(chart.meta.warnings.some(text => /dated electric-heater stage correction \(3\/3\/6 kW\): Second AUX element/.test(text)));
+  assert.ok(chart.meta.warnings.some(text => /dated electric-heater stage correction \(nominal thirds of the rating\): Element reconnected/.test(text)));
   assert.equal(store.db.prepare("SELECT count(*) n FROM observations WHERE signal='auxiliary_power' AND value=9").get().n, 1,
     'recorded estimates are never rewritten');
 
@@ -131,6 +131,6 @@ test('corrections are validated, bounded to the past and recorded through the en
     'physical inputs share one correction scope');
   assert.deepEqual(powerCorrections(store.db, start, start + HOUR, 'simulated'), []);
   const presented = presentGeneral('heat-pump-power-correction', { version: 1, scope: 'physical', from: start, to: start + HOUR, ...faulty });
-  assert.equal(presented.title, 'Auxiliary heater power corrected');
+  assert.equal(presented.title, 'Electric heater power corrected');
   assert.ok(presented.details.some(row => row.value === '3 / 3 / 6 kW'));
 });
