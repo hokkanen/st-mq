@@ -117,8 +117,9 @@ export function assembleOutlook(market, weather, contract, now) {
     const age = now - market.fetchedAt;
     if (age >= 0 && age <= 36 * 3_600_000) {
       output.spot = market.intervals.filter(p => p.end > now).sort((a, b) => a.start - b.start);
-      output.priceStatus = contract ? 'no-contract-coverage' : 'contract-not-configured';
-      if (contract) {
+      // Exhausted published prices are missing market data, not a rate problem.
+      if (output.spot.length) output.priceStatus = contract ? 'no-contract-coverage' : 'contract-not-configured';
+      if (contract && output.spot.length) {
         const periods = validateContract(contract).periods;
         // A future tariff may cover only part of the outlook. Keep covered
         // intervals without making up rates for uncovered periods.

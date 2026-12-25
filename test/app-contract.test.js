@@ -38,6 +38,9 @@ test('cached outlook never substitutes spot for all-in price or revives stale fo
   const priced = assembleOutlook(market, weather, contractWithPeriod(null, rates), now);
   assert.ok(Math.abs(priced.prices[0].allInCentsPerKWh - (-5 + .5 + 2 + 2.66) * 1.25) < 0.000001);
   assert.equal(priced.forecast[0].issuedAt, null);
+  const exhausted = assembleOutlook(market, null, contractWithPeriod(null, rates), now + 2 * 3600000);
+  assert.deepEqual(exhausted.prices, []);
+  assert.equal(exhausted.priceStatus, 'missing-market-data');
   const stale = assembleOutlook(market, weather, contractWithPeriod(null, rates), now + 37 * 3600000);
   assert.deepEqual(stale.prices, []);
   assert.deepEqual(stale.forecast, []);
