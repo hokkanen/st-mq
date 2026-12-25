@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { DatabaseSync } from 'node:sqlite';
 import { Store } from '../src/storage/store.js';
+import { isImmutableValue } from '../src/domain/immutable.js';
 import { Recorder } from '../src/storage/recorder.js';
 import { createDatabaseBackup } from '../src/storage/backup.js';
 import { createBackupCatalog, listBackupCatalog } from '../src/storage/backup-catalog.js';
@@ -199,6 +200,7 @@ test('standalone upload, explicit source review, recovery publication and retry 
   assert.equal((await f.post(apply)).status, 202);
   await f.coordinator.settled();
   assert.deepEqual(f.engine.checkpoint, { recovered: true });
+  assert(isImmutableValue(f.engine.checkpoint), 'control turns share the recovered model instead of copying it at every step');
   assert.equal(f.calls.filter(([kind]) => kind === 'recover').length, 1);
   assert.equal((await f.post(apply)).status, 202);
   assert.equal(f.calls.filter(([kind]) => kind === 'recover').length, 1);
@@ -342,6 +344,7 @@ test('reversal requires a matching reviewed action and publishes through the sam
   assert.equal((await f.post(request('revert', { previewId: view.preview.previewId, confirmed: true }))).status, 202);
   await f.coordinator.settled();
   assert.deepEqual(f.engine.checkpoint, { revised: true });
+  assert(isImmutableValue(f.engine.checkpoint), 'control turns share the revised model instead of copying it at every step');
   assert.equal(f.calls[0][1].active, false);
   assert.equal(f.calls[0][1].recoveryId, operationId);
 });

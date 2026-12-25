@@ -12,6 +12,7 @@ import { validRecoveryCoverageReport, validRecoverySourceSummary } from '../reco
 import { verifyDatabase } from '../storage/full-verifier.js';
 import { validCheckpoint } from '../storage/journal.js';
 import { validRecoveryRevisionImpact } from '../recovery/impact-report.js';
+import { takeImmutableValue } from '../domain/immutable.js';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const ACTIONS = new Set(['check', 'recover', 'review-revert', 'revert', 'review-restore', 'restore']);
@@ -235,7 +236,10 @@ export function createHistoryRecovery({ store, getEngine, canControl = () => tru
           // An unchanged learning interpretation may return an older persisted
           // cache while ordinary live learning has already advanced in memory.
           if (result.report?.model?.status !== 'unchanged') {
-            engine.checkpoint = result.checkpoint;
+            // The worker's message is ours alone. Left mutable, every step of
+            // a control turn copies the whole model, so no turn can finish
+            // within its age limit until new learning replaces the object.
+            engine.checkpoint = takeImmutableValue(result.checkpoint);
             engine.learningCheckpointCache?.confirmCommitted(result.checkpoint);
           }
           engine.fireplaceRebuild = null; engine.fireplaceReserveOverride = null;

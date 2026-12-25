@@ -56,7 +56,7 @@ import { validateGarageModeState } from '../garage/room-temperature.js';
 import { garageSettings } from '../garage/settings.js';
 import { validateGarageSenderSnapshot } from '../garage/sender.js';
 import { ChargingRuntime } from '../charging/runtime.js';
-import { copyOwnedValue, immutableValue } from '../domain/immutable.js';
+import { copyOwnedValue, immutableValue, takeImmutableValue } from '../domain/immutable.js';
 import { isGarageDoorSignal, confirmedGarageDoor } from '../garage/door-state.js';
 import { HeatingExplorer, validateHeatingTrialState } from './heating-explorer.js';
 import { applyExplorerOverrides } from '../control/heating-explorer.js';
@@ -457,7 +457,7 @@ export class Engine {
       const ready = manager.takeReady();
       if (ready) {
         const adopt = checkpoint => {
-          this.checkpoint = immutableValue(checkpoint);
+          this.checkpoint = takeImmutableValue(checkpoint);
           this.learningCheckpointCache?.confirmCommitted(checkpoint);
           this.fireplaceReserveOverride = null;
           this.lastSample = null; this.latestStatus = null;
