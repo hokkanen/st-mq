@@ -177,6 +177,9 @@ changes from published 0.9.5.
   answering yet, instead of staying in configuration recovery without control.
 - A computer whose clock is behind its last records at startup waits up to two
   minutes for the right time instead of giving up.
+- A heating update that was still calculating when a command was confirmed now
+  starts again with current data. It could fail and delay the next heating
+  decision by about a minute.
 - A dashboard request or backup upload that ST-MQ refuses partway, for example
   because the disk is full, no longer stops the application.
 - The price-timed hot-water hold no longer flaps. A heat-pump report that

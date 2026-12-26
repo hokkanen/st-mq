@@ -9,7 +9,7 @@ import {controlConfiguration,validateSettings} from '../src/app/config.js';
 import publicConfiguration from '../config.json' with {type:'json'};
 import { LiveLearning } from '../src/app/live-learning.js';
 import { appendLearningRecord } from './helpers/home-learning-fixture.js';
-import { committedLearningSample, replayLearningJournal, LEARNING_WINDOW_MS as WINDOW }
+import { committedLearningSample, recordLearningContext, replayLearningJournal, LEARNING_WINDOW_MS as WINDOW }
   from '../src/app/committed-learning.js';
 
 const START = Date.parse('2026-10-01T12:00:00Z');
@@ -255,6 +255,30 @@ test('ordinary journal growth retains a completed prefix instead of restarting t
   } finally { release.resolve(); }
   await update;
   assert.equal(prefixes, 1, 'new ordinary entries extend the model without invalidating a valid prefix');
+  assert.deepEqual(engine.checkpoint, replayLearningJournal(store, 'mqtt', null, { rebuild: true, persistCheckpoint: false }));
+});
+
+test('a control context recorded during a calculation gives that update a fresh view', async t => {
+  const { store, engine, advance } = await fixture(t);
+  await engine.update(); advance();
+  const reconcile = engine.automation.reconcileTargets.bind(engine.automation);
+  let views = 0, receipt;
+  t.mock.method(engine.automation, 'reconcileTargets', () => {
+    if (++views === 1) {
+      // The update has already read its clock, so this receipt is newer.
+      advance(500);
+      const at = engine.clock();
+      receipt = store.runWrite(() => {
+        recordLearningContext(store, 'mqtt', { phase: 'normal', roomBoostC: 0, targetC: 20.5, regime: 'occupied',
+          treatmentKey: 'normal' }, at, { config: engine.control, seed: engine.checkpoint });
+        engine.checkpoint = engine.replayLearning(engine.checkpoint);
+      }, { priority: 'control' });
+    }
+    return reconcile();
+  });
+  await engine.update(); await receipt;
+  assert.equal(views, 2, 'The update restarts instead of saving an older context');
+  assert.equal(engine.latestStatus.now, engine.clock());
   assert.deepEqual(engine.checkpoint, replayLearningJournal(store, 'mqtt', null, { rebuild: true, persistCheckpoint: false }));
 });
 

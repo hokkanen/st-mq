@@ -1346,6 +1346,8 @@ export class Engine {
       native: [native.externalChangeRevision, native.phase, native.readings?.['0203']?.value, native.obligations],
       executor: [executor.phase, executor.manualPause, executor.manualRequested, executor.manualTemporary,
         executor.restorationPending, executor.pulseUntil],
+      // An update dated before a newly recorded context could not save its own.
+      context: latestLearningControlContext(this.store, input),
     }) };
   }
   sameUpdateFence(fence, { learningOnly = false } = {}) {
