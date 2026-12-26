@@ -1139,16 +1139,20 @@ try {
     await screenshot(`report-expanded-${width}-${theme}`, '#charging-report-dialog');
     await evaluate("savedHistorySummary.scrollIntoView({block:'start'})");
     await screenshot(`report-timeline-${width}-${theme}`, '#charging-report-dialog', { preserveScroll: true });
-    await evaluate("savedPlanRates.scrollIntoView({block:'start'})");
-    await screenshot(`report-rates-${width}-${theme}`, '#charging-report-dialog', { preserveScroll: true });
-    assert.equal(await evaluate(`(() => {
+    // Chrome resizes the page while it captures beyond the viewport, and the text
+    // can wrap differently afterwards. Measure in the same step as the scroll.
+    await until('innerWidth === ' + width);
+    assert.deepEqual(await evaluate(`(() => {
+      savedPlanRates.scrollIntoView({block:'start'});
+      const heading = document.querySelector('.charging-report-heading').getBoundingClientRect();
       const button = document.querySelector('.charging-report-heading button').getBoundingClientRect();
       const dialog = document.getElementById('charging-report-dialog').getBoundingClientRect();
-      return button.top >= dialog.top && button.bottom <= dialog.bottom && button.height >= 44;
-    })()`), true, 'The close action stays reachable while inspecting expanded history');
-    assert.equal(await evaluate(`savedPlanSummary.getBoundingClientRect().top >=
-      document.querySelector('.charging-report-heading').getBoundingClientRect().bottom`), true,
-    'Scrolled-to rate details stay visible below the sticky heading');
+      const rates = savedPlanSummary.getBoundingClientRect();
+      return { closeReachable: button.top >= dialog.top && button.bottom <= dialog.bottom && button.height >= 44,
+        ratesVisible: rates.top >= heading.bottom && rates.bottom <= dialog.bottom };
+    })()`), { closeReachable: true, ratesVisible: true },
+    'The close action stays reachable, and scrolled-to rate details stay visible below the sticky heading');
+    await screenshot(`report-rates-${width}-${theme}`, '#charging-report-dialog', { preserveScroll: true });
   }
   await keyPress('Escape'); await until("document.activeElement.id === 'charger1-session-report'");
 
