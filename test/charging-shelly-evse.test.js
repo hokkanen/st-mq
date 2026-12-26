@@ -4663,3 +4663,25 @@ test('unanswered commands are attributed only inside their own reply deadline', 
   assert.equal(shellyUnansweredEcho(field(NOW + 1000, { value: true }), pending), false);
   assert.deepEqual([0, 1, 2, 9].map(shellyCommandCheckDelay), [5, 10, 30, 30].map(value => value * 60_000));
 });
+
+for (const firstReadSent of [false, true]) test(`a charger reported offline ${firstReadSent ? 'after' : 'before'} the first read is not read until it reports online again`, async t => {
+  const f = fixture(t), online = value => f.client.emit('message', 'test/evse/online', Buffer.from(String(value)), { retain: true });
+  // The broker's retained offline report follows the subscription, so it can
+  // arrive before or after the first read has been sent.
+  f.holdReplies(() => true);
+  f.client.emit('connect'); if (firstReadSent) await new Promise(resolve => setImmediate(resolve));
+  online(false); await f.adapter.refresh();
+  const sent = firstReadSent ? ['Sys.GetStatus'] : [];
+  assert.deepEqual(f.writes.map(row => row.method), sent, 'Discovery is not sent to a charger that is offline');
+  await f.adapter.refresh(); await f.adapter.refresh({ force: true });
+  assert.equal(f.writes.length, sent.length, 'Later polls stay quiet');
+  assert.deepEqual(f.events.filter(row => row.type === 'shelly-rpc-timeout'), []);
+  assert.equal(f.adapter.snapshot().online, false);
+  f.holdReplies(null); online(true); await f.adapter.refresh();
+  assert.equal(f.adapter.snapshot().online, true); assert.equal(f.adapter.snapshot().controlReady, true, 'The next poll restores control');
+  // An offline report during ordinary operation, then a new broker connection.
+  online(false); const count = f.writes.length; await f.adapter.refresh();
+  assert.equal(f.writes.length, count);
+  f.client.emit('offline'); await f.ready();
+  assert.equal(f.adapter.snapshot().controlReady, true, 'A new connection starts without the earlier offline report');
+});

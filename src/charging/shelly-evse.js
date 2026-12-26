@@ -109,7 +109,7 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
   validateShellyAcquisitionState(state, association);
   let persistedMeaning = loaded ? acquisitionMeaning(loaded) : null;
   state = copy(state);
-  let connected = false, admitted = false, online = false, closed = false, generation = 0, discovered = false, controlReady = false,
+  let connected = false, admitted = false, online = false, reportedOffline = false, closed = false, generation = 0, discovered = false, controlReady = false,
     readinessRevision = 0, verifiedReadinessRevision = null;
   let error = null, meterError = null, info = null, service = null, serviceStatus = null, nativeSchedules = null, serviceAt = null, currentConfig = null, polling = null, buffer = [], componentRoles = new Map(), pendingEvents = [];
   let profileSupported = false, currentControlReady = false;
@@ -396,7 +396,7 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
       if (!admitted || remainingAdmissionMs <= 0) throw fail('evse-control-unavailable');
     };
     if (mayWait && (storagePending || sourcePending.size || store.writePending)) await settleInput();
-    if (!connected || !admitted || closed || epoch !== generation
+    if (!connected || !admitted || closed || reportedOffline || epoch !== generation
       || mutation && (!online || !permitted() || !canControl() || !guard())) throw fail('evse-control-unavailable');
     if (pending.size >= 16) throw fail('evse-request-limit');
     if (mutation && method === 'Schedule.Update' && (Object.keys(params).length !== 2 || params.enable !== false
@@ -409,7 +409,7 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
     const id = randomUUID();
     await beforePublish();
     if (mayWait && (storagePending || sourcePending.size || store.writePending)) await settleInput();
-    if (!connected || !admitted || closed || epoch !== generation
+    if (!connected || !admitted || closed || reportedOffline || epoch !== generation
       || mutation && (!online || !permitted() || !canControl() || !guard())) throw fail('evse-command-revoked');
     if (remainingAdmissionMs <= 0) throw fail('evse-control-unavailable');
     return await new Promise((resolve, reject) => {
@@ -698,7 +698,7 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
     if (topic === `${config.topicPrefix}/online`) {
       if (!admission.admit(topic, payload, packet, receivedAt)) return;
       if (!packet.retain && ['true', 'false'].includes(payload.toString())) lastLiveAt = receivedAt;
-      online = payload.toString() === 'true'; if (!online) {
+      online = payload.toString() === 'true'; reportedOffline = !online; if (!online) {
         sourcePending.clear();
         discovered = controlReady = false; readinessRevision++; rejectPending('evse-offline');
       } publishStatus(); return;
@@ -1136,7 +1136,9 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
     // acknowledged. Settle it, then begin a new correlated read for post-write
     // confirmation; receipt after the reply cannot change that request's order.
     if (force && polling) await polling;
-    if (polling || !connected || !admitted || closed) return polling;
+    // A charger its broker reports offline cannot answer, and nothing becomes
+    // ready until it reports online again. Reads resume at the next poll then.
+    if (polling || !connected || !admitted || closed || reportedOffline) return polling;
     const epoch = generation, observerAtStart = statusObserver;
     polling = (async () => {
       // Ordinary optional system reads must not serialize the electrical poll
@@ -1149,7 +1151,8 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
         if (result.cause) throw result.cause;
         systemBefore = result.value;
       }
-      if (epoch !== generation || closed) return;
+      // The retained offline report can arrive after the first read was sent.
+      if (epoch !== generation || closed || reportedOffline) return;
       if (!discovered) {
         let deviceRead;
         [deviceRead, service, currentConfig] = await Promise.all([
@@ -1267,7 +1270,7 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
     firstRebootRound = rebootRound = null;
     sourcePending.clear();
     notificationBaselines.clear();
-    connected = true; admitted = false; generation++; buffer = []; pendingEvents = []; overflow = eventOverflow = false; admission.reset(); discovered = controlReady = false; verifiedReadinessRevision = null;
+    connected = true; admitted = reportedOffline = false; generation++; buffer = []; pendingEvents = []; overflow = eventOverflow = false; admission.reset(); discovered = controlReady = false; verifiedReadinessRevision = null;
     subscriptionStatus = 'pending';
     const epoch = generation, subscriptions = topics.filter(row => row.direction === 'subscribe').map(row => row.topic);
     client.subscribe(subscriptions, { qos: 0 }, (error, grants) => {
