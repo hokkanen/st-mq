@@ -103,6 +103,9 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
   config = shellyProfile(config);
   try { store.writeHealth?.monitorCommands?.('charger2-command'); } catch { /* Passive monitoring. */ }
   const controlAttempt = () => createControlAttempt({ store, context: 'charger2-command' });
+  // Reports arrive about every 10.3 seconds with whole-second clocks, so two
+  // missed reports span 31 seconds. The cumulative total stays exact across them.
+  const meterGapMs = config.maxAgeMs * 2 + 5000;
   const association = shellyAssociation(config, broker), key = `charging:shelly:${association}`;
   const loaded = store.getState(key);
   let state = loaded ?? { version: 2, association, fields: {}, connection: null, counter: null, sessionSequence: 0 };
@@ -599,7 +602,7 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
           // This EVSE role reports kW already; it is not a generic Shelly W meter.
           const phasePowers = config.phaseMap.map(index => value[PHASE_KEYS[index]].power);
           const sameBoot = !bootCandidate && (!state.boot?.incident || before?.bootEpoch === state.boot.epoch);
-          const inMeterWindow = before && sameBoot && measuredAt > before.at && measuredAt - before.at <= config.maxAgeMs * 2;
+          const inMeterWindow = before && sameBoot && measuredAt > before.at && measuredAt - before.at <= meterGapMs;
           const heldCounter = inMeterWindow && total === before.value;
           const awaitingIncrement = heldCounter && previous?.measuredAt > before.at;
           // A fresh phase snapshot can repeat the last meter total while power
@@ -648,7 +651,7 @@ export function createShellyEvseAdapter({ config, broker, client, store, engine,
           if (before && !acceptedEnergy) engine.recorder.energyGap?.({
             source: 'shelly-evse', device: association, prefix: 'ev2', start: before.at, end: measuredAt, receivedAt, admittedAt,
             quality: [bootCandidate || state.boot?.incident && before.bootEpoch !== state.boot.epoch ? 'meter-report-gap'
-              : total < before.value ? 'meter-counter-reset' : measuredAt - before.at > config.maxAgeMs * 2 ? 'meter-report-gap' : 'invalid-meter-delta'] });
+              : total < before.value ? 'meter-counter-reset' : measuredAt - before.at > meterGapMs ? 'meter-report-gap' : 'invalid-meter-delta'] });
           state.counter = { at: measuredAt, value: total, phasePowers, ...(state.boot?.incident ? { bootEpoch: state.boot.epoch } : {}) };
         }
         persist();

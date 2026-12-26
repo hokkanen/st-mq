@@ -197,6 +197,9 @@ changes from published 0.9.5.
 
 ### EV charging
 
+- Charger 2's energy history no longer breaks when two meter reports in a row are
+  missed. The reports span 31 seconds, just over the earlier 30-second limit, so
+  the energy between them was left out and a source warning appeared briefly.
 - The Finnish price forecast now comes from the open-source Nordpool Predict FI
   feed (MIT licence) instead of Energy Price Forecast EU, which stalled
   repeatedly and was less accurate. Predictions expire 12 hours after

@@ -1519,10 +1519,29 @@ test('an unresolved counter hold leaves a gap and resumes with independently obs
     [[10000, 20000, [0, 0, 0]]]);
 });
 
+for (const charging of [true, false]) test(`two missed reports keep the exact meter increment while ${charging ? 'charging' : 'idle'}`, async t => {
+  const f = fixture(t);
+  if (!charging) {
+    f.fields.phase_info.total_power = 0;
+    for (const phase of ['phase_a', 'phase_b', 'phase_c']) Object.assign(f.fields.phase_info[phase], { current: 0, power: 0 });
+  }
+  await f.ready();
+  const before = f.fields.phase_info.total_act_energy, added = charging ? .05 : 0;
+  f.fields.phase_info.total_act_energy = before + added;
+  f.setNow(NOW + 31_000);
+  await f.adapter.refresh();
+  assert.deepEqual(f.gaps, []);
+  assert.deepEqual(f.energy.map(({ start, end }) => [start - NOW, end - NOW]), [[0, 31_000]]);
+  assert(Math.abs(f.energy[0].energies.reduce((sum, value) => sum + value, 0) - added) < 1e-12);
+  f.setNow(NOW + 72_000);
+  await f.adapter.refresh();
+  assert.deepEqual(f.gaps.map(({ start, end }) => [start - NOW, end - NOW]), [[31_000, 72_000]], 'A third missed report stays a gap');
+});
+
 test('a held counter cannot extend the meter window or bridge a genuine gap', async t => {
   const f = fixture(t);
   await f.ready();
-  const expiry = f.adapter.config.maxAgeMs * 2;
+  const expiry = 35_000;
   for (let elapsed = 5000; elapsed <= expiry; elapsed += 5000) {
     f.setNow(NOW + elapsed);
     await f.adapter.refresh();
