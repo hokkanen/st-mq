@@ -171,7 +171,7 @@ whether rollback completed, and whether the already checked manifest was
 missing, unreadable or the same generation. `not-checked` means the existing
 rules did not permit another manifest check. These are observed branches, not a
 publication or hardware diagnosis. A synchronization batch becomes readable
-shortly before its manifest is published; a read in that gap waits up to five
+shortly before its manifest is published; a read in that gap waits up to 12
 seconds for the new manifest and is then verified once. Otherwise the public 503
 response follows. Each server attempts at most one log per 30 monotonic seconds;
 its next record reports a capped suppressed count. Failed sinks are capped too,

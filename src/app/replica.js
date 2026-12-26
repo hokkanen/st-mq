@@ -30,6 +30,9 @@ import { ReplicaCheckpointMismatchError, captureReplicaReadRefusalPhase } from '
 
 const INPUTS = new Set(['mqtt', 'providers', 'simulated', 'offline']);
 const PUBLICATION_POLL_MS = 50;
+// Publishing usually takes about a second, but almost eight have been measured.
+// Dashboard reads give up after 20 seconds, so this ends earlier.
+const PUBLICATION_WAIT_MS = 12_000;
 const unavailable = 'This computer is read-only. Make changes on the master computer.';
 
 function publishedCheckpointAt(snapshot, input, cursor, algorithm, now) {
@@ -181,7 +184,7 @@ function observed(snapshot, signal, at) {
 export async function startReplica({ config, clock = Date.now,
   readPublication = readReplicaPublication, makeChartService = createChartService,
   installSignalHandlers = true, pairContext = null, controlAuthority = null, snapshotDirectory,
-  publicationWaitMs = 5000 } = {}) {
+  publicationWaitMs = PUBLICATION_WAIT_MS } = {}) {
   if (config?.role !== 'slave') throw new TypeError('Slave startup requires the local slave role');
   const snapshotSettings = config.topology === 'pair' ? config.pair : config.mirror;
   const directory = snapshotDirectory ?? (config.topology === 'pair' ? snapshotSettings?.snapshotDirectory : snapshotSettings?.directory);
