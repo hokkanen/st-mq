@@ -208,8 +208,8 @@ changes from published 0.9.5.
   One-day allowance details identify each charger's cost effect and retain the
   previous estimate when refresh fails, also after a restart or role change.
 - ST-MQ no longer queries the Shelly charger while the MQTT broker reports it offline.
-  After a handover the charger is ready sooner, and the event log no longer lists
-  replies that a disconnected charger could not send.
+  The event log no longer lists replies that a disconnected charger could not send
+  after a handover, and control can resume soon after the charger reconnects.
 - An automatic Easee start is no longer lost when the charger sends a message, or a
   meter report becomes current, while the start is being saved. Previously the car
   could stay uncharged until Charge now, Identify or a replug.
