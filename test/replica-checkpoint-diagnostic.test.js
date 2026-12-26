@@ -22,7 +22,7 @@ const mismatch = { code: 'replica_checkpoint_mismatch',
   error: 'The read-only snapshot no longer matches its database checkpoint. Wait for verified synchronization, then refresh.' };
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 
-async function fixture(t, { makeChartService, readPublication, sinkFailure = null } = {}) {
+async function fixture(t, { makeChartService, readPublication, sinkFailure = null, publicationWaitMs = 0 } = {}) {
   // Each fixture is a fresh application. Retain production repeat suppression,
   // but do not inherit a previous fixture's process-wide logger buckets.
   runtimeLog.flush();
@@ -51,7 +51,7 @@ async function fixture(t, { makeChartService, readPublication, sinkFailure = nul
     readPublication: (...args) => {
       publicationReads.push(true);
       return (readPublication ?? readReplicaPublication)(...args);
-    }, clock: () => now, installSignalHandlers: false });
+    }, clock: () => now, installSignalHandlers: false, publicationWaitMs });
   const request = async path => {
     const startedAt = Date.now(), startedMonotonicMs = performance.now();
     // These requests deliberately wait while the test transfers and syncs a
@@ -474,4 +474,45 @@ test('native or unknown read failures cannot counterfeit the authored checkpoint
   assert.equal((await f.request('/api/status')).status, 200);
   assert.ok(sameCheckpoint(f.app.store.checkpoint(), original));
   assert.deepEqual(f.diagnostics, [], 'Unknown native failures acquire neither typed provenance nor private phase logging');
+});
+
+/** Applies one batch and stops between its commit and the manifest that names it. */
+async function heldPublication(t, f) {
+  const entered = deferred(), released = deferred(), originalRename = filesystem.rename, manifest = resolve(f.directory, 'publication.json');
+  filesystem.rename = async (from, to) => {
+    if (resolve(to) === manifest) { entered.resolve(); await released.promise; }
+    return originalRename(from, to);
+  };
+  syncBuiltinESMExports();
+  let publishing;
+  t.after(async () => { released.resolve(); await publishing?.catch(() => {}); filesystem.rename = originalRename; syncBuiltinESMExports(); });
+  publishing = publicationUpdates(f)('synthetic-held-publication');
+  await Promise.race([entered.promise, publishing.then(() => { throw Error('The manifest gate was not reached'); })]);
+  assert.equal(sameCheckpoint(await databaseCheckpoint({ dbPath: f.publication.dbPath }), f.publication.checkpoint), false,
+    'The new rows are already readable');
+  assert.ok(sameCheckpoint((await readReplicaPublication(f.directory)).checkpoint, f.publication.checkpoint));
+  return { release: () => { released.resolve(); return publishing; } };
+}
+
+test('requests between a commit and its manifest wait for the new publication', async t => {
+  const f = await fixture(t, { publicationWaitMs: 30_000 });
+  const held = await heldPublication(t, f);
+  const waiting = ['/api/status', '/api/recording-health'].map(path => f.request(path));
+  const early = await Promise.race([...waiting, new Promise(done => setTimeout(done, 300, 'waiting'))]);
+  assert.equal(early, 'waiting', 'An ordinary synchronization step is not reported as an error');
+  const next = await held.release();
+  const [status, health] = await Promise.all(waiting);
+  assert.equal(status.status, 200); assert.equal(health.status, 200);
+  assert.equal(status.body.sync.generation, next.generation, 'The reply shows the verified new snapshot');
+  assert.deepEqual(f.diagnostics, []);
+});
+
+test('a publication that does not finish still ends in the bounded refusal', async t => {
+  const f = await fixture(t, { publicationWaitMs: 400 });
+  const held = await heldPublication(t, f), started = performance.now();
+  assert.deepEqual(await f.request('/api/recording-health'), { status: 503, body: mismatch });
+  assert(performance.now() - started >= 400, 'The wait is used before refusing');
+  assert.deepEqual(phaseDiagnostics(f), [phaseDiagnostic('same')]);
+  await held.release();
+  assert.equal((await f.request('/api/recording-health')).status, 200);
 });

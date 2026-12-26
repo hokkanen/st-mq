@@ -1,10 +1,12 @@
 import { TIME_ZONE } from '../domain/prices.js';
 import { resolve, dirname } from 'node:path';
 import { stat } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { backupDirectory } from '../storage/backup-directory.js';
 import { fileURLToPath } from 'node:url';
 import { Store } from '../storage/store.js';
 import { readReplicaPublication, configurePublicationRoots } from '../replication/publication.js';
+import { journalPublicationPending } from '../replication/journal-publication.js';
 import { createChartService } from './chart-service.js';
 import { derivedCacheId } from '../storage/derived-cache-anchor.js';
 import { createReplicaChartOwner, leaseReplicaCharts, leaseReplicaEvents, continuesReplicaCharts } from './replica-chart-owner.js';
@@ -27,6 +29,7 @@ import { matchingCheckpoint } from '../storage/journal.js';
 import { ReplicaCheckpointMismatchError, captureReplicaReadRefusalPhase } from './replica-errors.js';
 
 const INPUTS = new Set(['mqtt', 'providers', 'simulated', 'offline']);
+const PUBLICATION_POLL_MS = 50;
 const unavailable = 'This computer is read-only. Make changes on the master computer.';
 
 function publishedCheckpointAt(snapshot, input, cursor, algorithm, now) {
@@ -177,7 +180,8 @@ function observed(snapshot, signal, at) {
  * verified generation until the response ends. Chart caches belong to its file. */
 export async function startReplica({ config, clock = Date.now,
   readPublication = readReplicaPublication, makeChartService = createChartService,
-  installSignalHandlers = true, pairContext = null, controlAuthority = null, snapshotDirectory } = {}) {
+  installSignalHandlers = true, pairContext = null, controlAuthority = null, snapshotDirectory,
+  publicationWaitMs = 5000 } = {}) {
   if (config?.role !== 'slave') throw new TypeError('Slave startup requires the local slave role');
   const snapshotSettings = config.topology === 'pair' ? config.pair : config.mirror;
   const directory = snapshotDirectory ?? (config.topology === 'pair' ? snapshotSettings?.snapshotDirectory : snapshotSettings?.directory);
@@ -324,6 +328,17 @@ export async function startReplica({ config, clock = Date.now,
     };
   }
 
+  /** The latest manifest. While a batch is being applied, its rows can already be
+   * readable under the previous manifest: wait a bounded time for the new one. */
+  async function latestPublication(generation) {
+    const deadline = performance.now() + publicationWaitMs;
+    for (;;) {
+      const pending = await journalPublicationPending(directory), latest = await readPublication(directory);
+      if (!pending || !latest || latest.generation !== generation || closed || performance.now() >= deadline) return latest;
+      await delay(PUBLICATION_POLL_MS);
+    }
+  }
+
   async function getReadContext(rechecked = false) {
     await refresh();
     if (closed) throw Object.assign(new Error('Slave viewer is closed'), { statusCode: 503 });
@@ -345,10 +360,11 @@ export async function startReplica({ config, clock = Date.now,
             try { if (error && typeof error === 'object') error.cleanupError ??= cleanupError; } catch {}
           }
           if (!rechecked && rolledBack && !closed && error instanceof ReplicaCheckpointMismatchError) {
-            // A worker pin can finish after a newer publication. Only that
-            // current generation permits one new, fully verified read lease.
+            // A worker pin can finish after a newer publication, and a batch can
+            // be applied just before its publication. Only that newer
+            // generation permits one new, fully verified read lease.
             let latest;
-            try { latest = await readPublication(directory); }
+            try { latest = await latestPublication(snapshot.publication.generation); }
             catch { latestManifestState = 'unreadable'; }
             if (latest && latest.generation !== snapshot.publication.generation) return getReadContext(true);
             if (latest) latestManifestState = 'same';

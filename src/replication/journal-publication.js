@@ -15,6 +15,12 @@ async function removePending(directory) {
   await syncDirectory(directory);
 }
 
+/** Whether a batch is being applied. Its rows become readable shortly before the
+ * manifest that names them, longer when SQLite also empties its log. */
+export async function journalPublicationPending(directory) {
+  try { await lstat(pendingPath(directory)); return true; } catch { return false; }
+}
+
 /** The pending receipt is durable before applying a batch. SQLite atomically
  * commits its rows and checkpoint; a crash can therefore select exactly the
  * old or new receipt, never infer success from an incomplete transfer. */

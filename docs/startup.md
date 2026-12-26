@@ -165,25 +165,27 @@ can reject unsupported state before the current master stops. Diagnostics use
 `database_algorithm_mismatch`, `database_state_incompatible` and
 `database_integrity_failed` to distinguish those causes without exposing payloads.
 
-A read-only checkpoint refusal can emit a bounded `replica-read-refused` log.
-It records whether the original request was on its first or second verified read,
-whether rollback completed, and whether the already checked manifest was missing,
-unreadable or the same generation. `not-checked` means the existing rules did not
-permit another manifest check. These are observed branches, not a publication or
-hardware diagnosis. The public 503 response and single verified recheck stay
-unchanged. Each server attempts at most one log per 30 monotonic seconds; its next
-record reports a capped suppressed count. Failed sinks are capped too, so missing
-logs cannot prove no refusal occurred. `reportedAt` is the reporter's original UTC
-wall-clock reading in Unix milliseconds; `monotonicMs` reuses the reading that
-admitted that log attempt. A failed or unsafe wall reading is `null`; an unsafe
-finite monotonic magnitude is also `null`, without changing suppression. An
-unusable monotonic reading omits the diagnostic as before. These sequential local
-readings belong to the failure log attempt after cleanup, not request arrival,
-publication, COMMIT or device evidence. Monotonic values apply only within the
-same application process lifetime. Wall-clock jumps and unknown clock offsets
-remain possible; timestamps can narrow correlation but do not identify a unique
-request or its cause. No identifiers, device source clocks, raw errors,
-checkpoints or payloads enter the record.
+A read-only checkpoint refusal can emit a bounded `replica-read-refused` log. It
+records whether the original request was on its first or second verified read,
+whether rollback completed, and whether the already checked manifest was
+missing, unreadable or the same generation. `not-checked` means the existing
+rules did not permit another manifest check. These are observed branches, not a
+publication or hardware diagnosis. A synchronization batch becomes readable
+shortly before its manifest is published; a read in that gap waits up to five
+seconds for the new manifest and is then verified once. Otherwise the public 503
+response follows. Each server attempts at most one log per 30 monotonic seconds;
+its next record reports a capped suppressed count. Failed sinks are capped too,
+so missing logs cannot prove no refusal occurred. `reportedAt` is the reporter's
+original UTC wall-clock reading in Unix milliseconds; `monotonicMs` reuses the
+reading that admitted that log attempt. A failed or unsafe wall reading is
+`null`; an unsafe finite monotonic magnitude is also `null`, without changing
+suppression. An unusable monotonic reading omits the diagnostic as before. These
+sequential local readings belong to the failure log attempt after cleanup, not
+request arrival, publication, COMMIT or device evidence. Monotonic values apply
+only within the same application process lifetime. Wall-clock jumps and unknown
+clock offsets remain possible; timestamps can narrow correlation but do not
+identify a unique request or its cause. No identifiers, device source clocks,
+raw errors, checkpoints or payloads enter the record.
 
 ## Environment and private configuration
 
