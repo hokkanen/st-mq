@@ -165,6 +165,7 @@ for (const source of ['native meter', 'MQTT meter', 'appliance snapshot']) test(
   await settle();
   assert.equal(f.state().recording, false);
   assert.equal(f.recording().freshness.status, 'unavailable', 'The queue itself must publish the pause without a controller tick');
+  assert.deepEqual([...f.capture.sourceTimeWaitRecording(f.now())], [SIGNAL], 'The bounded wait needs no source warning');
   const gapRow = f.store.observations({ signal: SIGNAL }).findLast(row => row.value === null);
   assert.equal(gapRow.receivedAt, gap);
   assert.deepEqual(Object.keys(gapRow.raw.sourceTimeWait).sort(), ['deadline', 'identity', 'meterSignature', 'recordingSince', 'startedAt']);
@@ -178,6 +179,7 @@ for (const source of ['native meter', 'MQTT meter', 'appliance snapshot']) test(
   assert.equal(event.raw.originalReportReceivedAt, before.raw.originalReportReceivedAt ?? before.receivedAt);
   assert.deepEqual(event.raw.fieldTimestamps, before.raw.fieldTimestamps);
   assert.deepEqual(event.raw.sourceTimeWait, wait);
+  assert.equal(f.capture.sourceTimeWaitRecording(f.now()).size, 0);
   assert.deepEqual(event.raw.locationEvidence.phases, before.raw.locationEvidence.phases);
   assert.equal(f.recording().freshness.status, 'fresh');
   assert.equal(f.recording().freshness.sourceObservedAt, before.sourceTime);
@@ -277,6 +279,7 @@ test('fan-only history expiry during a clock wait preserves the passed electrica
   assert.equal(f.state().locationTest.status, 'passed');
   assert.equal(f.state().recording, false);
   assert.equal(f.recording().freshness.status, 'unavailable');
+  assert.equal(f.capture.sourceTimeWaitRecording(f.now()).size, 0, 'An expired required report is not a clock wait');
   assert.deepEqual(f.commands, commands, 'A stale fan must not start another electrical power cycle');
   f.advance(1); f.dryer('on'); await settle();
   assert.equal(f.state().recording, true); assert.equal(f.recording().freshness.status, 'fresh');

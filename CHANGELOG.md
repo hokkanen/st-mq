@@ -242,6 +242,9 @@ changes from published 0.9.5.
   first start repeats the power check and needs the target humidity and
   Automatic power choices once more. See
   [connecting the appliance](docs/caravan-dehumidifier.md#connecting-the-appliance).
+- The dashboard no longer shows a source warning for the brief moment ST-MQ waits
+  when the Caravan meter's or dehumidifier's clock runs slightly ahead. The short
+  gap is still recorded, and a real outage still warns.
 - When the Caravan dehumidifier closes its connection and accepts a new one within
   five seconds, its readings and recording now continue. Such a one-second drop
   previously caused a gap of about a minute. The log also tells how a connection

@@ -119,6 +119,25 @@ test('a cold-deferred Caravan recording gap is reported as a pause without a sou
   assert(warning.attention.some(item=>item.id === 'recording-sources'));
 });
 
+test('a brief wait for a Caravan report clock keeps its gap without a source warning', async t => {
+  const f = fixture(t);
+  f.put(1); await f.store.runWrite(()=>f.engine.tick());
+  f.advance(1000); f.put(null,['location-unconfirmed']);
+  f.engine.ingest({source:'synthetic',device:'synthetic-pump',signal:'supply_temperature',value:35,unit:'degC',
+    sourceTime:f.now(),receivedAt:f.now(),quality:[]});
+  f.engine.equipment = { sourceTimeWaitRecording:()=>new Set(['caravan_dehumidifier_state']) };
+  const row = stateRow(f.engine.recordingSourceStatus(f.now()));
+  assert.equal(row.freshness.status,'unavailable'); assert.deepEqual(row.freshness.reasons,['location-unconfirmed']);
+  const waiting = await f.status();
+  assert.equal(waiting.recording.sources.impactCount,0);
+  assert.equal(waiting.recording.sources.usableStreams,1,'the waiting state is not declared usable');
+  assert(!waiting.attention.some(item=>item.id === 'recording-sources'));
+  f.put(null,['device-offline']);
+  assert((await f.status()).attention.some(item=>item.id === 'recording-sources'),'a real outage keeps its warning');
+  f.put(null,['location-unconfirmed']); f.engine.equipment = null;
+  assert((await f.status()).attention.some(item=>item.id === 'recording-sources'),'an ended wait keeps its warning');
+});
+
 test('status and independent health use committed recovery and loss between controller updates without writes', async t=>{
   const f = fixture(t);
   f.put(null,['location-unconfirmed']);

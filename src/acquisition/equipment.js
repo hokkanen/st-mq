@@ -1854,6 +1854,14 @@ export function createEquipmentCapture({ engine, store, settings, publish: trans
       }
       return signals;
     },
+    /** Recorded Caravan state signals paused only until a received report's own
+     * clock is reached. The queue bounds this wait to five seconds; a rejected
+     * report or an actual outage is not waiting and keeps its warning. */
+    sourceTimeWaitRecording(now = engine.clock()) {
+      return new Set(devices.filter(device => device.temperatureControl && device.record !== false
+        && device.temperatureGuard.sourceTimeWait && healthy(device, now, true)
+        && (pendingFor(device) || !caravanPower(device, now)) && caravanPower(device, now, true)).map(device => device.stateSignal));
+    },
     status(now = engine.clock()) {
       const nativeStatus = native?.status(now), rows = [...(nativeStatus?.devices ?? []), ...devices.map(device => ({ id: device.id, role: device.id,
         label: device.label, area: device.area, kind: device.kind, source: device.source, connection: device.connection, available: healthy(device, now),
