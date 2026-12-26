@@ -1145,7 +1145,7 @@ test('a late recovery-start ROOM write is restored as the controller write, neve
   assert.ok(status.obligations['0212'], 'the recovery hold keeps its other owned settings');
   assert.equal(status.restorationPending, false);
   assert.equal(r.saved.get('h66:control:synthetic').tariffRoom.normalC, 19, 'the delayed boost never becomes the normal ROOM');
-  assert.equal(r.saved.get('h66:control:synthetic').unresolvedWrites, undefined);
+  assert.deepEqual(r.saved.get('h66:control:synthetic').unresolvedWrites['0203'].map(entry => [entry.value, entry.baseline]), [[22, 19]]);
   assert.deepEqual(events.filter(row => row.type.startsWith('h66-late') || row.type === 'h66-external-setting-preserved')
     .map(row => [row.type, row.detail.value, row.detail.baseline]), [['h66-late-write-restored', 22, 19]]);
 });

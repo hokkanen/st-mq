@@ -124,8 +124,10 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
   /** A report equal to an unresolved controller write, received after its
    * dispatch, is that write arriving late. It never becomes a native baseline,
    * tariff ROOM reference or external change; the register returns to its
-   * native value through the ordinary restoring write and readback path. */
-  function settleLateWrite(reading) {
+   * native value through the ordinary restoring write and readback path. A
+   * stalled gateway can hold several equal writes, so an override value stays
+   * attributable for its whole window, not only until its first delivery. */
+  function settleLateWrite(reading, prior) {
     const index = reading.register, saved = state.unresolvedWrites?.[index];
     if (!reading.usableForControl || !saved) return false;
     const entries = unresolvedEntries(index);
@@ -140,11 +142,15 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
       if (next.length !== saved.length || next.some((item, i) => item !== saved[i])) { setUnresolved(index, next); persist(); }
       return false;
     }
-    setUnresolved(index, entries.filter(item => item !== entry));
     const obligation = state.obligations[index];
+    // The same value reported again is no new delivery: its owner or its
+    // restoration is already at work.
+    if (obligation && prior?.usableForControl && equal(prior.value, reading.value)) return 'unchanged';
+    const native = equal(entry.baseline, reading.value);
+    if (native || entries.length !== saved.length) setUnresolved(index, native ? entries.filter(item => item !== entry) : entries);
     // The current owner still requests this value, or the pump already holds
     // its native value: the delayed delivery changes nothing.
-    if (obligation ? equal(obligation.expected, reading.value) : equal(entry.baseline, reading.value)) { persist(); return 'unchanged'; }
+    if (obligation ? equal(obligation.expected, reading.value) : native) { persist(); return 'unchanged'; }
     const baseline = obligation?.baseline ?? entry.baseline;
     if (obligation) state.obligations[index] = { ...obligation, previousValue: reading.value };
     else {
@@ -559,9 +565,10 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
           if (restoring) delete state.obligations[index];
           else state.obligations[index] = { ...writtenObligation, confirmed: true, confirmedAt: readback.receivedAt };
         }
-        // Readback of this value resolves an earlier delivery of the same value
-        // only; other unresolved values may still arrive and remain attributable.
-        if (state.unresolvedWrites?.[index]) setUnresolved(index, unresolvedEntries(index).filter(entry => !equal(entry.value, value)));
+        // A confirmed native value needs no further attribution. An override may
+        // have been confirmed by an earlier equal write, so this one can still
+        // arrive after its restoration; it and other values stay attributable.
+        if (restoring && state.unresolvedWrites?.[index]) setUnresolved(index, unresolvedEntries(index).filter(entry => !equal(entry.value, value)));
         if (restoring && index === '0203' && !state.obligations[index]) state.manualPreheat = null;
       });
       changes.push(index);
@@ -930,7 +937,7 @@ export function createH66Controller({ deviceId, publish, requestSnapshot = async
     if (reading.usableForControl || !prior?.usableForControl) readings.set(reading.register, copy(reading));
     if (reading.usableForControl) lastPublicationAt = reading.receivedAt;
     const lateWrite = !pending.get(reading.register) || !equal(reading.value, pending.get(reading.register).value)
-      ? settleLateWrite(reading) : false;
+      ? settleLateWrite(reading, prior) : false;
     if (lateWrite !== 'restore') observeRoom(reading);
     if (state.tariffRoom !== beforeContext) persist();
     if (reading.usableForControl)

@@ -126,10 +126,11 @@ restoring write and readback. A late write is never an external change, a new
 native baseline or the normal tariff ROOM, and it leaves other held settings and
 the current phase in place. The native return target follows a confirmed owner
 edit, an external change and, while no obligation owns the register, any other
-report; a reduced-tariff ROOM is never that target. Readback of the same value
-from a later confirmed write resolves the earlier delivery. After the hour, a
-report is attributed as usual, so a panel change to exactly the written value
-within that hour is restored as well.
+report; a reduced-tariff ROOM is never that target. A stalled gateway can hold
+several equal writes, so neither the first late delivery nor a later confirmed
+write of the same value ends that hour. After it, a report is attributed as
+usual, so a panel change to exactly the written value within that hour is
+restored as well; a change made in ST-MQ is kept.
 Restoration requires the application
 and gateway connection; H66 has no documented device-side expiry.
 Resolve failed readback or pending restoration before enabling automatic control.

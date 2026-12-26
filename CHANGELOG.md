@@ -18,6 +18,9 @@ changes from published 0.9.5.
   coefficients, validation, accepted updates or learned equipment responses;
   later evidence updates them. Changed indoor weights only prevent a temperature
   interval from spanning the change.
+- When the heat-pump gateway stalls and later applies several held writes, ST-MQ
+  returns each delayed temporary value to the native setting. A second equal
+  write could previously be taken for the owner's own choice.
 - A recovery lasting more than two hours after its reduction keeps using current
   prices and weather instead of reporting retained estimates for unavailable feeds.
 - Home starts with calibrated thermal defaults and initial estimates of how the
